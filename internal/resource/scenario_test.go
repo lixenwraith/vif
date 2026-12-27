@@ -362,6 +362,33 @@ func TestValidationReportsEveryStagesFaultInTheFileThatWroteIt(t *testing.T) {
 	}
 }
 
+// TestAPayloadNoRunTakesFailsTheScenario: validation holds an emit's payload to what the
+// system answering it runs on some map, where the scenario writes it, so -check names it;
+// what a variable or an origin sets later is its handler's to refuse.
+func TestAPayloadNoRunTakesFailsTheScenario(t *testing.T) {
+	for emit, want := range map[string]string{
+		`event = "EventMissileSpawnRequest", payload = { count = 1, targets = [1] }`:                                                                            "targets are named with no hit_entities",
+		`event = "EventMissileSpawnRequest", payload = { count = 21, targets = [1], hit_entities = [1] }`:                                                       "count 21 is over the 20 a volley holds",
+		`event = "EventMazeSpawnRequest", payload = { cell_width = 5, cell_height = 3, rooms = [{ center_x = 2000, center_y = 5 }] }`:                           "a room's middle at 2000, 5 is off the map",
+		`event = "EventMazeSpawnRequest", payload = { cell_width = 5, cell_height = 3, rooms = [{ width = 2001 }] }`:                                            "a room 2001 by 0 is larger than any map",
+		`event = "EventRouteGraphRequest", payload = { footprint = { width = 3, height = 2, header_x = 3 } }`:                                                   "a footprint 3 by 2 with its header at 3, 0 is no body's",
+		`event = "EventParticleSpawnOne", payload = { behavior = "decay", x = 5, y = -2000 }`:                                                                   "cell 5, -2000 is off every map",
+		`event = "EventMissileSpawnRequest", payload = { count = 20, targets = [1], hit_entities = [1] }`:                                                       "",
+		`event = "EventMazeSpawnRequest", payload = { cell_width = 5, cell_height = 3, rooms = [{ width = 15 }] }, payload_vars = { "rooms.0.center_x" = "v" }`: "",
+		`event = "EventRouteGraphRequest"`: "",
+		`event = "EventParticleSpawnOne", payload = { behavior = "decay", x = -5, y = 0 }, origin = "right"`: "",
+	} {
+		dir := writeScenario(t, filepath.Join(t.TempDir(), "scenario", "arena"), scenarioRegion+"on_enter = [{ action = \"EmitEvent\", "+emit+" }]\n")
+		_, err := ValidateScenario(Options{Scenario: dir})
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s: %v", emit, err)
+		case want != "" && (err == nil || !strings.Contains(err.Error(), "main.toml: states.MainStart.on_enter[0]") || !strings.Contains(err.Error(), want)):
+			t.Errorf("%s: error %v, want %q placed in its file", emit, err, want)
+		}
+	}
+}
+
 // TestCheckReportsTheProgramsLootAndMapsItCompiled: a scenario declaring none says
 // so, and a map kept in a file is a scenario file as a program's is
 func TestCheckReportsTheProgramsLootAndMapsItCompiled(t *testing.T) {

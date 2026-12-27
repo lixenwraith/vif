@@ -111,8 +111,8 @@ never enters the replay suffix (D-9).
 
 Effects on Player targets do not cross. Shared follow-up events derived from a
 crossing do not cross again (D-5). An instance applies from a peer only a type a
-producer sends, tagged as its producer tags it, from one who may author it
-(`crossingRules`, `event.Crosses`): an event every instance derives, as a
+producer sends, tagged as its producer tags it, from one who may author it and naming
+what that producer names (`crossingRules`, `event.Crosses`): an event every instance derives, as a
 species' end, is refused when it comes over the wire.
 
 "Fully determines" includes the values a receiver cannot re-derive. A crossing
@@ -408,7 +408,11 @@ not grant unrestricted cross-domain writes.
 A Shared trigger must not fan out into every participant's Player mechanic when
 those mechanics would each cross one logical Shared result. The trigger selects a
 causal cursor deterministically before any Player state is read, and only that
-cursor's owner may emit the crossing.
+cursor's owner may emit the crossing. The elected cursor holds what it was elected to
+land (`CursorComponent.Fusions`, set by every instance as the request applies, spent as
+the landing does and lapsed a place's wait past its flight, `WraithTimeout`, longer than
+any instance stands still on a live link), and a landing no sweep elected its sender for
+is refused.
 
 Personal causes remain distinct. Separate participant-owned drain collisions may
 each produce their own swarm request.
@@ -749,7 +753,8 @@ a cursorless coordinator (remote cursors show their slots as `0`–`F`) — colo
 green, amber or red by the worst of the round trip and its qualifier. At most one
 qualifier shows, worst first:
 
-- `slow!`: no feasible cadence satisfies the keyframe floor;
+- `slow!`: no feasible cadence satisfies the keyframe floor, or none of the
+  authority's worlds came here inside it;
 - `desync t`: this instance is t ticks out of step with the authority's epochs,
   beyond what its pacing trims quietly;
 - `loss p%`: probes went unanswered often enough for the link to be the cause;

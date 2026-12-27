@@ -560,7 +560,8 @@ func TestARestartAResetInterruptedIsCrossedAgain(t *testing.T) {
 }
 
 // TestANoticeDismissesOnlyASeat: a seat its holder dropped is gone for good on the word
-// its carrier brings the authority; a player whose link closed is only ever away.
+// its carrier brings the authority, one whose arrival is still to apply too; a player whose
+// link closed is only ever away.
 func TestANoticeDismissesOnlyASeat(t *testing.T) {
 	for _, tc := range []struct {
 		participant uint32
@@ -573,6 +574,26 @@ func TestANoticeDismissesOnlyASeat(t *testing.T) {
 		want := event.ParticipantDepartedPayload{Participant: tc.participant, Slot: tc.slot, Dismissed: tc.participant == 8}
 		if got := departures(w); len(got) != 1 || got[0] != want {
 			t.Fatalf("a dismissing notice for participant %d crossed %+v, want %+v", tc.participant, got, want)
+		}
+	}
+	for _, holder := range []uint32{7, 0} {
+		_, net, _ := holderWorld(t)
+		net.lost[9] = lostChange{arrived: true, arrival: event.ParticipantJoinedPayload{Participant: 9, Slot: 4, Holder: holder}}
+		net.CarriedOn(9, 2)
+		net.receiveDeparture(2, mustJSON(t, event.ParticipantDepartedPayload{Participant: 9, Dismissed: true}))
+		if got := net.lost[9]; !got.marked || got.how.Dismissed != (holder != 0) {
+			t.Fatalf("a dismissing notice for an arrival a new game crosses again, held by %d, is kept as %+v", holder, got.how)
+		}
+	}
+	for _, holder := range []uint32{7, 0} {
+		w, net, _ := holderWorld(t)
+		net.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4, Holder: holder}})
+		net.CarriedOn(9, 2)
+		net.receiveDeparture(2, mustJSON(t, event.ParticipantDepartedPayload{Participant: 9, Dismissed: true}))
+		want := event.ParticipantDepartedPayload{Participant: 9, Slot: 4, Dismissed: holder != 0}
+		if got := departures(w); len(got) != 1 || got[0] != want {
+			t.Fatalf("a dismissing notice for an arrival still to apply, held by %d, crossed %+v, want %+v", holder, got, want)
 		}
 	}
 }
@@ -675,6 +696,7 @@ func TestAnArrivalAResetInterruptedIsCrossedAgain(t *testing.T) {
 		Record: &event.CursorRecord{Charges: []int{0, 3}, Energy: 4321}}
 	left := event.ParticipantDepartedPayload{Participant: 7, Slot: 2}
 	joins, lost := event.ParticipantJoinedPayload{Participant: 9, Slot: 4}, event.ParticipantDepartedPayload{Participant: 9, Slot: 4}
+	holder, seat := event.ParticipantJoinedPayload{Participant: 11, Slot: 5}, event.ParticipantJoinedPayload{Participant: 10, Slot: 6, Holder: 11}
 	cross := func(net *NetworkSystem, t event.EventType, p any) {
 		net.schedule(event.GameEvent{Type: t, Payload: p, Origin: event.OriginSession, Domain: core.DomainPlayer})
 	}
@@ -737,6 +759,10 @@ func TestAnArrivalAResetInterruptedIsCrossedAgain(t *testing.T) {
 			cross(net, event.EventParticipantJoined, &joins)
 			cross(net, event.EventParticipantDeparted, &lost)
 		}, want: []any{joins, lost}},
+		"a seat's, behind its holder's of a later number": {interrupted: func(_ *engine.World, net *NetworkSystem) {
+			cross(net, event.EventParticipantJoined, &holder)
+			cross(net, event.EventParticipantJoined, &seat)
+		}, want: []any{holder, seat}},
 		"applied already": {interrupted: func(w *engine.World, net *NetworkSystem) {
 			scheduled(w, net)
 			net.applyDue(net.lastApplyTick)

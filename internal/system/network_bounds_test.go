@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"encoding/binary"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/component"
@@ -17,6 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/fsm"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vmath"
 )
 
 // boundsBatch is one peer's committed epoch carrying n artifacts that all apply at
@@ -37,7 +40,7 @@ func boundsBatch(t *testing.T, source uint32, produced, applyTick uint64, n, pad
 			ApplyTick: applyTick,
 		})
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1,
 		Frames: frames, Source: source, ProducedTick: produced, Committed: true,
 	})
 	if err != nil {
@@ -402,6 +405,7 @@ func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
 	}
 	c.ctx.PushEventOrigin(event.EventGoldSpawnRequest, nil, event.OriginSystem)
 	c.ctx.PushEventOrigin(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 40, Y: 20}, event.OriginSystem)
+	c.ctx.PushEventOrigin(event.EventSwarmSpawnRequest, &event.SwarmSpawnRequestPayload{X: 60, Y: 30}, event.OriginSystem)
 	c.sched.Settle()
 	c.sched.RunTicks(2)
 	return c
@@ -420,16 +424,46 @@ func (c *crossedWorld) tick(t *testing.T, n int) {
 	}
 }
 
+// tagOf is the tag a type's producer stamps on what it crosses
+func tagOf(et event.EventType) core.Domain {
+	if event.ClassOf(et) == event.ClassStamped {
+		return core.DomainShared
+	}
+	return core.DomainPlayer
+}
+
+// admits reports whether source's crossing would apply to the world as it stands.
+func (c *crossedWorld) admits(et event.EventType, source uint32, payload any) (taken bool) {
+	c.world.RunSafe(func() { taken = c.admissibleFromSource(et, tagOf(et), payload, source, source == 1) })
+	return taken
+}
+
+// member is a body of the store's kind and its first member.
+func (c *crossedWorld) member(body core.Entity) core.Entity {
+	h, _ := c.world.Components.Header.GetComponent(body)
+	return h.MemberEntries[0].Entity
+}
+
+// goldHeader is the header of the gold sequence standing.
+func (c *crossedWorld) goldHeader() core.Entity {
+	m, _ := c.world.Components.Member.GetComponent(c.world.Components.Gold.Entities()[0])
+	return m.HeaderEntity
+}
+
+// passed is a Shared entity no longer standing, as one that died inside a crossing's lead.
+func (c *crossedWorld) passed() core.Entity {
+	e := c.world.CreateEntity(core.DomainShared)
+	c.world.DestroyEntity(e)
+	return e
+}
+
 // cross has source's crossing heard and run into the tick it applies at, and fails the test
 // unless it was dispatched there or refused and counted, once.
 func (c *crossedWorld) cross(t *testing.T, et event.EventType, source uint32, payload []byte) {
 	t.Helper()
-	tag, local, at := core.DomainPlayer, c.participantID(), c.localTick()+1
-	if event.ClassOf(et) == event.ClassStamped {
-		tag = core.DomainShared
-	}
+	tag, local, at := tagOf(et), c.participantID(), c.localTick()+1
 	c.seq++
-	body, err := event.EncodeWireBatch(event.WireBatch{Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
 		Frames: []event.ScheduledWireFrame{{Frame: event.WireFrame{Event: et, Domain: tag, Payload: payload, Seq: c.seq}, ApplyTick: at}}})
 	if err != nil {
 		t.Fatal(err)
@@ -446,6 +480,451 @@ func (c *crossedWorld) cross(t *testing.T, et event.EventType, source uint32, pa
 	refused := max(0, c.statForged.Load()+c.statDrop.Load()-before) // a new game counts from zero
 	if applied+int(refused) != 1 {
 		t.Fatalf("%s from %d was applied %d times and refused %d, want one of them once", event.GetEventName(et), source, applied, refused)
+	}
+}
+
+// TestACrossedDeathEndsOneGoldMember: a participant's death batch is a drain's, one gold
+// member with a flash, or one gone since; whatever else it names, or how, is refused.
+func TestACrossedDeathEndsOneGoldMember(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	gold := c.world.Components.Gold.Entities()[:2]
+	swarm := c.world.Components.Swarm.Entities()[0]
+	batch := func(effect component.DeathEffect, entities ...core.Entity) *event.DeathRequestPayload {
+		return &event.DeathRequestPayload{Entities: entities, Effect: effect}
+	}
+	for name, p := range map[string]*event.DeathRequestPayload{
+		"a gold member": batch(component.DeathFlash, gold[0]), "one gone since": batch(component.DeathFlash, c.passed()),
+	} {
+		if !c.admits(event.EventDeathBatch, 2, p) {
+			t.Errorf("%s was refused", name)
+		}
+	}
+	dusted := batch(component.DeathFlash, gold[0])
+	dusted.Behavior = component.ParticleDust
+	for name, p := range map[string]*event.DeathRequestPayload{
+		"a swarm": batch(component.DeathFlash, swarm), "a swarm's member": batch(component.DeathFlash, c.member(swarm)),
+		"a cursor": batch(component.DeathFlash, c.world.Resources.Player.Slot(0)), "the sequence's header": batch(component.DeathFlash, c.goldHeader()),
+		"a number of the player domain": batch(component.DeathFlash, core.MakeEntity(core.DomainPlayer, 1<<40)),
+		"two members":                   batch(component.DeathFlash, gold...), "none": batch(component.DeathFlash),
+		"a member silently": batch(component.DeathSilent, gold[0]), "a member into dust": dusted,
+	} {
+		if c.admits(event.EventDeathBatch, 2, p) {
+			t.Errorf("a batch of %s was taken", name)
+		}
+	}
+	if c.admits(event.EventDeathBatch, 4, batch(component.DeathFlash, gold[0])) {
+		t.Error("a batch was taken from a participant that plays no cursor, which has no drain")
+	}
+}
+
+// TestACrossedHealIsADrainsWorth: a participant's heal feeds a swarm or a quasar, or one
+// gone since, no more than a drain holds.
+func TestACrossedHealIsADrainsWorth(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	c.ctx.PushEventOrigin(event.EventQuasarSpawnRequest, &event.QuasarSpawnRequestPayload{X: 20, Y: 30}, event.OriginSystem)
+	c.sched.Settle()
+	swarm, quasar := c.world.Components.Swarm.Entities()[0], c.world.Components.Quasar.Entities()[0]
+	const most = parameter.CombatInitialHPDrain
+	for _, tc := range []struct {
+		name   string
+		target core.Entity
+		amount int
+		taken  bool
+	}{
+		{"a swarm", swarm, most, true}, {"a quasar", quasar, 1, true}, {"one gone since", c.passed(), most, true},
+		{"more than a drain holds", swarm, most + 1, false}, {"nothing", swarm, 0, false}, {"harm", swarm, -1, false},
+		{"another species", c.world.Components.Behavior.Entities()[0], most, false}, {"a swarm's member", c.member(swarm), most, false},
+		{"a cursor", c.world.Resources.Player.Slot(1), most, false},
+		{"a number of the player domain", core.MakeEntity(core.DomainPlayer, 1<<40), most, false},
+	} {
+		if got := c.admits(event.EventCombatHealRequest, 2, &event.CombatHealRequestPayload{TargetEntity: tc.target, Amount: tc.amount}); got != tc.taken {
+			t.Errorf("a heal of %s was taken %t, want %t", tc.name, got, tc.taken)
+		}
+	}
+}
+
+// TestACrossedHitLandsOnABodyThroughItsOwnMembers: a participant's hit, over an area or
+// not, strikes a body its weapons may through that body or members of it, each once, or
+// what died since; one naming a cursor, the tower or another body's member is refused.
+func TestACrossedHitLandsOnABodyThroughItsOwnMembers(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	c.ctx.PushEventOrigin(event.EventTowerSpawnRequest, &event.TowerSpawnRequestPayload{X: 20, Y: 30}, event.OriginSystem)
+	c.sched.Settle()
+	own, swarm, warden := c.world.Resources.Player.Slot(1), c.world.Components.Swarm.Entities()[0], c.world.Components.Behavior.Entities()[0]
+	tower, passed := c.world.Components.Tower.Entities()[0], c.passed()
+	of := c.member(swarm)
+	for _, tc := range []struct {
+		name        string
+		target, hit core.Entity
+		taken       bool
+	}{
+		{"a swarm by its member", swarm, of, true}, {"a swarm by itself", swarm, swarm, true},
+		{"a member gone since", swarm, passed, true}, {"a body gone since", passed, passed, true},
+		{"a swarm by another body's member", swarm, c.member(warden), false}, {"a swarm by a cursor", swarm, own, false},
+		{"its own cursor", own, own, false}, {"another's cursor", c.world.Resources.Player.Slot(2), swarm, false},
+		{"the tower", tower, c.member(tower), false},
+		{"a number of the player domain", core.MakeEntity(core.DomainPlayer, 1<<40), core.MakeEntity(core.DomainPlayer, 1<<40), false},
+		{"a swarm by a number of the player domain", swarm, core.MakeEntity(core.DomainPlayer, 1<<40), false},
+	} {
+		direct := &event.CombatAttackDirectRequestPayload{OwnerEntity: own, OriginEntity: own, TargetEntity: tc.target, HitEntity: tc.hit}
+		if got := c.admits(event.EventCombatAttackDirectRequest, 2, direct); got != tc.taken {
+			t.Errorf("a hit on %s was taken %t, want %t", tc.name, got, tc.taken)
+		}
+		area := &event.CombatAttackAreaRequestPayload{AttackType: component.CombatAttackShield, OwnerEntity: own, OriginEntity: own,
+			TargetEntity: tc.target, HitEntities: []core.Entity{tc.hit}}
+		if got := c.admits(event.EventCombatAttackAreaCrossingRequest, 2, area); got != tc.taken {
+			t.Errorf("a hit over %s was taken %t, want %t", tc.name, got, tc.taken)
+		}
+	}
+	over := func(family component.CombatAttackType, hits ...core.Entity) bool {
+		return c.admits(event.EventCombatAttackAreaCrossingRequest, 2, &event.CombatAttackAreaRequestPayload{
+			AttackType: family, OwnerEntity: own, OriginEntity: own, TargetEntity: swarm, HitEntities: hits})
+	}
+	if over(component.CombatAttackShield, of, of) {
+		t.Error("a hit counting one member twice was taken")
+	}
+	crowd := make([]core.Entity, c.world.Resources.Config.MapWidth*c.world.Resources.Config.MapHeight+1)
+	for i := range crowd {
+		crowd[i] = core.MakeEntity(core.DomainShared, 1<<40+uint64(i))
+	}
+	if over(component.CombatAttackShield, crowd...) || !over(component.CombatAttackShield, crowd[1:]...) {
+		t.Error("the members of a hit are not held to the cells of the map")
+	}
+	for family := range component.CombatAttackTypeCount {
+		lands := family == component.CombatAttackShield || family == component.CombatAttackRay ||
+			family == component.CombatAttackBlade || family == component.CombatAttackSweep
+		if got := over(family, of); got != lands {
+			t.Errorf("a hit of the %s family over an area was taken %t, want %t", component.CombatAttackNames[family], got, lands)
+		}
+	}
+}
+
+// TestAnOwnCrossingRefusedLeavesNoHoleInItsFence: a crossing of this instance's own that
+// its rule refuses where it applies, as a hit on a number a correction gave a cursor, is
+// one its fence passes, as every later one waits behind it. A peer's refused is none of its.
+func TestAnOwnCrossingRefusedLeavesNoHoleInItsFence(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 2)
+	own, cursor := c.world.Resources.Player.Slot(1), c.world.Resources.Player.Slot(2)
+	peers, _ := event.NewWireFrame(event.GameEvent{Type: event.EventCombatAttackDirectRequest,
+		Payload: &event.CombatAttackDirectRequestPayload{OwnerEntity: cursor, OriginEntity: cursor, TargetEntity: own, HitEntity: own}})
+	c.cross(t, event.EventCombatAttackDirectRequest, 3, peers.Payload)
+	if fence, refused := c.AppliedCrossingFences().Seq(2), c.statForged.Load(); fence != 0 || refused != 1 {
+		t.Fatalf("a peer's crossing, refused %d time(s), moved the local fence to %d, want one and none", refused, fence)
+	}
+	for _, ev := range []event.GameEvent{
+		{Type: event.EventCombatAttackDirectRequest, Payload: &event.CombatAttackDirectRequestPayload{OwnerEntity: own, OriginEntity: own, TargetEntity: cursor, HitEntity: cursor}},
+		{Type: event.EventCursorMoveRequest, Payload: &event.CursorMoveRequestPayload{Entity: own, X: 12, Y: 12}},
+	} {
+		ev.Domain = tagOf(ev.Type)
+		c.world.RunSafe(func() { c.schedule(ev) })
+	}
+	c.tick(t, 2*parameter.NetworkBarrierDelayTicks)
+	if fence := c.AppliedCrossingFences().Seq(2); fence != c.crossSeq || c.statForged.Load() != 2 {
+		t.Errorf("with %d own crossings refused the fence stands at %d of %d, want it past the one", c.statForged.Load()-1, fence, c.crossSeq)
+	}
+}
+
+// TestACrossingReachesNoBodyItsTickMakes: a crossing naming a number nothing stands under
+// is one its producer may send, and reaches nothing where one ahead of it in its tick makes
+// a body there, on its producer's own instance as on every other.
+func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
+	t.Parallel()
+	for name, naming := range map[string]func(core.Entity) (event.EventType, any){
+		"a death": func(e core.Entity) (event.EventType, any) {
+			return event.EventDeathBatch, &event.DeathRequestPayload{Entities: []core.Entity{e}, Effect: component.DeathFlash}
+		},
+		"a heal": func(e core.Entity) (event.EventType, any) {
+			return event.EventCombatHealRequest, &event.CombatHealRequestPayload{TargetEntity: e, Amount: 1}
+		},
+		"an own death": nil,
+	} {
+		c := newCrossedWorld(t, 2)
+		produced, next := c.localTick()+1, c.passed().ID()+1
+		at := produced
+		hear := func(source uint32, frames ...event.ScheduledWireFrame) {
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: produced, Committed: source != 1, Frames: frames})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.world.RunSafe(func() { c.scheduleCrossings(1, body) })
+		}
+		made := func(et event.EventType, payload any, seq uint64) event.ScheduledWireFrame {
+			frame, _ := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload})
+			frame.Domain, frame.Seq = tagOf(et), seq
+			return event.ScheduledWireFrame{Frame: frame, ApplyTick: at}
+		}
+		const named = 24
+		var frames []event.ScheduledWireFrame
+		for i := range uint64(named) {
+			e := core.MakeEntity(core.DomainShared, next+i)
+			if naming == nil {
+				c.world.RunSafe(func() {
+					c.schedule(event.GameEvent{Type: event.EventDeathBatch, Domain: tagOf(event.EventDeathBatch),
+						Payload: &event.DeathRequestPayload{Entities: []core.Entity{e}, Effect: component.DeathFlash}})
+				})
+				at = c.lastApplyTick
+				continue
+			}
+			et, payload := naming(e)
+			frames = append(frames, made(et, payload, i+1))
+		}
+		hear(1, made(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 20, Y: 25}, 1))
+		hear(3, frames...)
+		c.tick(t, int(at-c.localTick()))
+		bodies := c.world.Components.Behavior.Entities()
+		if len(bodies) != 2 || bodies[1].ID() >= next+named || c.statForged.Load() != 0 {
+			t.Fatalf("%s by a number yet to be issued: %d bodies stand and %d crossings refused, want the one made there and none", name, len(bodies), c.statForged.Load())
+		}
+		first, _ := c.world.Components.Combat.GetComponent(bodies[0])
+		second, _ := c.world.Components.Combat.GetComponent(bodies[1])
+		header, _ := c.world.Components.Header.GetComponent(bodies[1])
+		for _, m := range header.MemberEntries {
+			if !c.world.HasEntity(m.Entity) {
+				t.Errorf("%s ended a member of the body its tick made", name)
+			}
+		}
+		if second.HitPoints != first.HitPoints {
+			t.Errorf("%s left the body its tick made %d hit points, want %d", name, second.HitPoints, first.HitPoints)
+		}
+	}
+}
+
+// TestACrossedHitScalesNoHigherThanItsProducer: a hit's damage multiplies by no more than
+// a boost's tune may ask, and an area's by that on a ray of full charges.
+func TestACrossedHitScalesNoHigherThanItsProducer(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	own, swarm := c.world.Resources.Player.Slot(1), c.world.Components.Swarm.Entities()[0]
+	for et, most := range map[event.EventType]int{
+		event.EventCombatAttackDirectRequest:       parameter.BoostScaleMax,
+		event.EventCombatAttackAreaCrossingRequest: component.WeaponSpecs[component.WeaponEmitter].MaxCharges * parameter.BoostScaleMax,
+	} {
+		for scale := range math.MaxUint8 + 1 {
+			var p any = &event.CombatAttackDirectRequestPayload{OwnerEntity: own, OriginEntity: own, TargetEntity: swarm, HitEntity: swarm, Scale: uint8(scale)}
+			if et == event.EventCombatAttackAreaCrossingRequest {
+				p = &event.CombatAttackAreaRequestPayload{AttackType: component.CombatAttackRay, OwnerEntity: own, OriginEntity: own, TargetEntity: swarm, Scale: uint8(scale)}
+			}
+			if got := c.admits(et, 2, p); got != (scale <= most) {
+				t.Fatalf("%s scaled %d times was taken %t, want at most %d", event.GetEventName(et), scale, got, most)
+			}
+		}
+	}
+}
+
+// TestACrossedExplosionIsOneItsProducerMakes: a participant's explosion stands on the
+// map, of a family a weapon, a wave or a drop lands under, no wider and no stronger than
+// that family's widest and strongest, and a detonation's centers are as many as it asks.
+func TestACrossedExplosionIsOneItsProducerMakes(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	own, config := c.world.Resources.Player.Slot(1), c.world.Resources.Config
+	corner := math.Hypot(float64(config.MapWidth), config.CellAspect.Circular(float64(config.MapHeight)))
+	type limits struct {
+		widest float64
+		scale  int
+	}
+	families := map[component.CombatAttackType]limits{
+		component.CombatAttackMissile:   {parameter.MissileExplosionRadius, parameter.BoostScaleMax},
+		component.CombatAttackPulse:     {parameter.PulseRadiusX, parameter.BoostScaleMax},
+		component.CombatAttackDeathWave: {corner, parameter.BoostScaleMax},
+		component.CombatAttackExplosion: {parameter.LootBlastRadius, math.MaxUint8},
+	}
+	one := func(family component.CombatAttackType, x, y int, radius float64, scale int) bool {
+		return c.admits(event.EventExplosionRequest, 2, &event.ExplosionRequestPayload{Entity: own, X: x, Y: y, Radius: radius, Attack: family, Scale: uint8(scale)})
+	}
+	for family := component.CombatAttackNone; family < component.CombatAttackTypeCount; family++ {
+		most, lands := families[family]
+		if got := one(family, 5, 5, 1, 1); got != lands {
+			t.Errorf("an explosion of family %d was taken %t, want %t", family, got, lands)
+		}
+		if !lands {
+			continue
+		}
+		if !one(family, 0, config.MapHeight-1, most.widest, most.scale) {
+			t.Errorf("family %d's widest and strongest was refused", family)
+		}
+		for _, radius := range []float64{math.Nextafter(most.widest, math.Inf(1)), -1, math.NaN(), math.Inf(1)} {
+			if one(family, 5, 5, radius, 1) {
+				t.Errorf("family %d was taken %g wide, want at most %g", family, radius, most.widest)
+			}
+		}
+		if got, asks := one(family, 5, 5, 0, 1), most.widest >= parameter.ExplosionFieldRadius; got != asks {
+			t.Errorf("family %d with no radius named, which lands the field's own, was taken %t, want %t", family, got, asks)
+		}
+		if most.scale < math.MaxUint8 && one(family, 5, 5, 1, most.scale+1) {
+			t.Errorf("family %d was taken scaled past %d times", family, most.scale)
+		}
+	}
+	off := []event.ExplosionCenterEntry{{X: -1, Y: 5}, {X: config.MapWidth, Y: 5}, {X: 5, Y: -1}, {X: 5, Y: config.MapHeight}, {X: math.MaxInt, Y: math.MinInt}}
+	for _, at := range off {
+		if one(component.CombatAttackExplosion, at.X, at.Y, 1, 1) {
+			t.Errorf("an explosion at %d,%d, off the map, was taken", at.X, at.Y)
+		}
+	}
+
+	batch := func(set func(*event.ExplosionBatchRequestPayload)) bool {
+		p := &event.ExplosionBatchRequestPayload{Entity: own, Radius: parameter.ExplosionFieldRadius, Attack: component.CombatAttackExplosion,
+			Scale: parameter.BoostScaleMax, Centers: make([]event.ExplosionCenterEntry, parameter.ExplosionCenterCap)}
+		set(p)
+		return c.admits(event.EventExplosionBatchRequest, 2, p)
+	}
+	for name, set := range map[string]func(*event.ExplosionBatchRequestPayload){
+		"one center more": func(p *event.ExplosionBatchRequestPayload) {
+			p.Centers = append(p.Centers, event.ExplosionCenterEntry{})
+		},
+		"a center off it":  func(p *event.ExplosionBatchRequestPayload) { p.Centers[len(p.Centers)-1] = off[1] },
+		"a drop's radius":  func(p *event.ExplosionBatchRequestPayload) { p.Radius = parameter.LootBlastRadius },
+		"no number wide":   func(p *event.ExplosionBatchRequestPayload) { p.Radius = math.NaN() },
+		"a drop's scale":   func(p *event.ExplosionBatchRequestPayload) { p.Scale = parameter.BoostScaleMax + 1 },
+		"another's family": func(p *event.ExplosionBatchRequestPayload) { p.Attack = component.CombatAttackDeathWave },
+	} {
+		if batch(set) {
+			t.Errorf("a detonation with %s was taken", name)
+		}
+	}
+	if !batch(func(*event.ExplosionBatchRequestPayload) {}) {
+		t.Error("a detonation of all its centers was refused")
+	}
+}
+
+// TestACrossedLandingIsAFusionOfItsSendersDrains: a participant lands a swarm, as a pair
+// of its own drains does, and a species a Shared sweep elected its cursor to, once a
+// sweep, its body whole on the map and nothing else named.
+func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	config := c.world.Resources.Config
+	land := func(source uint32, species component.SpeciesType) bool {
+		return c.admits(event.EventSpeciesLandRequest, source, &event.SpeciesLandRequestPayload{Species: species, X: 20, Y: 12})
+	}
+	sweepIn := func(domain core.Domain, cursor core.Entity, rows ...event.FuseSource) {
+		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: rows, Cursor: cursor,
+			Target: component.SpeciesQuasar, Effect: event.FuseEffectMaterialize}, event.OriginSystem, domain)
+		c.sched.Settle()
+	}
+	sweep := func(cursor core.Entity, rows ...event.FuseSource) { sweepIn(core.DomainShared, cursor, rows...) }
+	crossed := func(source uint32) {
+		t.Helper()
+		frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest,
+			Payload: &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}})
+		c.cross(t, event.EventSpeciesLandRequest, source, frame.Payload)
+	}
+	drains := event.FuseSource{Species: component.SpeciesDrain}
+
+	if !land(2, component.SpeciesSwarm) {
+		t.Error("the swarm of a participant's own drains was refused")
+	}
+	for species := range component.SpeciesDataFirst + 2 { // the warden's own, and one no program declares
+		if species != component.SpeciesSwarm && land(2, species) {
+			t.Errorf("species %d was landed with no sweep electing its sender", species)
+		}
+	}
+	if sweepIn(core.DomainPlayer, c.world.Resources.Player.Slot(1), drains); land(2, component.SpeciesQuasar) {
+		t.Fatal("a participant's own sweep, which no other instance runs, elected it")
+	}
+	sweep(c.world.Resources.Player.Slot(1), drains)
+	if !land(2, component.SpeciesQuasar) || land(3, component.SpeciesQuasar) || land(2, component.SpeciesStorm) {
+		t.Fatal("a sweep does not elect its cursor's participant alone, to its target alone")
+	}
+	c.world.PushEventFull(event.EventSpeciesLandRequest, &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}, event.OriginSystem, core.DomainShared)
+	if c.sched.Settle(); !land(2, component.SpeciesQuasar) {
+		t.Fatal("a Shared carrier's landing spent a participant's election")
+	}
+	sweep(c.world.Resources.Player.Slot(1), drains) // its second fuses while the first's landing crosses
+	for left := 1; left >= 0; left-- {
+		crossed(2)
+		if got := land(2, component.SpeciesQuasar); got != (left > 0) {
+			t.Fatalf("with %d of its two fusions left to land, a landing is taken %t", left, got)
+		}
+	}
+	sweep(c.world.Resources.Player.Slot(1), drains)
+	sweep(c.world.Resources.Player.Slot(2), drains)
+	crossed(2)
+	if !land(3, component.SpeciesQuasar) {
+		t.Fatal("one participant's landing spent another's election")
+	}
+	c.world.RunSafe(func() {
+		for _, e := range c.world.Components.Cursor.Entities() {
+			p, _ := c.world.Components.Cursor.GetPtr(e)
+			p.Fusions = [2]uint64{}
+		}
+	})
+	sweep(0, event.FuseSource{Species: component.SpeciesSwarm}) // the swarm standing: a Shared carrier lands it
+	if land(1, component.SpeciesQuasar) {
+		t.Fatal("a sweep that took a composite elected a landing, which every instance derives")
+	}
+
+	foot := component.Footprints[component.SpeciesSwarm]
+	left, top := foot.HeaderX, foot.HeaderY
+	right, bottom := config.MapWidth-foot.Width+left, config.MapHeight-foot.Height+top
+	for _, tc := range []struct {
+		name  string
+		p     event.SpeciesLandRequestPayload
+		taken bool
+	}{
+		{"the first corner", event.SpeciesLandRequestPayload{X: left, Y: top}, true},
+		{"the last", event.SpeciesLandRequestPayload{X: right, Y: bottom}, true},
+		{"past the left edge", event.SpeciesLandRequestPayload{X: left - 1, Y: top}, false},
+		{"past the top", event.SpeciesLandRequestPayload{X: left, Y: top - 1}, false},
+		{"past the right edge", event.SpeciesLandRequestPayload{X: right + 1, Y: top}, false},
+		{"past the bottom", event.SpeciesLandRequestPayload{X: left, Y: bottom + 1}, false},
+		{"far off it", event.SpeciesLandRequestPayload{X: math.MaxInt, Y: math.MinInt}, false},
+		{"hit points", event.SpeciesLandRequestPayload{X: left, Y: top, HP: 1}, false},
+		{"a gateway", event.SpeciesLandRequestPayload{X: left, Y: top, Gateway: 1}, false},
+		{"a wave", event.SpeciesLandRequestPayload{X: left, Y: top, Wave: true}, false},
+	} {
+		tc.p.Species = component.SpeciesSwarm
+		if got := c.admits(event.EventSpeciesLandRequest, 2, &tc.p); got != tc.taken {
+			t.Errorf("a landing of %s was taken %t, want %t", tc.name, got, tc.taken)
+		}
+	}
+}
+
+// TestAnElectionNobodySpendsLapses: an elected landing is taken however long its carrier's
+// instance stood still on a live link, at the fastest rate, a later election's shorter
+// flight beside it. One that never came, its own participant's or one's away, leaves a later
+// election its one landing.
+func TestAnElectionNobodySpendsLapses(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	quasar := &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}
+	slow := &event.SpeciesLandRequestPayload{Species: component.SpeciesDataFirst, X: 20, Y: 12}
+	const slowest = 20 * time.Second
+	c.world.Resources.Behaviors[0].Materialize.Fill = slowest
+	sweepFor := func(slot uint8, species component.SpeciesType) {
+		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: []event.FuseSource{{Species: component.SpeciesDrain}},
+			Cursor: c.world.Resources.Player.Slot(slot), Target: species}, event.OriginSystem, core.DomainShared)
+		c.sched.Settle()
+	}
+	sweep := func(slot uint8) { sweepFor(slot, component.SpeciesQuasar) }
+	ticks := func(d time.Duration) int { return int(d / c.world.TickInterval()) }
+	flight := ticks(component.MaterializeStyles[component.SpawnTypeSwarm].Duration())
+	fastest := engine.ScaleLadder[len(engine.ScaleLadder)-1]
+	stood := ticks(parameter.NetworkLinkDeadAfter) * int(fastest.Num/fastest.Den)
+	sweep(1)
+	sweepFor(2, component.SpeciesDataFirst)
+	sweep(2)
+	c.world.RunSafe(func() {
+		c.schedule(event.GameEvent{Type: event.EventParticipantDeparted, Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 1},
+			Origin: event.OriginSession, Domain: core.DomainPlayer})
+	})
+	if c.tick(t, flight+stood+parameter.NetworkApplyHorizonTicks+1); !c.admits(event.EventSpeciesLandRequest, 2, quasar) {
+		t.Fatal("the landing of an instance that stood still was refused")
+	}
+	if c.tick(t, ticks(parameter.WraithTimeout)-stood); !c.admits(event.EventSpeciesLandRequest, 3, slow) {
+		t.Fatal("a second election's shorter flight cut the first one's short")
+	}
+	if c.tick(t, ticks(slowest)); c.admits(event.EventSpeciesLandRequest, 2, quasar) || c.admits(event.EventSpeciesLandRequest, 3, slow) {
+		t.Error("an election stands past the last its landing could cross")
+	}
+	sweep(2)
+	frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest, Payload: quasar})
+	if c.cross(t, event.EventSpeciesLandRequest, 3, frame.Payload); c.admits(event.EventSpeciesLandRequest, 3, quasar) {
+		t.Error("an election beside two that lapsed was not spent as it landed")
 	}
 }
 
@@ -495,19 +974,41 @@ func played(v reflect.Value, name string, own, foe core.Entity, slot uint8) {
 	}
 }
 
+// sent makes what a rule holds in a payload its producer's: a swarm by one member, and a
+// gold member or a number gone since.
+func sent(payload any, swarm, member, gold core.Entity) {
+	switch p := payload.(type) {
+	case *event.DeathRequestPayload:
+		*p = event.DeathRequestPayload{Entities: []core.Entity{gold}, Effect: component.DeathFlash}
+	case *event.CombatHealRequestPayload:
+		p.TargetEntity, p.Amount = swarm, 1
+	case *event.CombatAttackDirectRequestPayload:
+		p.TargetEntity, p.HitEntity = swarm, member
+	case *event.CombatAttackAreaRequestPayload:
+		p.TargetEntity, p.HitEntities, p.AttackType = swarm, []core.Entity{member}, component.CombatAttackShield
+	case *event.SpeciesLandRequestPayload:
+		*p = event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 12, Y: 12}
+	case *event.ExplosionRequestPayload:
+		p.Attack = component.CombatAttackExplosion
+	case *event.ExplosionBatchRequestPayload:
+		p.Attack = component.CombatAttackExplosion
+	}
+}
+
 // FuzzAPeersCrossingAppliesOrIsRefused: whatever crossings a peer sends the authority's
 // world, or a guest's, each is applied at its tick or refused and counted, and the world
 // ticks on after it. A script is a run of them, each its place among the types that cross
-// and its payload behind a length; every type has something here that takes it.
+// and its payload behind a length; every type has something here that takes it, and a
+// payload made to reach it.
 func FuzzAPeersCrossingAppliesOrIsRefused(f *testing.F) {
 	types := slices.Sorted(maps.Keys(crossingRules))
 	line := func(et event.EventType, payload any) []byte {
-		sent, encErr := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload})
+		frame, encErr := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload})
 		if encErr != "" {
 			f.Fatalf("encode %s: %s", event.GetEventName(et), encErr)
 		}
-		out := append([]byte{byte(slices.Index(types, et))}, binary.AppendUvarint(nil, uint64(len(sent.Payload)))...)
-		return append(out, sent.Payload...)
+		out := append([]byte{byte(slices.Index(types, et))}, binary.AppendUvarint(nil, uint64(len(frame.Payload)))...)
+		return append(out, frame.Payload...)
 	}
 	from := func(host bool, et event.EventType) uint32 {
 		switch {
@@ -519,7 +1020,8 @@ func FuzzAPeersCrossingAppliesOrIsRefused(f *testing.F) {
 		return 3
 	}
 	w := newCrossedWorld(f, 2)
-	warden := w.world.Components.Behavior.Entities()[0]
+	warden, swarm := w.world.Components.Behavior.Entities()[0], w.world.Components.Swarm.Entities()[0]
+	member, gold := w.member(swarm), w.world.Components.Gold.Entities()[0]
 	const most = 8 // the crossings a script runs
 	for run := range slices.Chunk(types, most) {
 		for _, host := range []bool{false, true} {
@@ -531,6 +1033,10 @@ func FuzzAPeersCrossingAppliesOrIsRefused(f *testing.F) {
 				payload, slot := event.NewPayloadStruct(et), uint8(from(host, et)-1)
 				if payload != nil {
 					played(reflect.ValueOf(payload).Elem(), "", w.world.Resources.Player.Slot(slot), warden, slot)
+					sent(payload, swarm, member, gold)
+				}
+				if !host && !w.admits(et, from(host, et), payload) {
+					f.Errorf("the payload made for %s reaches no handler", event.GetEventName(et))
 				}
 				made, bare = append(made, line(et, payload)...), append(bare, line(et, nil)...)
 			}
@@ -568,6 +1074,130 @@ func FuzzAPeersCrossingAppliesOrIsRefused(f *testing.F) {
 			c.cross(t, et, from(host, et), payload)
 			c.tick(t, 2)
 		}
+		c.tick(t, 8)
+	})
+}
+
+// TestASystemRefusesTheAuthoredPayloadItCannotRun: a volley with targets and no hit
+// entities, or more missiles than its stagger leaves flying, a maze with a room off its
+// map or larger than any, a route graph for no body that steers and a particle off the map
+// each make nothing, where what stands at the bound is made.
+func TestASystemRefusesTheAuthoredPayloadItCannotRun(t *testing.T) {
+	t.Parallel()
+	config := newCrossedWorld(t, 1).world.Resources.Config
+	w, h := config.MapWidth, config.MapHeight
+	const volley = int(1 / parameter.MissileStaggerFactor)
+	room := func(r event.MazeRoomSpec) *event.MazeSpawnRequestPayload {
+		return &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{r}}
+	}
+	graph := func(foot vmath.Footprint) *event.RouteGraphRequestPayload {
+		return &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: foot}
+	}
+	aimed := []core.Entity{1}
+	for name, tc := range map[string]struct {
+		et      event.EventType
+		payload any
+		made    int
+	}{
+		"a volley at its target":         {event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: aimed, HitEntities: aimed, OriginX: 5, OriginY: 5, Count: volley}, volley},
+		"a volley with no hit entity":    {event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: aimed, Count: 1}, 0},
+		"a volley past its stagger":      {event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: aimed, HitEntities: aimed, Count: volley + 1}, 0},
+		"a maze with a room at its edge": {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: w - 1, CenterY: h - 1, Width: parameter.MaxMapWidth, Height: parameter.MaxMapHeight}), 1},
+		"a maze with a room past it":     {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: w, CenterY: 5}), 0},
+		"a maze with a room above it":    {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: 5, CenterY: -1}), 0},
+		"a maze with a room too wide":    {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: 5, CenterY: 5, Width: parameter.MaxMapWidth + 1}), 0},
+		"a maze of a default too tall":   {event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, DefaultRoomHeight: parameter.MaxMapHeight + 1}, 0},
+		"a maze of rooms past counting":  {event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: math.MaxInt}, 0},
+		"a graph for a body":             {event.EventRouteGraphRequest, graph(vmath.Footprint{Width: 3, Height: 2, HeaderX: 2, HeaderY: 1}), 1},
+		"a graph with its header off it": {event.EventRouteGraphRequest, graph(vmath.Footprint{Width: 3, Height: 2, HeaderX: 3, HeaderY: 1}), 0},
+		"a graph for a body too wide":    {event.EventRouteGraphRequest, graph(vmath.Footprint{Width: parameter.BehaviorFootprintMax + 1, Height: 1}), 0},
+		"a particle in the last cell":    {event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleBlossom, X: w - 1, Y: h - 1}, 1},
+		"a particle past the right edge": {event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleBlossom, X: w, Y: h - 1}, 0},
+		"a particle above the map":       {event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleBlossom, X: 5, Y: -1}, 0},
+	} {
+		c := newCrossedWorld(t, 1)
+		mazes := 0
+		c.sched.SetDispatchTap(func(ev event.GameEvent) {
+			if ev.Type == event.EventMazeSpawned {
+				mazes++
+			}
+		})
+		c.world.PushEventFull(tc.et, tc.payload, event.OriginSystem, core.DomainPlayer)
+		c.sched.Settle()
+		graphs := 0
+		if c.world.Resources.RouteGraph.Get(9) != nil {
+			graphs = 1
+		}
+		if made := c.world.Components.Missile.CountEntities() + mazes + graphs + c.world.Components.Particle.CountEntities(); made != tc.made {
+			t.Errorf("%s made %d, want %d", name, made, tc.made)
+		}
+	}
+}
+
+// TestAMazeLaysTheRoomsItsMapHasRoomFor: a maze asked for more rooms than its map has room
+// for, though a larger one has it, is the maze of as many as it has.
+func TestAMazeLaysTheRoomsItsMapHasRoomFor(t *testing.T) {
+	t.Parallel()
+	maze := event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3}
+	laid := func(rooms int) map[component.PositionComponent]bool {
+		c, p := newCrossedWorld(t, 1), maze
+		p.RoomCount = rooms
+		c.world.PushEventFull(event.EventMazeSpawnRequest, &p, event.OriginSystem, core.DomainShared)
+		c.sched.Settle()
+		walls := map[component.PositionComponent]bool{}
+		for _, e := range c.world.Components.Wall.Entities() {
+			at, _ := c.world.Positions.GetPosition(e)
+			walls[at] = true
+		}
+		return walls
+	}
+	config := newCrossedWorld(t, 1).world.Resources.Config
+	here, most := maze.RoomsOn(config.MapWidth, config.MapHeight), maze.RoomsOn(parameter.MaxMapWidth, parameter.MaxMapHeight)
+	if want, got := laid(here), laid(most); len(want) == 0 || !maps.Equal(got, want) {
+		t.Errorf("asked for %d rooms, a maze lays %d cells of wall, and for the %d its map has room for %d, not the same", most, len(got), here, len(want))
+	}
+}
+
+// FuzzAnAuthoredPayloadRunsOrIsRefused: whatever a scenario writes in a payload its
+// types take, the system that answers it runs or refuses it, and the world ticks on: a
+// volley, a maze, a route graph and a particle, each its place among them and its bytes.
+func FuzzAnAuthoredPayloadRunsOrIsRefused(f *testing.F) {
+	types := []event.EventType{event.EventMissileSpawnRequest, event.EventMazeSpawnRequest, event.EventRouteGraphRequest, event.EventParticleSpawnOne}
+	event.EnsureRegistry()
+	for _, seed := range []struct {
+		et      event.EventType
+		payload any
+	}{
+		{event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: []core.Entity{1}, HitEntities: []core.Entity{1}, OwnerEntity: 1, OriginX: 5, OriginY: 5, Count: 3}},
+		{event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: []core.Entity{1}, Count: 1}},
+		{event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Count: math.MaxInt}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: 2, Rooms: []event.MazeRoomSpec{{CenterX: 40, CenterY: 18, Width: 15, Height: 9}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 1, CellHeight: 1, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 1 << 20, CenterY: 5}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 79, CenterY: 18}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 25, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 40, CenterY: 18}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 1, CellHeight: 1, RoomCount: math.MaxInt, DefaultRoomWidth: math.MaxInt}},
+		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1}}},
+		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1 << 30, HeaderY: -1}}},
+		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDecay, X: 5, Y: 5, Char: 'a'}},
+		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDust, X: 1 << 30, Y: 5, Level: component.GlyphBright}},
+	} {
+		frame, encErr := event.NewWireFrame(event.GameEvent{Type: seed.et, Payload: seed.payload})
+		if encErr != "" {
+			f.Fatalf("encode %s: %s", event.GetEventName(seed.et), encErr)
+		}
+		f.Add(uint8(slices.Index(types, seed.et)), frame.Payload)
+	}
+	f.Fuzz(func(t *testing.T, which uint8, data []byte) {
+		et := types[int(which)%len(types)]
+		payload, err := event.DecodePayload(et, data)
+		if err != nil || payload == nil {
+			return
+		}
+		c, domain := newCrossedWorld(t, 1), core.DomainShared
+		if event.ClassOf(et) == event.ClassLocal {
+			domain = core.DomainPlayer
+		}
+		c.world.PushEventFull(et, payload, event.OriginSystem, domain)
 		c.tick(t, 8)
 	})
 }

@@ -757,7 +757,7 @@ func (r *StatusBarRenderer) networkBadge() (statusItem, bool) {
 		return r.pal.wait.with(" Net: wait "), true
 	}
 
-	// slow!     no cadence delivers a whole world inside the guaranteed window;
+	// slow!     no whole world comes, or can, inside the guaranteed window;
 	// desync n  this instance is n ticks out of step with the authority's epochs past
 	//           what pacing trims: ahead, late crossings; behind, a growing lead;
 	// loss n%   probes went unanswered often enough for the link to be the cause;
@@ -780,7 +780,7 @@ func (r *StatusBarRenderer) networkBadge() (statusItem, bool) {
 	severity := latencySeverity(rtt)
 	loss := r.statLoss.Load()
 	switch {
-	case r.statFloor.Load() && r.statCadence.Load() != 0:
+	case r.statFloor.Load():
 		text, severity = text+" slow! ", severityFailing
 	case r.statStale.Load():
 		late := r.statPaceLate.Load()

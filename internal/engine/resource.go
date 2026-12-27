@@ -1534,6 +1534,10 @@ type NetworkResource struct {
 	// to, which no wait may run out on while its arrival is on its way.
 	WraithKept func(participant uint32) bool
 
+	// OnReturn reports a participant heard at this authority on a link of its own while
+	// its place waits, which has it back. Called under the world lock as its epoch commits.
+	OnReturn func(participant uint32)
+
 	// Relaying reports that this run's player lets it carry any participant's
 	// artifacts toward the authority, not only those that joined through it. Called
 	// under the world lock; it must not block.
@@ -1568,7 +1572,8 @@ type NetworkResource struct {
 	CommitLate [parameter.MaxPlayers + 2]atomic.Uint64
 
 	// Heard counts, per participant, the epochs this instance admitted while it was
-	// authoring and the roster changes it crossed: its news of one it holds no link to.
+	// authoring and the roster changes it crossed, its news of one it holds no link to,
+	// and as a guest its authority's epochs, its news of that one's loop.
 	Heard [parameter.MaxPlayers + 2]atomic.Uint64
 
 	// OnTickClosed runs under the world lock after every completed tick, so the

@@ -17,7 +17,7 @@ import (
 // species, which rides the spirits they fly in or a materialize over its footprint
 // and lands as that ends. A Shared request's composites fuse alike on every instance
 // by a Shared carrier; a fusion of drains alone is the elected participant's, whose
-// carrier crosses.
+// carrier crosses and whose cursor holds what it may land (landsFusion).
 type FuseSystem struct {
 	world *engine.World
 
@@ -56,6 +56,7 @@ func (s *FuseSystem) Priority() int {
 func (s *FuseSystem) EventTypes() []event.EventType {
 	return []event.EventType{
 		event.EventFuseRequest,
+		event.EventSpeciesLandRequest,
 		event.EventMetaSystemCommandRequest,
 	}
 }
@@ -76,8 +77,13 @@ func (s *FuseSystem) HandleEvent(ev event.GameEvent) {
 		return
 	}
 
-	if payload, ok := ev.Payload.(*event.FuseRequestPayload); ok {
+	switch payload := ev.Payload.(type) {
+	case *event.FuseRequestPayload:
 		s.fuse(ev.Domain == core.DomainShared, payload)
+	case *event.SpeciesLandRequestPayload:
+		if ev.Domain == core.DomainPlayer {
+			s.spend(payload.Species)
+		}
 	}
 }
 
@@ -99,7 +105,11 @@ func (s *FuseSystem) fuse(shared bool, p *event.FuseRequestPayload) {
 	switch {
 	case len(p.Entities) == 0:
 		composites = s.sweepComposites(p.Sources)
-		if elected = s.elected(p.Cursor) && !s.inFlight(p.Target); elected {
+		cursor := s.elected(p.Cursor)
+		if shared && len(composites) == 0 {
+			s.elect(cursor, p.Target)
+		}
+		if elected = s.world.ResolveOwnedCursor(cursor) != 0 && !s.inFlight(p.Target); elected {
 			drains = s.sweepDrains(p.Sources)
 		}
 	case shared:
@@ -182,15 +192,86 @@ func (s *FuseSystem) composite(e core.Entity) component.SpeciesType {
 	return component.BehaviorSpecies[h.Behavior]
 }
 
-// elected reports this instance simulates the cursor whose drains a sweep takes: the
-// request's, or for 0 the first participant's, read off the roster every instance
+// elected is the cursor whose drains a sweep takes, on the instance that simulates it:
+// the request's, or for 0 the first participant's, read off the roster every instance
 // holds alike at the request's tick, so a Shared trigger naming none takes drains on
 // one instance, a host that drives no cursor's session included
-func (s *FuseSystem) elected(cursor core.Entity) bool {
+func (s *FuseSystem) elected(cursor core.Entity) core.Entity {
 	if cursor == 0 {
 		cursor = s.firstParticipant()
 	}
-	return s.world.ResolveOwnedCursor(cursor) != 0
+	return cursor
+}
+
+// landing is a species' bit of CursorComponent.Fusions, which holds every species' one
+func landing(species component.SpeciesType) uint64 {
+	const _ = 64 - component.SpeciesMax
+	return 1 << species
+}
+
+// elect notes on the elected cursor the species its landing will cross, on every
+// instance alike: which drains it took, and whether it took any, is its own to know.
+// Left unspent they lapse together, a place's wait past the longest flight: a carrier ages
+// on its own instance's ticks, which may stand still as long as its link lives.
+func (s *FuseSystem) elect(cursor core.Entity, species component.SpeciesType) {
+	c, ok := s.world.Components.Cursor.GetPtr(cursor)
+	if !ok {
+		return
+	}
+	if !timerRunning(s.world, cursor, component.TimerDeadline) {
+		c.Fusions = [2]uint64{}
+	}
+	c.Fusions[1] |= c.Fusions[0] & landing(species)
+	c.Fusions[0] |= landing(species)
+	style, _ := s.world.Resources.MaterializeStyle(fusionStyle(species))
+	lapse := max(style.Duration(), parameter.SpiritAnimationDuration) + parameter.WraithTimeout
+	if t, ok := s.world.Components.Timer.GetPtr(cursor); ok {
+		lapse = max(lapse, t.Slots[component.TimerDeadline].Remaining)
+	}
+	armTimer(s.world, cursor, component.TimerDeadline, lapse)
+}
+
+// electedTo reports a cursor holding an election to land the species that stands yet
+func electedTo(w *engine.World, cursor core.Entity, c *component.CursorComponent, species component.SpeciesType) bool {
+	return c.Fusions[0]&landing(species) != 0 && timerRunning(w, cursor, component.TimerDeadline)
+}
+
+// spend takes back the election a crossed landing used, which does not say whose it is:
+// the one cursor's elected to the species, and none's where several are, as one taken
+// from another's would refuse that other's landing.
+func (s *FuseSystem) spend(species component.SpeciesType) {
+	var held *component.CursorComponent
+	holders, bit := 0, landing(species)
+	s.world.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
+		if electedTo(s.world, e, c, species) {
+			held = c
+			holders++
+		}
+		return true
+	})
+	if holders == 1 {
+		held.Fusions[0] = held.Fusions[0]&^bit | held.Fusions[1]&bit
+		held.Fusions[1] &^= bit
+	}
+}
+
+// landsFusion reports whether a crossed landing is of a fusion of its sender's drains:
+// a pair's swarm, which its own instance alone sees fuse, or a species a Shared sweep
+// elected it to land. Its body stands whole on the map, as its carrier places it, and
+// it names no more than a fusion's carrier holds.
+func landsFusion(w *engine.World, source uint32, p *event.SpeciesLandRequestPayload) bool {
+	body := w.Resources.Footprint(p.Species).At(p.X, p.Y)
+	if p.HP != 0 || p.Gateway != 0 || p.Wave ||
+		!w.Positions.InBounds(vmath.Point{X: body.X, Y: body.Y}) ||
+		!w.Positions.InBounds(vmath.Point{X: body.X + body.Width - 1, Y: body.Y + body.Height - 1}) {
+		return false
+	}
+	lands := p.Species == component.SpeciesSwarm
+	w.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
+		lands = lands || c.PeerID == source && electedTo(w, e, c, p.Species)
+		return !lands
+	})
+	return lands
 }
 
 // firstParticipant is the cursor in the lowest slot whose participant plays, a
@@ -287,16 +368,20 @@ func (s *FuseSystem) fuseInto(species component.SpeciesType, effect event.FuseEf
 		s.effectSpiritArea(species, sources, x, y, component.SpiritCyan, carrier)
 		return
 	}
-	style := component.SpawnTypeSwarm
-	if species >= component.SpeciesDataFirst {
-		style = component.SpawnTypeDataFirst + component.SpawnType(species-component.SpeciesDataFirst)
-	}
 	s.world.PushEventDomain(event.EventMaterializeRequest, &event.MaterializeRequestPayload{
 		X:       x,
 		Y:       y,
-		Type:    style,
+		Type:    fusionStyle(species),
 		Species: species,
 	}, carrier)
+}
+
+// fusionStyle is how a fusion into a species materializes, a data species' in its own style
+func fusionStyle(species component.SpeciesType) component.SpawnType {
+	if species >= component.SpeciesDataFirst {
+		return component.SpawnTypeDataFirst + component.SpawnType(species-component.SpeciesDataFirst)
+	}
+	return component.SpawnTypeSwarm
 }
 
 // effectSpiritArea flies one spirit per source into the species' footprint with its

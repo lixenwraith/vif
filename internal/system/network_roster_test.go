@@ -120,28 +120,37 @@ func TestTheDepartingAreThoseTheAuthorityCrossedOutAndNothingBroughtBack(t *test
 }
 
 // TestAPlaceIsGoneWhileItWaitsOrIsAboutTo: a participant that is away, or whose departure
-// is still to apply, is gone, a dismissal's included, until an arrival stands behind that.
+// is still to apply, is gone until an arrival stands behind that; and its place waits for
+// it, to be given back, unless a dismissal takes it.
 func TestAPlaceIsGoneWhileItWaitsOrIsAboutTo(t *testing.T) {
 	for name, tc := range map[string]struct {
-		changes []rosterChange
-		waits   bool
-		want    bool
+		changes     []rosterChange
+		away        bool
+		reset       bool // which interrupted the changes, for the new game to cross again
+		gone, waits bool
 	}{
 		"in":                                {},
-		"crossed out":                       {changes: []rosterChange{leaves}, want: true},
-		"dropped":                           {changes: []rosterChange{dropped}, want: true},
+		"crossed out":                       {changes: []rosterChange{leaves}, gone: true, waits: true},
+		"dropped":                           {changes: []rosterChange{dropped}, gone: true},
 		"brought back":                      {changes: []rosterChange{leaves, arrives}},
-		"away":                              {waits: true, want: true},
-		"away, its arrival crossed":         {waits: true, changes: []rosterChange{arrives}},
-		"away, back and crossed out behind": {waits: true, changes: []rosterChange{arrives, leaves}, want: true},
+		"away":                              {away: true, gone: true, waits: true},
+		"away and dropped":                  {away: true, changes: []rosterChange{dropped}, gone: true},
+		"away, its arrival crossed":         {away: true, changes: []rosterChange{arrives}},
+		"away, back and crossed out behind": {away: true, changes: []rosterChange{arrives, leaves}, gone: true, waits: true},
+		"crossed out as a game ended":       {changes: []rosterChange{leaves}, reset: true, gone: true, waits: true},
+		"dropped as a game ended":           {changes: []rosterChange{dropped}, reset: true, gone: true},
+		"away, back as a game ended":        {away: true, changes: []rosterChange{arrives}, reset: true},
 	} {
 		w, net, _ := holderWorld(t)
-		if tc.waits {
+		if tc.away {
 			w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
 		}
 		crossRoster(net, 1, tc.changes...)
-		if got := net.Gone(7); got != tc.want {
-			t.Errorf("a participant %s is gone %t, want %t", name, got, tc.want)
+		if tc.reset {
+			net.Init()
+		}
+		if gone, waits := net.Gone(7), net.Waits(7); gone != tc.gone || waits != tc.waits {
+			t.Errorf("a participant %s is gone %t, its place waiting %t; want %t and %t", name, gone, waits, tc.gone, tc.waits)
 		}
 	}
 }
@@ -219,11 +228,12 @@ func TestADepartureIsAnnouncedOnceForEachTimeItsParticipantIsIn(t *testing.T) {
 	if net.noticeDeparture(7, false); len(departures(w)) != 0 {
 		t.Fatal("a departure noticed twice was crossed twice")
 	}
+	crossRoster(net, 1, leaves) // as the barrier takes the one crossed
 	mesh.Link(1, 7)
 	if got := lose(); len(got) != 0 {
 		t.Fatalf("a link joined again and lost, no arrival crossed between, crossed %+v", got)
 	}
-	crossRoster(net, 1, leaves, arrives)
+	crossRoster(net, 1, arrives)
 	mesh.Link(1, 7)
 	if got := lose(); !slices.Equal(got, []event.ParticipantDepartedPayload{plain}) {
 		t.Fatalf("the link lost behind a scheduled arrival crossed %+v, want %+v", got, plain)
@@ -254,6 +264,162 @@ func TestADepartureIsAnnouncedOnceForEachTimeItsParticipantIsIn(t *testing.T) {
 		}
 		if len(flood.flooded) != joins {
 			t.Fatalf("a guest its participant joined through %d time(s), lost each time, flooded %d notice(s)", joins, len(flood.flooded))
+		}
+	}
+}
+
+// TestASeatGoesWithItsHolderWheneverItArrives: a seat whose arrival applies in the tick its
+// holder departs in, ahead of that or behind, or after it, waits with its holder, or goes
+// for good where the holder was dismissed. One whose holder is back by then, or holds seats
+// and no cursor as the first host may, plays.
+func TestASeatGoesWithItsHolderWheneverItArrives(t *testing.T) {
+	joins := func(id, holder uint32, slot uint8) event.GameEvent {
+		return event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: id, Slot: slot, Holder: holder}}
+	}
+	parts := func(dismissed bool) event.GameEvent {
+		return event.GameEvent{Type: event.EventParticipantDeparted, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantDepartedPayload{Participant: 7, Slot: 2, Dismissed: dismissed}}
+	}
+	const seat, slot = 9, 4
+	const plays, waits, gone = "plays", "waits", "is gone for good"
+	for name, tc := range map[string]struct {
+		crossed []event.GameEvent
+		apart   bool // each a tick behind the one before
+		want    string
+	}{
+		"ahead of its holder's departure":            {crossed: []event.GameEvent{joins(seat, 7, slot), parts(false)}, want: waits},
+		"ahead of its holder's dismissal":            {crossed: []event.GameEvent{joins(seat, 7, slot), parts(true)}, want: gone},
+		"behind its holder's departure":              {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot)}, want: waits},
+		"behind its holder's dismissal":              {crossed: []event.GameEvent{parts(true), joins(seat, 7, slot)}, want: gone},
+		"a tick after its holder's departure":        {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot)}, apart: true, want: waits},
+		"a tick after its holder's dismissal":        {crossed: []event.GameEvent{parts(true), joins(seat, 7, slot)}, apart: true, want: gone},
+		"behind its holder's return":                 {crossed: []event.GameEvent{parts(false), joins(7, 0, 2), joins(seat, 7, slot)}, want: plays},
+		"behind its holder's own arrival":            {crossed: []event.GameEvent{joins(10, 0, 5), joins(seat, 10, slot)}, want: plays},
+		"beside its holder":                          {crossed: []event.GameEvent{joins(seat, 7, slot)}, want: plays},
+		"held by an authority that drives no cursor": {crossed: []event.GameEvent{joins(seat, 1, slot)}, want: plays},
+	} {
+		w, net, finals := holderWorld(t)
+		for i, ev := range tc.crossed {
+			net.schedule(ev)
+			if tc.apart {
+				net.scheduled[i].applyTick += uint64(i)
+			}
+		}
+		for range len(tc.crossed) {
+			applyRoster(w, net)
+			net.lastApplyTick++
+		}
+		e := w.Resources.Player.Slot(slot)
+		got := gone
+		if c, _ := w.Components.Cursor.GetComponent(e); c.PeerID == seat {
+			got = plays
+			if w.Components.Wraith.HasEntity(e) {
+				got = waits
+			}
+		}
+		if final, told := finals[seat]; got != tc.want || told != (tc.want != plays) || final != (tc.want == gone) {
+			t.Errorf("a seat arriving %s %s, its session layer told %t, for good %t; want one that %s", name, got, told, final, tc.want)
+		}
+	}
+}
+
+// TestAHolderANewGameRebuildsIsHere: a seat arriving in a reset's own tick, its holder's
+// cursor cleared and to be built again, neither waits nor goes.
+func TestAHolderANewGameRebuildsIsHere(t *testing.T) {
+	w, net, _ := holderWorld(t)
+	w.Resources.Player.PrepareRestore([]engine.CursorRosterEntry{{Slot: 2, PeerID: 7, Control: component.ControlRemote}})
+	w.DestroyEntity(w.Resources.Player.Slot(2))
+	if gone, dismissed := net.holderGone(7); gone || dismissed {
+		t.Fatalf("a holder a new game is rebuilding reads as gone %t, dismissed %t", gone, dismissed)
+	}
+}
+
+// TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce: a participant that leaves in the tick it
+// arrives in, its cursor made nowhere for want of a free cell, has no Wraith to wait in, so
+// the session layer hears in that tick that its place is free, unless it is on its way back.
+func TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce(t *testing.T) {
+	for _, tc := range []struct{ walled, back, freed bool }{{walled: true, freed: true}, {walled: true, back: true}, {}} {
+		walled := tc.walled
+		w, net, finals := holderWorld(t)
+		if walled {
+			config := w.Resources.Config
+			for y := range config.MapHeight {
+				for x := range config.MapWidth {
+					wall := w.CreateEntity(core.DomainShared)
+					w.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockAll})
+					w.Positions.SetPosition(wall, component.PositionComponent{X: x, Y: y})
+				}
+			}
+		}
+		for _, ev := range []event.GameEvent{
+			{Type: event.EventParticipantJoined, Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4}},
+			{Type: event.EventParticipantDeparted, Payload: &event.ParticipantDepartedPayload{Participant: 9, Slot: 4}},
+		} {
+			ev.Origin, ev.Domain = event.OriginSession, core.DomainPlayer
+			net.schedule(ev)
+		}
+		if tc.back {
+			net.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+				Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4}})
+			net.scheduled[2].applyTick++
+			net.lastApplyTick = net.scheduled[0].applyTick
+		}
+		applyRoster(w, net)
+		net.pushSessionRecords(nil)
+		if placed := w.Resources.Player.Slot(4) != 0; placed == walled || finals[9] != tc.freed {
+			t.Errorf("on a map walled over %t, on its way back %t, its cursor is made %t and its place given up %t; want them %t and %t",
+				walled, tc.back, placed, finals[9], !walled, tc.freed)
+		}
+	}
+}
+
+// TestALinkBackIsHeard: a participant marked departed is heard on a link open again, and
+// marked no more where no departure crossed for it, at a guest and at one that took the
+// term since; one crossed out stays so until its arrival, and off that link is not heard,
+// but in again at a guest's own door it is in the session its authority admits it to.
+func TestALinkBackIsHeard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changes []rosterChange
+		away    bool
+		door    bool
+		marked  bool
+	}{
+		"noticed, and nothing crossed": {},
+		"crossed out":                  {changes: []rosterChange{leaves}, marked: true},
+		"a Wraith":                     {away: true, marked: true},
+		"a Wraith in at this door":     {away: true, door: true, marked: true},
+		"on its way back":              {away: true, changes: []rosterChange{arrives}},
+	} {
+		for _, authority := range []uint32{1, 9} { // this run, or a host it is linked to no more
+			w, net, _, mesh := linkedHolderWorld(t)
+			heard := 0
+			w.Resources.Network.OnAuthority = func(uint8, uint32, []byte) { heard++ }
+			w.Resources.Network.Authority.Store(authority)
+			if tc.away {
+				w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
+			}
+			net.departed[7] = true
+			crossRoster(net, authority, tc.changes...)
+			port := mesh.Node(1)
+			mesh.Node(7).Disconnect(1)
+			net.drainWith(port, port.Drain)
+			if tc.door {
+				mesh.Link(1, 7)
+			} else {
+				mesh.Peer(1, 7)
+			}
+			net.drainWith(port, port.Drain)
+			marked := tc.marked && (!tc.door || authority == 1)
+			if net.departed[7] != marked {
+				t.Errorf("%s, under participant %d: marked departed %t with its link back, want %t", name, authority, net.departed[7], marked)
+			}
+			net.receiveAuthority(network.MsgAuthorityReport, 7, nil)
+			mesh.Node(7).Disconnect(1)
+			net.receiveAuthority(network.MsgAuthorityReport, 7, nil)
+			if want := map[bool]int{true: 1, false: 2}[marked]; heard != want {
+				t.Errorf("%s, under participant %d: heard %d time(s) on its link and off it, want %d", name, authority, heard, want)
+			}
 		}
 	}
 }
@@ -340,7 +506,7 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 		t.Fatalf("a superseding run crossed %d artifacts, its sequence at %d", len(net.scheduled), net.crossSeq)
 	}
 	// What the run it replaced crossed, committed and returned, is no echo of its own
-	body, err := event.EncodeWireBatch(event.WireBatch{Source: 7, ProducedTick: 1, Committed: true,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 7, ProducedTick: 1, Committed: true,
 		Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, move, 1), ApplyTick: net.lastApplyTick}}})
 	if err != nil {
 		t.Fatal(err)
@@ -413,7 +579,7 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 			}
 			frames = append(frames, event.ScheduledWireFrame{Frame: mustFrame(t, ev, uint64(i+1)), ApplyTick: 5})
 		}
-		body, err := event.EncodeWireBatch(event.WireBatch{Source: cmp.Or(tc.from, 1), ProducedTick: 1, Committed: true, Frames: frames})
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: cmp.Or(tc.from, 1), ProducedTick: 1, Committed: true, Frames: frames})
 		if err != nil {
 			t.Fatal(err)
 		}

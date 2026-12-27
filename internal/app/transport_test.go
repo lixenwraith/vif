@@ -615,7 +615,7 @@ func testWireFrameRoundTrip(t *testing.T) {
 		t.Fatalf("encode: %s", encErr)
 	}
 
-	body, err := event.EncodeWireBatch(event.WireBatch{Source: 1, Frames: []event.ScheduledWireFrame{{Frame: frame}}})
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, Frames: []event.ScheduledWireFrame{{Frame: frame}}})
 	if err != nil {
 		t.Fatalf("encode batch: %v", err)
 	}

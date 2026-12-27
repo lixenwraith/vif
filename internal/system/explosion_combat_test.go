@@ -8,6 +8,7 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // TestExplosionCombatDoesNotDependOnVisualMergeState deliberately gives one
@@ -289,4 +290,26 @@ func TestSpecialAttackWithoutHeatOrDustChangesNothing(t *testing.T) {
 	if h, _ := w.Components.Heat.GetComponent(cursor); h.Current != 10 {
 		t.Fatalf("heat = %+v, want 10 unspent", h)
 	}
+}
+
+// TestAMissilesBlastStandsOnTheMap: a missile that meets a body past the map's edge
+// blasts from the edge's own cell, as a crossed explosion is one on the map.
+func TestAMissilesBlastStandsOnTheMap(t *testing.T) {
+	w, cursor, _ := testCursorWorld(t)
+	w.Resources.Time.DeltaTime = parameter.GameUpdateInterval
+	header := standHeader(w, component.BehaviorData, component.CompositeTypeUnit, 0, -1, 5)
+	missiles := ready(NewMissileSystem(w)).(*MissileSystem)
+	missiles.HandleEvent(event.GameEvent{Type: event.EventMissileSpawnRequest, Payload: &event.MissileSpawnRequestPayload{
+		OwnerEntity: cursor, OriginX: 0, OriginY: 5, Count: 1, Targets: []core.Entity{header}, HitEntities: []core.Entity{header}}})
+	w.Resources.Event.Queue.Consume()
+	missiles.Update()
+	for _, ev := range w.Resources.Event.Queue.Consume() {
+		if p, ok := ev.Payload.(*event.ExplosionRequestPayload); ok {
+			if p.X != 0 || p.Y != 5 {
+				t.Fatalf("the blast stands at %d,%d, want 0,5", p.X, p.Y)
+			}
+			return
+		}
+	}
+	t.Fatal("the missile met the body and crossed no blast")
 }

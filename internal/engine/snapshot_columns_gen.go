@@ -821,11 +821,16 @@ func encodeColumnsCursor(dst []byte, rows []StoreEntry[component.CursorComponent
 	for i := range rows {
 		dst = appendString(dst, rows[i].Value.Name)
 	}
+	for i := range rows {
+		for j := range rows[i].Value.Fusions {
+			dst = appendUint(dst, rows[i].Value.Fusions[j])
+		}
+	}
 	return dst
 }
 
 func decodeColumnsCursor(r *columnReader) []StoreEntry[component.CursorComponent] {
-	n := r.rowsOf(8)
+	n := r.rowsOf(10)
 	if n == 0 {
 		return nil
 	}
@@ -851,6 +856,11 @@ func decodeColumnsCursor(r *columnReader) []StoreEntry[component.CursorComponent
 	}
 	for i := range rows {
 		readString(&rows[i].Value.Name, r)
+	}
+	for i := range rows {
+		for j := range rows[i].Value.Fusions {
+			readUint(&rows[i].Value.Fusions[j], r)
+		}
 	}
 	return rows
 }

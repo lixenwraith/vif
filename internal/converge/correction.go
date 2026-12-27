@@ -1720,6 +1720,7 @@ func (c *Corrections) observeFloor() {
 	if breached {
 		m.Constrained.Store(true)
 	}
+	c.authority.watchStall(breached)
 
 	c.installedMu.Lock()
 	changed := breached != c.saidGuestFloor

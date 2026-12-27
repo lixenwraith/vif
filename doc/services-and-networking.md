@@ -627,7 +627,7 @@ it from a join by; it is admitted and previewed as a join is, asks for no place,
 and its seat request is answered by `MsgStart`, after which the stream carries a
 feed's records one way and no frames
 ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). An epoch or a sync is the binary envelope: a flag byte
-(committed, leaf), then source, run, produced tick, hops, age and frame count, and
+(committed, leaf), then source, run, term, produced tick, hops, age and frame count, and
 per frame its event as the registry's index, a flag byte holding the producer's
 domain, its sequence as a delta from the frame before, its apply tick as a delta
 from the frame before or, for the first, from the produced tick, and its payload
@@ -845,7 +845,7 @@ nothing.
 
 | Message | Payload | Sent by |
 |---|---|---|
-| `MsgAuthorityReport` (0x2C) | term, sender, the participant lost, and the link it follows its host through | every survivor, flooded once: a notice at the lost term, a membership report at the term it joined |
+| `MsgAuthorityReport` (0x2C) | term, sender, the participant lost, the link it follows its host through, and what its player brings back to a place whose arrival the lost host never flushed | every survivor, flooded once: a notice at the lost term, a membership report at the term it joined |
 | `MsgAuthorityHandoff` (0x2E) | term, authority, predecessor, the roster, the anchor, the succession chain without the predecessor, and the newest tick the host retains | the candidate whose turn came, before it publishes anything |
 
 Both are flooded and deduplicated by content rather than by a hop count: a report
@@ -1185,8 +1185,8 @@ What the operator surface does not cover:
   proved both ways (§8), so a stranger takes no term, but a participant
   admitted to the session is trusted within it: a peer's artifact applies only as
   a type its producer sends, tagged as sent, from one who may author it
-  (`crossingRules`, `event.Crosses`), and nothing bounds a hostile member who lies
-  about what it saw within that;
+  and naming what that producer names (`crossingRules`, `event.Crosses`), and nothing
+  bounds a hostile member who lies about what it saw within that;
 - no cross-version compatibility negotiation: the coordinator refuses a joiner
   whose build or session identity (§7.2) is not an exact match;
 - sequence/ack fields detect ordering but do not retransmit, and a frame refused

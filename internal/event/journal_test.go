@@ -149,7 +149,7 @@ func FuzzAPayloadIsReadWholeOrRefused(f *testing.F) {
 		if encErr != "" {
 			f.Fatalf("encode %s: %s", GetEventName(et), encErr)
 		}
-		body, err := EncodeWireBatch(WireBatch{Source: 2, Run: 1, ProducedTick: 100, Age: -3, Committed: true, Frames: []ScheduledWireFrame{
+		body, err := EncodeWireBatch(WireBatch{Source: 2, Run: 1, Term: 2, ProducedTick: 100, Age: -3, Committed: true, Frames: []ScheduledWireFrame{
 			{Frame: frame, ApplyTick: 103},
 			{Frame: WireFrame{Event: et, Domain: core.DomainShared, Seq: 5}, ApplyTick: 101}, // bare, and a step back
 		}})

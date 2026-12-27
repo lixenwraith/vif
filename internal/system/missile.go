@@ -172,6 +172,9 @@ func (s *MissileSystem) Update() {
 // detonate blasts a missile's surroundings where it stands
 func (s *MissileSystem) detonate(m *component.MissileComponent, k *component.KineticComponent) {
 	x, y := physics.GridPos(&k.Kinetic)
+	// A body it struck past the map's edge takes the blast from the edge
+	x = max(0, min(x, s.world.Resources.Config.MapWidth-1))
+	y = max(0, min(y, s.world.Resources.Config.MapHeight-1))
 	s.blast.resetOne(x, y, parameter.MissileExplosionRadius, s.world.Resources.Config.CellAspect)
 	s.world.PushLocal(event.EventExplosionVisualRequest, &event.ExplosionVisualRequestPayload{
 		X: x, Y: y, Radius: parameter.MissileExplosionRadius,
@@ -345,7 +348,7 @@ func (s *MissileSystem) resolveTarget(m *component.MissileComponent, missileX, m
 // --- Spawning ---
 
 func (s *MissileSystem) handleSpawnRequest(p *event.MissileSpawnRequestPayload) {
-	if p.Count <= 0 {
+	if p.Count <= 0 || p.Fault() != "" {
 		return
 	}
 

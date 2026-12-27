@@ -396,6 +396,29 @@ func TestDrainBreaksTheGoldMemberItCrosses(t *testing.T) {
 	}
 }
 
+// TestADrainEndsNoOtherSharedBody: a wall that lets a drain through stands after it, as
+// a Shared body's death by a personal drain would cross.
+func TestADrainEndsNoOtherSharedBody(t *testing.T) {
+	w, _, drain, drains, _ := testDrainInteractionWorld(t, 2, 2, 10, 10)
+	wall := w.CreateEntity(core.DomainShared)
+	w.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockNone})
+	w.Positions.SetPosition(wall, component.PositionComponent{X: 11, Y: 10})
+	w.Resources.Time.DeltaTime = parameter.GameUpdateInterval
+	kinetic, _ := w.Components.Kinetic.GetPtr(drain)
+	kinetic.VelX = 1 / w.Resources.Time.DeltaTime.Seconds()
+
+	beginDrainTick(t, drains)
+	drains.updateDrainMovement()
+	if at, _ := w.Positions.GetPosition(drain); at.X < 11 {
+		t.Fatalf("the drain stands at column %d, short of the wall", at.X)
+	}
+	for _, ev := range w.Resources.Event.Queue.Consume() {
+		if ev.Type == event.EventDeathBatch {
+			t.Fatalf("the drain sent %+v over the wall it passed", ev.Payload)
+		}
+	}
+}
+
 // TestADrainPursuesItsOwnCursorPastANearerOne: a drain homes on the cursor whose heat
 // raised it, never on another participant's standing nearer, which never sees it
 func TestADrainPursuesItsOwnCursorPastANearerOne(t *testing.T) {

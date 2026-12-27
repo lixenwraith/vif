@@ -37,7 +37,7 @@ type stub struct {
 	local  uint32
 	key    network.Key
 	seated bool
-	waits  bool // for its own arrival, in a place it took back
+	waits  *event.CursorRecord // for its own arrival, in a place it took back
 	// loopless is a person's run with no loop to take a redial on, a script's.
 	loopless bool
 	// declines is a player that turned taking over off: the zero stub takes its turn.
@@ -82,11 +82,12 @@ type stub struct {
 
 	// What the eviction and silence policies read, and what eviction decided; a zero
 	// rate is real time.
-	late    map[uint32]uint64
-	heard   map[uint32]uint64
-	rate    engine.TimeScale
-	dropped []uint32
-	shed    []uint32
+	late     map[uint32]uint64
+	heard    map[uint32]uint64
+	rate     engine.TimeScale
+	interval time.Duration // of a tick, the default where unset
+	dropped  []uint32
+	shed     []uint32
 
 	// How the world was read as ticks closed: captured whole, or indexed in place.
 	captured, indexed int
@@ -117,7 +118,9 @@ func (s *stub) Held() bool {
 	return s.held
 }
 
-func (s *stub) TickInterval() time.Duration { return parameter.GameUpdateInterval }
+func (s *stub) TickInterval() time.Duration {
+	return cmp.Or(s.interval, parameter.GameUpdateInterval)
+}
 
 func (s *stub) Rate() engine.TimeScale {
 	s.mu.Lock()
@@ -143,7 +146,7 @@ func (s *stub) Redials() bool { return !s.seated && !s.loopless }
 
 func (s *stub) TakesOver() bool { return !s.declines }
 
-func (s *stub) Superseding() bool { return s.waits }
+func (s *stub) Superseding() *event.CursorRecord { return s.waits }
 
 func (s *stub) WorldRoster() []network.RosterEntry {
 	s.mu.Lock()
@@ -369,11 +372,18 @@ func (s *stub) CrossDepartures(away []network.RosterEntry) {
 	s.markAwayLocked(away, true)
 }
 
-func (s *stub) CrossReturns(back []network.RosterEntry) {
+func (s *stub) CrossReturn(id link.PeerID, brings *event.CursorRecord) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	back := slices.DeleteFunc(slices.Clone(s.roster), func(p network.RosterEntry) bool {
+		return p.ID != id && (p.Holder != id || brings != nil) || !p.Away && brings == nil
+	})
+	if len(back) == 0 {
+		return false
+	}
 	s.returned = append(s.returned, back)
 	s.markAwayLocked(back, false)
+	return true
 }
 
 // markAwayLocked marks each place as a departure, or a return, leaves it on the run.

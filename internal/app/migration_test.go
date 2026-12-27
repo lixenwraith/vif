@@ -24,12 +24,12 @@ import (
 // settleAuthority runs the succession to a conclusion. The election is driven from
 // the correction loop, so a round of ApplyPendingCorrections plus one tick is one
 // round of report and handoff. The session stands frozen meanwhile, so the bound is
-// the window on the wall clock: past it the instances have fallen back to local
+// two windows on the wall clock: past them the instances have fallen back to local
 // continuation, which is a conclusion several of these tests are about.
 func settleAuthority(t *testing.T, apps []*App, done func() bool) bool {
 	t.Helper()
-	window := parameter.NetworkSuccessionWindow + time.Second
-	for deadline := time.Now().Add(window); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	windows := 2*parameter.NetworkSuccessionWindow + time.Second
+	for deadline := time.Now().Add(windows); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		for _, a := range apps {
 			a.ApplyPendingCorrections()
 		}
@@ -197,6 +197,98 @@ func TestASurvivorIsCarriedWhereItsReportNames(t *testing.T) {
 	}
 }
 
+// TestASurvivorIsHeardOnALinkReopened: a survivor whose link to the next host dropped and
+// came back follows that host, in the place it had and with what its cursor held: whether
+// the next host marked it for a host that crossed nothing, crossed it out as it took the
+// term, or plays on with it a Wraith by the time the link is back.
+func TestASurvivorIsHeardOnALinkReopened(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		n     int
+		links [][2]int
+		chain []link.PeerID
+		until func(next *App) bool // the link stays down until; nil has it back ahead of the loss
+	}{
+		{"marked", 3, [][2]int{{1, 2}, {2, 3}, {3, 1}}, nil, nil},
+		{"crossed out", 3, [][2]int{{1, 2}, {2, 3}, {1, 3}}, nil,
+			func(next *App) bool { return next.authority.State().Authoring() }},
+		{"a Wraith", 4, [][2]int{{1, 2}, {1, 3}, {1, 4}, {2, 3}, {2, 4}}, []link.PeerID{2, 4, 3},
+			func(next *App) bool { return wraithIn(next, 2) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, c.n, c.links, c.chain...)
+			own := localCursors(t, apps)[2]
+			next, survivor := apps[1], apps[2]
+			survivor.World().RunSafe(func() {
+				survivor.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 20})
+			})
+			primeRetention(t, apps)
+			for range 2 * parameter.NetworkSyncTicks { // its last sync is what a place given back holds
+				tickAll(apps)
+			}
+			group := func(done func() bool) {
+				for range parameter.NetworkSuccessionTicks {
+					if err := next.corrections.PublishDue(); err != nil {
+						t.Fatalf("publish: %v", err)
+					}
+					for _, a := range apps[1:] {
+						a.ApplyPendingCorrections()
+					}
+					tickAll(apps[1:])
+				}
+				settleAuthority(t, apps[1:], done)
+			}
+			cut := transportOf(t, next)
+			if c.until == nil {
+				cut.Disconnect(3)
+				for range 2 * parameter.NetworkBarrierDelayTicks {
+					tickAll(apps)
+				}
+				cut.Mesh().Peer(2, 3)
+				tickAll(apps)
+				closeParticipant(apps[0])
+			} else { // the record the next host floods is lost with the link
+				transportOf(t, survivor).SetShape(link.LinkShape{LossEvery: 1})
+				closeParticipant(apps[0])
+				settleAuthority(t, []*App{next}, func() bool { return next.authority.State().Authoring() })
+				cut.Disconnect(3)
+				settleAuthority(t, apps[1:], func() bool { return c.until(next) })
+				transportOf(t, survivor).SetShape(link.LinkShape{})
+				cut.Mesh().Peer(2, 3)
+			}
+			group(func() bool { return authorityOf(survivor).Authority == 2 && !survivor.Context().TimeCtl.Held() })
+			group(func() bool { return true })
+
+			if got := authorityOf(survivor); got.Authority != 2 || got.Term != network.FirstTerm+1 || got.Fork {
+				t.Fatalf("the survivor holds term %d under participant %d, fork %t; want the next host's", got.Term, got.Authority, got.Fork)
+			}
+			for i, a := range apps[1:] {
+				if !wraithIn(a, 0) || wraithIn(a, 1) || wraithIn(a, 2) {
+					t.Errorf("participant %d holds Wraiths %t %t %t by slot, want the lost host's alone",
+						i+2, wraithIn(a, 0), wraithIn(a, 1), wraithIn(a, 2))
+				}
+				var energy int64
+				a.World().RunSafe(func() {
+					held, _ := a.World().Components.Energy.GetComponent(own)
+					energy = held.Current
+				})
+				if energy < 1<<19 {
+					t.Errorf("participant %d reads the survivor's energy as %d, want what it held", i+2, energy)
+				}
+			}
+			at := cursorPosition(next, own)
+			survivor.Context().PushCrossing(event.EventCursorMoveRequest, &event.CursorMoveRequestPayload{Entity: own, X: at.X + 3, Y: at.Y})
+			survivor.Settle()
+			group(func() bool { return true })
+			if got := cursorPosition(next, own); got.X != at.X+3 {
+				t.Errorf("the survivor's move leaves it at %v on the next host, want 3 past %v", got, at)
+			}
+		})
+	}
+}
+
 // TestAPersonToldNothingOfItsNextHostAsksForItsRecord: a relay that took the term over,
 // none of what it sent of that having come, brings its index next. The person it carries
 // asks it for the record and has no way up until that comes, and follows it then.
@@ -277,6 +369,41 @@ func TestTheFirstGuestSucceedsAHostThatLeaves(t *testing.T) {
 	}
 	if !wraithIn(guest, 0) {
 		t.Fatal("the host's place does not wait as a Wraith")
+	}
+}
+
+// TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow: a host whose loop stands still, its
+// port answering all the while, is lost to its guest a silent link's wait on, and the guest
+// takes the session over. One at 30% of its rate is not, however long its guest's floor
+// stands breached, since its epochs keep coming.
+func TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow(t *testing.T) {
+	t.Parallel()
+	const window = int(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
+	apps := meshSession(t, stormWorldSeed, 2, [][2]int{{1, 2}})
+	guest := apps[1]
+	fight, _ := pacedFightOf(t, apps, link.LinkShape{LatencyTicks: 1})
+	breached := 0
+	for range 12 * window {
+		if fight(30, 1); statBoolOf(guest, "snapshot.cadence_floor_breached") {
+			breached++
+		}
+	}
+	if got := authorityOf(guest); breached < window || got.Authority != 1 || got.Fork || !transportOf(t, guest).Connected(1) {
+		t.Fatalf("beside a slow host, its floor breached at %d of %d intervals, the guest holds %+v; want %d at least and its host",
+			breached, 12*window, got, window)
+	}
+
+	fight(100, 4*window)
+	if statBoolOf(guest, "snapshot.cadence_floor_breached") {
+		t.Fatal("beside a host back at its rate the guest's floor stands breached")
+	}
+	fight(0, window/2)
+	if got := authorityOf(guest); got.Authority != 1 || !transportOf(t, guest).Connected(1) {
+		t.Fatalf("half the wait into its host's stall the guest holds %+v; want its host", got)
+	}
+	fight(0, 2*window)
+	if got := authorityOf(guest); got.Authority != 2 || got.Term != network.FirstTerm+1 {
+		t.Fatalf("past the wait beside a host that stalled the guest holds %+v; want the next term, its own", got)
 	}
 }
 

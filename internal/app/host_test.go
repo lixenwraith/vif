@@ -2420,7 +2420,7 @@ func TestExplosionPresentationStaysWithItsProducer(t *testing.T) {
 	apps[0].Context().PushLocal(event.EventExplosionVisualRequest,
 		&event.ExplosionVisualRequestPayload{X: 10, Y: 10, Radius: 4, Type: event.ExplosionTypeMissile})
 	apps[0].Context().PushCrossing(event.EventExplosionRequest,
-		&event.ExplosionRequestPayload{Entity: local[0], X: 10, Y: 10, Radius: 4})
+		&event.ExplosionRequestPayload{Entity: local[0], X: 10, Y: 10, Radius: 4, Attack: component.CombatAttackMissile})
 	apps[0].Settle()
 	for range parameter.NetworkBarrierDelayTicks + 2 {
 		tickAll(apps)
@@ -4127,11 +4127,18 @@ type heldAway struct {
 // heldAwayGuest holds by a pause or, start, by a new game waiting for its press.
 func heldAwayGuest(t *testing.T, start, witnessed bool) heldAway {
 	t.Helper()
-	h := heldAway{host: mustHosting(t, Membership{Participants: 3}), store: &keptPlaces{}}
+	return heldAwayOf(t, Membership{Participants: 3}, start, witnessed)
+}
+
+// heldAwayOf is heldAwayGuest in a session of cfg's, whose witness takes it over where it
+// migrates; each guest held 4321 of energy.
+func heldAwayOf(t *testing.T, cfg Membership, start, witnessed bool) heldAway {
+	t.Helper()
+	h := heldAway{host: mustHosting(t, cfg), store: &keptPlaces{}}
 	stop := tickInBackground(h.host)
 	t.Cleanup(stop)
 	if witnessed {
-		h.witness, _ = mustSocketJoiner(t, h.host.HostAddr(), fixtureSeed, 120, 40)
+		h.witness, _ = mustSocketJoiner(t, h.host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Play = takingOver() })
 		arrival(t, h.host, h.witness)
 	}
 	guest, port := mustSocketJoiner(t, h.host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = h.store })
@@ -4140,6 +4147,14 @@ func heldAwayGuest(t *testing.T, start, witnessed bool) heldAway {
 		waitUntil(t, func() bool { h.witness.Tick(1); return cursorIn(h.witness, h.slot) }, "the witness seeing the guest arrive")
 	}
 	stop()
+	for _, a := range []*App{guest, h.witness} {
+		if a != nil { // enough that none is defeated, which starts a new game, while a test looks
+			a.World().RunSafe(func() {
+				a.World().Components.Energy.SetComponent(a.World().Resources.Player.Entity, component.EnergyComponent{Current: 4321})
+			})
+		}
+	}
+	waitUntil(t, func() bool { h.step(1, guest); _, energy := h.cursor(h.host); return energy > 4000 }, "the guest's energy reaching its host")
 	if start {
 		h.host.Context().WaitStart.Store(true)
 		mode.ExecuteCommand(h.host.Context(), "n")
@@ -4169,6 +4184,17 @@ func (h heldAway) step(n int, others ...*App) {
 		}
 		time.Sleep(joinTestTickInterval / 5)
 	}
+}
+
+// cursor is where the lost guest's cursor stands in a's world, and its energy.
+func (h heldAway) cursor(a *App) (x int, energy int64) {
+	a.World().RunSafe(func() {
+		e := a.World().Resources.Player.Slot(h.slot)
+		at, _ := a.World().Positions.GetPosition(e)
+		held, _ := a.World().Components.Energy.GetComponent(e)
+		x, energy = at.X, held.Current
+	})
+	return x, energy
 }
 
 // lose closes a run in the guest's place and waits for the host to cross it out.
@@ -4373,6 +4399,47 @@ func TestARunWhoseHostGoesBeforeItsArrivalDrivesItsOwnCursor(t *testing.T) {
 				"move took it to x=%d; want slot %d, still until moved right", play, got, back.World().Session().Superseding,
 				before, still, at().X, h.slot)
 		}
+	}
+}
+
+// TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession: a run that took its place back
+// under a hold and loses its host before anyone else heard of it follows the next host,
+// which crosses the run before it out and it in, with what its player brought back: from
+// there it drives its cursor on every instance.
+func TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	for _, play := range []bool{false, true} { // a person's run lends its place to a redial first
+		backUnderAHold(t, play)
+	}
+}
+
+// backUnderAHold is that rule on one run, a person's with play.
+func backUnderAHold(t *testing.T, play bool) {
+	t.Helper()
+	h := heldAwayOf(t, Membership{Participants: 3, Migrate: true}, false, true)
+	back, _ := h.back(t)
+	next := h.witness
+	waitUntil(t, func() bool { h.step(1); return next.Context().TimeCtl.Held() }, "the next host reaching the held tick")
+	if play {
+		back.World().RunSafe(func() { back.cfg.Mode, back.cfg.Membership.JoinAddress = ModePlay, h.host.HostAddr() })
+	}
+	h.host.Close()
+	defer tickInBackground(next)()
+	stop := tickInBackground(back)
+	defer stop()
+	waitUntil(t, func() bool { return back.membership.LocalSlot() == h.slot }, "the returned run driving its cursor")
+	if got := authorityOf(back); got.Fork || got.Authority != authorityOf(next).Local || back.World().Session().Superseding {
+		t.Fatalf("the returned run follows participant %d, fork %t, superseding %t; want the guest that took the session over",
+			got.Authority, got.Fork, back.World().Session().Superseding)
+	}
+	x, _ := h.cursor(next)
+	stop()
+	inject(t, back, intentMotion(input.MotionLeft, 3))
+	defer tickInBackground(back)()
+	waitUntil(t, func() bool { to, _ := h.cursor(next); return to < x }, "the returned player's move reaching its next host")
+	if _, energy := h.cursor(next); energy < 4000 || wraithIn(next, h.slot) {
+		t.Fatalf("a person's run %t: on its next host the returned player's cursor has energy %d, a Wraith %t; want it live, near the 4321 it held",
+			play, energy, wraithIn(next, h.slot))
 	}
 }
 

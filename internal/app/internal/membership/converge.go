@@ -24,7 +24,15 @@ func (m *Membership) Rate() engine.TimeScale { return m.ctx.TimeCtl.Scale() }
 
 func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval() }
 
-func (m *Membership) Superseding() bool { return m.world.Session().Superseding }
+func (m *Membership) Superseding() *event.CursorRecord {
+	if !m.world.Session().Superseding {
+		return nil
+	}
+	if p := cmp.Or(m.place.Load(), m.lent.Load()); p != nil && p.Record != nil { // lent as its host went
+		return p.Record
+	}
+	return &event.CursorRecord{}
+}
 
 func (m *Membership) LocalParticipant() uint32 { return m.localParticipant() }
 
@@ -130,6 +138,7 @@ type relayLinks interface {
 	CarriedOn(id, on uint32)
 	LetGo(id uint32)
 	Gone(id uint32) bool
+	Waits(id uint32) bool
 }
 
 // links runs fn on the network system under the world lock; a run without one
@@ -277,13 +286,69 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 	}
 }
 
-// CrossReturns gives back the places the floor took from survivors whose membership
-// reports came late, each crossed as a key's return is: the arrival puts the
-// participant back in its slot, and its next sync brings its cursor with it.
-func (m *Membership) CrossReturns(back []network.RosterEntry) {
-	for _, p := range back {
-		m.crossParticipantArrival(p.ID, p.Slot)
+// CrossReturn gives back the place of a survivor whose run plays on, and its seats',
+// each crossed as a key's return is, behind any departure still to apply: its next sync
+// brings its cursor. A place a dial holds is that dial's, one a dismissal takes nobody's.
+// One that brings a record is a run its host took back and told nobody of: the run it
+// replaces departs here, for everyone to forget its sequence, and its seats wait with it.
+func (m *Membership) CrossReturn(id link.PeerID, brings *event.CursorRecord) (back bool) {
+	m.world.RunSafe(func() { back = m.crossReturnLocked(id, brings) })
+	return back
+}
+
+// participantHeard gives a participant whose place waits that place back on the epoch it
+// was heard by. Caller holds the world lock (NetworkResource.OnReturn).
+func (m *Membership) participantHeard(id uint32) {
+	if m.crossReturnLocked(link.PeerID(id), nil) && m.authority != nil {
+		m.authority.RestoreReachable(link.PeerID(id))
 	}
+}
+
+// crossReturnLocked is CrossReturn for a caller that holds the world lock.
+func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecord) (back bool) {
+	m.linksLocked(func(l relayLinks) {
+		roster := m.worldRosterLocked()
+		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
+		m.sessionMu.Lock()
+		_, dialed := m.returning[id]
+		promised := m.yielding == id // to a newcomer, its dismissal on the way
+		m.sessionMu.Unlock()
+		if i < 0 || dialed || promised {
+			return
+		}
+		if brings != nil && !l.Gone(uint32(id)) {
+			m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
+		}
+		if back = l.Waits(uint32(id)); !back {
+			return
+		}
+		if brings != nil {
+			m.sessionMu.Lock()
+			if m.returning == nil {
+				m.returning = make(map[link.PeerID]returnPlace)
+			}
+			m.returning[id] = returnPlace{record: brings} // which the arrival takes
+			m.sessionMu.Unlock()
+		}
+		m.crossArrivalLocked(id, roster[i].Slot)
+		for _, p := range roster {
+			if brings == nil && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
+				m.crossArrivalLocked(p.ID, p.Slot)
+			}
+		}
+	})
+	return back
+}
+
+// wentWithLocked reports a seat its holder's departure took, or is about to, and not one
+// that left before it, whose run ended: that one has waited longer. Caller holds the
+// world lock.
+func (m *Membership) wentWithLocked(seat, holder network.RosterEntry) bool {
+	waited := func(p network.RosterEntry) time.Duration {
+		w, _ := m.world.Components.Wraith.GetComponent(m.world.Resources.Player.Slot(p.Slot))
+		return w.Waited
+	}
+	return waited(seat) <= waited(holder)
 }
 
 func (m *Membership) Redial(lost link.PeerID) bool { return m.redial(lost) }

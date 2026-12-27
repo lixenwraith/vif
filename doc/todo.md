@@ -1470,81 +1470,6 @@ release, which each deploy bumps.
 
 ## Multiplayer
 
-### Hear a participant again once its link reopens
-
-- Priority: P1
-- Status: planned
-- Affected files: `internal/system/network.go` (`announceDeparture`,
-  `removeParticipant`, `addParticipant`, `drainWith`, `receiveAuthority`,
-  `receiveDeparture`), `internal/converge/authority.go` (`onReport`, `recordReport`,
-  `takeBack`, `reconcile`), `internal/converge/reach.go` (`admitPeerLink`),
-  `internal/app/mesh_test.go` (`meshSession`), `internal/app/migration_test.go`
-- Guide: [Multi-player §5.1](multi-player.md#51-succession),
-  [§5.2](multi-player.md#52-the-roster-after-a-loss),
-  [§5.3](multi-player.md#53-reachability-under--authority-migrate)
-
-An instance marks a participant departed as it announces its lost link
-(`announceDeparture`): the coordinator any link, a guest one the participant was
-behind. The coordinator's crossing marks it on every instance (`removeParticipant`).
-An arrival clears the mark (`addParticipant`), on a guest a join through it
-(`drainWith`), and a new game's reset one no departure crossed for (`keepLost`);
-while it stands `receiveAuthority` and `receiveDeparture` drop whatever that
-participant sends. A reopened peer link clears nothing:
-`admitPeerLink` admits any roster member, a Wraith included, so the link stands and
-the succession hears nothing on it. A person whose link to its host drops is
-unaffected, since its redial proves its key and the key's arrival clears the mark.
-Two cases are not:
-- A participant that joined through a guest holds a link to the host too, as every
-  participant does to a successor (§5.3 item 3), and its link to that guest drops
-  and reopens. The guest floods a notice the host, linked to the participant,
-  ignores (`receiveDeparture`), so nothing crosses and nothing clears, and the guest
-  ignores it until the session's next game. When the host goes and the guest takes
-  the term, it drops the other's notices (`MsgAuthorityReport`) and crosses its
-  departure at the floor, and the other takes the next term.
-- A survivor's link to the candidate drops once the candidate holds the term and
-  reopens before the survivor adopts a record. The new host crossed its departure,
-  so the notices on the reopened link are dropped, the survivor is never answered,
-  and it takes a term of its own. Only a report another participant relays passes
-  the mark; one on the survivor's own link never reaches `takeBack`.
-
-Either way the session splits: two hosts, each holding the other and the lost host
-as Wraiths. A survivor with no path to the candidate is meant to split off (§5.1);
-one whose link came back is not. A three-participant `meshSession` probe, 2-3 cut
-with `MeshPort.Disconnect` and linked again with `Mesh.Peer`, ended with 2 on term
-2 and 3 on term 3 in both: 3 joined through 2 and linked to the host beside (links
-1-2, 2-3, 3-1), cut before the host closes, and each joined through the host (1-2,
-2-3, 1-3), cut once 2 holds term 2. The second shape cut before the host closes, or
-linked again as 2 takes the term, does not split: neither guest marks the other,
-and both end on term 2.
-
-A relayed person the silence window retired (§5.4) is a third case, with no split.
-Through another's link the host hears it no more, and it goes on alone as its walk
-ends; over a link of its own opened since, the host admits its epochs for a Wraith and
-it plays on unseen until its key comes back through a door. Its authority is
-not lost, so it walks nothing and sends no notice for the remedy below to answer;
-an epoch it produced after its departure applied is the evidence a host has.
-
-What would close it:
-- A link admitted after the mark was set clears it, so a mark nothing crossed is
-  gone the moment the link is back. That fixes the first case alone.
-- For a participant whose departure crossed, the reopened link carries its walk: the
-  host answers its notice, takes its membership report, and gives the place back
-  through `CrossReturns`, whose arrival clears the mark everywhere. `takeBack`
-  declines a report that lands before the floor (`reconcileAt` still set), and
-  `recordReport` never offers it again, so the floor has to give back an away
-  participant that reported at its term. One that lands after the floor crossed
-  the departure and before it applies finds nobody away yet and is lost the same
-  way (read off `takeBack`, not reproduced).
-- The coordinator still crosses one departure per participant: clearing the mark
-  must not let a second drop of the same link cross a second departure for a Wraith.
-- A test per case on the probe's shape, with `meshSession` handing back its mesh:
-  participant 3 follows 2 at term 2, and no Wraith but the lost host's remains.
-  `TestALateSurvivorsPlaceIsGivenBackWithItsBots` (`bot_test.go`) reads the host
-  alone: the host
-  closes a survivor's own link as the floor's departure applies
-  (`removeParticipant`), so the survivor's side of a place given back needs the
-  reopened link this item brings.
-
 ### Ask a touch player which kept place
 
 - Priority: P3
@@ -1560,15 +1485,47 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
+### Order the chains one host publishes
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/network/reach.go` (`PeerListRecord`),
+  `internal/converge/authority.go` (`onPeerList`, `PublishChain`)
+- Guide: [Multiplayer §5.3](multi-player.md#53-reachability-under--authority-migrate)
+
+A chain says whose it is and under which term, not which of that term's it is. Two that
+differ, published just before their holder goes, are passed round by relays that each
+follow the next for as long as they hold that term, every one of them taking the other in
+turn. A count its holder raises, a guest taking only a higher, ends that; it is a wire
+change.
+
+A guest that learns of a departure off a world it installs, not off the crossing, keeps
+the entry until the next list, and its list has a candidate more than the others' once
+that identity is seated again with no port. Closes with the holder's last list sent to
+whoever comes behind a relay or links to the holder.
+
+### Judge a stalled relay by its own tick
+
+- Priority: P3
+- Status: backlog
+- Affected files: `pkg/network/probe.go` (`LinkReport.Tick`), `pkg/linkpace` (`Sample`,
+  `Metrics`), `internal/converge/authority.go` (`watchStall`)
+- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
+
+A person behind a relay whose loop stalls closes that relay's link a silence window past
+its floor, and so, at the same tick, does everyone further behind it, each its own live
+relay's: no wait orders them, since none knows how deep it stands. Each takes another path
+or walks, a link that was sound cut. A probe's echo carries the far end's tick already:
+kept in the link's metrics, it has a guest close a relay's link only where that relay's
+own tick stood still, and the longer wait can go.
+
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/converge/authority.go` (`driveSilence`),
-  `internal/system/network.go` (`removeParticipant`, `receiveDeparture`,
-  `announceDeparture`, `publishBarrierTelemetry`), `internal/system/cursor.go`
-  (`spawnOne`), `internal/engine/snapshot_roster.go` (`RebindCursorRoster`),
-  `internal/app/internal/membership/session.go` (`keyedLocked`, `leaveRoster`)
+- Affected files: `internal/converge/authority.go` (`driveSilence`,
+  `cutRedialOpenLocked`), `internal/system/network.go` (`retire`),
+  `internal/app/internal/membership/session.go` (`keyedLocked`)
 - Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
   [§5](multi-player.md#5-membership-topology-and-authority-continuity),
   [§5.4](multi-player.md#54-wraiths)
@@ -1580,15 +1537,6 @@ behind. What those rules leave:
 - **Under a hold** the window does not run, a held authority taking no tick. A
   person whose relay left under one stays live until the hold ends and the window
   passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
-- **An arrival and a departure applying in one tick**, as those crossed under a
-  hold do, both run before the arrival's cursor is made. A bot arriving as its
-  holder departs is missed by the holder's group (`removeParticipant`), as one its
-  relay seats behind that departure is, and stays live and undriven, the window
-  judging no bot: until its holder returns, or for good where the departure was
-  the holder's dismissal, which gives its identity to the next arrival. A seat its
-  holder drops before its arrival applies is read as no seat (`receiveDeparture`)
-  and waits a Wraith's two minutes. An arrival whose spawn finds no free cell
-  leaves the door's entry away with no Wraith to time it out.
 - **A relay more than a redial behind its authority** applies the departure a
   returned player came back from after that player's gate, a tick ahead of the
   arrival, and closes the new link, leaving the player to the window and a second
@@ -1601,17 +1549,13 @@ behind. What those rules leave:
   relay's first. A next host's record then has that relay away where the person holds
   it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
   the person forks though it is linked to that host.
-- **Telemetry.** A guest that takes a departure from a capture rather than its
-  crossing never marks the source, and it marks no participant it was not carrying:
-  a person whose relay left, playing on behind another guest, counts that relay in
-  `network.barrier_peer_lag_ticks` and `network.barrier_ran_without_peer` for the
-  rest of the run. No code reads either, and two tests the first.
+- **A survivor linked again to the host it lost** before any record reached it follows
+  nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
+  this one, the one above, and one whose relay moved to a later term, which an epoch
+  tells of in play and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
 
-What would close them: under a hold, the first rule below kept to one, the door
-reading as departing a person carried on a link that is (`Carrier`); for one
-tick, the handlers asking what an arrival of that tick is about to make (`rosterDue`
-keeping its holder, and the spawn's refusal reaching the door); for telemetry, the
-capture's rebind marking each Wraith's source.
+What would close the first: the first rule below, kept to a hold, the door reading as
+departing a person carried on a link that is (`Carrier`).
 
 Two rules were weighed against the window and not taken:
 - **Only after another departure.** The authority counts from the departure of the
@@ -1625,32 +1569,6 @@ Two rules were weighed against the window and not taken:
   slot as a live cursor until it comes back, a key cannot tell a lost relay from a
   live one whose link is half open, and the old relay's late notice then retires
   the returned player again.
-
-### Hold a crossing's content to what its sender could mean
-
-- Priority: P1
-- Status: planned
-- Affected files: `internal/system/network.go` (`crossingRules`),
-  `internal/system/death.go` (`processBatch`), `internal/system/combat.go`
-  (`applyHeal`, `applyHitDirect`, `applyHitArea`), `internal/system/drain.go`,
-  `fuse.go`, `materialize.go`, `spirit.go` (the producers each check is held to)
-- Guide: [Multiplayer §2](multi-player.md#2-current-contract) (Trust)
-
-A crossing's type, tag and author are checked where it applies; what it names
-inside that is not. A modified participant's `EventDeathBatch` lists any entity a
-death is not kept from, a species among them, whose end every instance then
-derives and a scenario's machine moves on; its `EventCombatHealRequest` names any
-live target and any amount, its `EventSpeciesLandRequest` any species and cell,
-and a hit's or an explosion's `Scale` multiplies its damage up to 255 times. What
-would close it: each receiver holding a batch to the gold members
-under its sender's drain, a heal to a drain's hit points, and a landing to a
-fusion its sender was elected for.
-
-A crossing's target is an entity number too, its producer's: an instance that
-applied an arrival late allocates the cursor after what the others allocated
-first, and holds both under other numbers until a correction. A hit's
-`TargetEntity` and `HitEntity` are not checked against what their producer meant,
-as a typed member's end is (`CompositeSystem.destroyMember`).
 
 ### Publish a door under an account
 
@@ -2113,67 +2031,6 @@ successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorSt
 does on a direct link, and show under `go test -overlay` that the test then fails
 with each guard off.
 
-### Hold an authored payload to what its system can run
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/system/missile.go`, `wall.go`, `navigation.go`, `particle.go`
-- Guide: [FSM reference](fsm-reference.md),
-  [Development §3](development.md#3-generated-code)
-
-`-check` reads a payload's names and types and not its values, which its system takes as
-they come. A mount and a wind are held to what one can be (`mountFault`,
-`WindForceMax`). Owed, the same of a missile request with targets and no hit entities, a
-maze's rooms by its map, a route graph's header by its footprint and a particle's cell
-by the map: refused by the handler and, where the value is in the scenario, by `-check`.
-Fuzz each as `FuzzAPeersCrossingAppliesOrIsRefused` does a crossing.
-
-### Publish the succession chain as an entry goes with no departure
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/converge/authority.go` (`ForgetReachable`, `appendChain`,
-  `PublishChain`)
-- Guide: [Multiplayer §5.3](multi-player.md#53-reachability-under--authority-migrate)
-
-A joiner's address is noted and published as its handshake ends. One that then fails its
-gate is dropped on the host alone, no departure crossing for it, so every guest lists it
-until the next list and waits a window for it after a loss. A place taken back as a hold
-ends does the reverse: the host keeps its entry and the guests drop it. So does a guest
-that applies a departure after the list that has the late survivor back (`takeBack`).
-The holder marks the chain due whenever it drops an entry and as a return applies, and
-publishes an empty chain too.
-
-### Count a relayed candidate's turns from where a direct one's begin
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/converge/authority.go` (`driveWalk`, `redialWindowLocked`)
-- Guide: [Multiplayer §5.1](multi-player.md#51-succession)
-
-A survivor with a link of its own redials the lost host for a window before its walk
-begins, unless that host's door refuses it, and one a relay carries walks from the
-notice on. After a host that only went silent, a first candidate's turn and a relayed
-second's come at one moment, and both may host, each a game of its own. Shown on the
-walk's model (`FuzzAWalkEndsWithOneHostAGroup`), whose promise it does not break: each
-takes its own term.
-
-### Have an epoch name the term it was committed under
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/event/wire.go` (`WireBatch`), `internal/system/network.go`
-  (`otherRun`, `mayBring`, `adoptRelay`), `internal/network/protocol.go`
-- Guide: [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity),
-  [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
-
-A correction, a manifest and a record name their authority term; an epoch and an owner
-sync name their game (`Run`) alone, so a run knows its host's copies by the link they
-came on. A relay that went over to a host the run does not follow is let go as the next
-index it sends names a later term, a correction's cadence after that host's first
-epochs. The term beside `Run`, stamped as a batch is committed and read where `Run` is,
-holds from the first. It moves `ProtocolVersion`.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3
@@ -2238,27 +2095,6 @@ to the system whose `Name` it declares (`declaredName`), so it must first credit
 file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
-
-### Tell a host that stalls from one that is gone
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/converge/authority.go` (`peerLost`),
-  `internal/converge/correction.go` (`observeFloor`), `internal/converge/reach.go`
-  (`Reach.cutOff`), `internal/render/renderer/status_bar.go`
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A guest reads its host's silence from its link alone: one that stops answering is
-dead at `NetworkLinkDeadAfter`, and the guest redials or walks (§5.1). A host whose
-loop stalls while its transport answers, a deadlock on the world lock or a
-pathological tick, falls between that and a host that only slows: the probe is
-answered on transport goroutines, so the link stays up and the guest predicts alone
-for as long as the stall lasts. Its badge stays green, since `slow!` needs a cadence
-only a publisher writes, and the one sign is the floor's alert, 5 s at the default
-tick. What would close
-it: a floor that stays breached over a link that answers counts as the authority's
-loss and opens the walk `Reach.cutOff` opens, and the badge shows a breach with no
-cadence.
 
 ### Carry what no capture holds to a guest that lost its frame
 
@@ -2590,30 +2426,10 @@ that misses it changes `-route-max`, `MemoryMax` or the splice before anything e
 A link that goes silent is declared lost about five seconds on, and the floor is
 counted in ticks from the last world installed, so its line ("No authoritative
 world within the convergence floor") can be said a fraction of a second before
-"Host lost", which replaces it; once the authority is lost it is not said again.
+"Host lost", which replaces it; once the authority is lost it is not said again. A
+host that stalls is said the same way, its link closed as the floor stands breached.
 Options: say the breach only while the authority's link still delivers frames, or
 wait out the link's own silence bound before saying it.
-
-### Take a returned run into its successor's session
-
-- Priority: P3
-- Status: on hold, to go with Hear a participant again once its link reopens
-- Affected files: `internal/converge/authority.go` (`adopt`, `driveWalk`,
-  `takeBack`), `internal/app/internal/membership/converge.go` (`takeOwnPlaceLocked`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession),
-  [§5.4](multi-player.md#54-wraiths)
-
-A run that takes its place back under a hold waits for its own arrival (§5.4),
-which only the authority it came back through scheduled: a held host flushes
-nothing, so no successor's group holds it. If that authority goes first, the run
-gives the session up and plays on alone in its own cursor (`arrivalLost`), and its
-place waits as a Wraith in the successor's session for its key. Following the
-successor instead left it in the session for good, its cursor live and driven by
-nobody (a socket probe: host, successor and a guest that dropped and came back
-under the hold, then the host closed). What would keep it in: the successor gives a
-survivor that reports itself waiting a departure and an arrival of its own term,
-which is the walk "Hear a participant again once its link reopens" gives a
-reopened link (`CrossReturns`); do it with that item.
 
 ### Keep a Wraith's stats in the session
 

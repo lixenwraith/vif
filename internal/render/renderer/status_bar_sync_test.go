@@ -109,11 +109,15 @@ func TestStatusBarNetworkBadgeIsOneCellChosenBySeverity(t *testing.T) {
 	}
 
 	// The floor outranks everything, and reads differently on purpose: not the
-	// system degrading, the system unable to keep its guarantee.
+	// system degrading, the system unable to keep its guarantee. A guest, which
+	// publishes on no cadence, reads its own breach the same.
 	r.statFloor.Store(true)
-	item, ok = r.networkBadge()
-	if !ok || item.text != " 2P:0 42ms slow! " || item.bg != visual.RgbNetBadBg {
-		t.Fatalf("floor item = %#v, %t", item, ok)
+	for _, cadence := range []int64{8, 0} {
+		r.statCadence.Store(cadence)
+		item, ok = r.networkBadge()
+		if !ok || item.text != " 2P:0 42ms slow! " || item.bg != visual.RgbNetBadBg {
+			t.Fatalf("floor item at a cadence of %d ticks = %#v, %t", cadence, item, ok)
+		}
 	}
 }
 

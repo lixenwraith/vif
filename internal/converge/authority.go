@@ -45,6 +45,10 @@ type Authority struct {
 	// stood; see driveSilence. Touched only by the correction loop.
 	silent map[link.PeerID]silenceWatch
 
+	// stall is where this guest's authority stood at the last epoch of its here; see
+	// watchStall. Touched only by the correction loop.
+	stall stallWatch
+
 	// shed is when this authority drops what it cannot carry and shedFrom the window
 	// its own tick keeping is judged over; see driveShedding.
 	shed        ShedPolicy
@@ -67,10 +71,12 @@ type Authority struct {
 
 	// chain is the succession candidate list: every participant that declared a
 	// port, in join order, adopted whole from an offer, a handoff or MsgPeerList.
-	// See internal/network/reach.go. chainDue marks a participant appended since
-	// the chain last went out, which drive publishes.
-	chain    network.SuccessionChain
-	chainDue bool
+	// See internal/network/reach.go. chainDue has drive publish it, its holder having
+	// changed it or a guest maybe having dropped what the holder kept; chainAway is who on
+	// it the holder last read as away, touched only by the correction loop (driveReturns).
+	chain     network.SuccessionChain
+	chainDue  bool
+	chainAway []link.PeerID
 
 	// termKeys is the authority key of each term since the first, the offer's then
 	// each record's, which doors verify passes against, a chain broadcast is checked
@@ -407,11 +413,17 @@ func (u *Authority) driveIngress(now time.Time) {
 	}
 }
 
-// silenceWatch is where an unlinked person stood at this authority's last news of
-// it: the count by then, and the run, tick and rate that was read at.
+// silenceWatch is where a participant stood at this instance's last news of it: the
+// count by then, and the run, tick and rate that was read at.
 type silenceWatch struct {
 	heard, run, tick uint64
 	rate             engine.TimeScale
+}
+
+// silentAt is how long none of w's news has come by now, in wall time over this instance's
+// own ticks, so a hold or a stand costs none; false where news, a run or a rate is new.
+func (w silenceWatch) silentAt(now silenceWatch, tick time.Duration) (time.Duration, bool) {
+	return time.Duration(now.tick-w.tick) * now.rate.Wall(tick), w.heard == now.heard && w.run == now.run && w.rate == now.rate
 }
 
 // driveSilence crosses the departure of each person this authority holds no link to
@@ -432,7 +444,6 @@ func (u *Authority) driveSilence() {
 		return
 	}
 	at, played, local, peers := u.inst.Position(), u.inst.Rate(), link.PeerID(u.inst.LocalParticipant()), port.Peers()
-	perTick := played.Wall(u.inst.TickInterval())
 	seen := make(map[link.PeerID]bool, len(u.silent))
 	for _, e := range u.currentRoster() {
 		if e.ID == local || e.Holder != 0 || e.Away || slices.Contains(peers, uint32(e.ID)) {
@@ -440,9 +451,9 @@ func (u *Authority) driveSilence() {
 		}
 		seen[e.ID] = true
 		now := silenceWatch{heard: u.inst.Heard(uint32(e.ID)), run: at.Run, tick: at.Tick, rate: played}
-		w, ok := u.silent[e.ID]
-		quiet := ok && w.heard == now.heard && w.run == now.run && w.rate == now.rate
-		if quiet && time.Duration(now.tick-w.tick)*perTick < parameter.NetworkSilenceWindow {
+		w := u.silent[e.ID]
+		silent, quiet := w.silentAt(now, u.inst.TickInterval())
+		if quiet && silent < parameter.NetworkSilenceWindow {
 			continue
 		}
 		u.silent[e.ID] = now
@@ -457,6 +468,55 @@ func (u *Authority) driveSilence() {
 			delete(u.silent, id)
 		}
 	}
+}
+
+// stallWatch is where a guest's authority stood at the last epoch of its, the link that
+// one is heard on, and the probes that link had answered by then.
+type stallWatch struct {
+	silenceWatch
+	holder  link.PeerID
+	on      uint32
+	answers int
+}
+
+// watchStall closes the link this guest hears its authority on once its floor stands
+// breached and none of that one's epochs came for as long as a silent link is given, while
+// the link answered probes: a port answers off the tick and an echo overtakes no epoch, so
+// its loop stalled, where one only slow, or behind a full link, still sends some. One a
+// relay carries waits a silence window past its floor, for that relay's word to come first.
+func (u *Authority) watchStall(breached bool) {
+	port, ok := u.inst.Transport().(engine.LinkMeasuringPort)
+	holder := u.Holder()
+	if !ok || holder == 0 || u.inst.Seated() {
+		return // a seat shares its holder's fate, and stands still beside one that pauses
+	}
+	at, peers, rate := u.inst.Position(), port.Peers(), u.inst.Rate()
+	on, bound := uint32(holder), parameter.NetworkLinkDeadAfter
+	if !slices.Contains(peers, on) {
+		// The relay judges as its own floor breaches, which a low speed puts past any window
+		floor := (parameter.SnapshotFloorKeyframeTicks + parameter.SnapshotFloorGraceTicks) * u.inst.TickInterval()
+		bound = parameter.NetworkSilenceWindow + rate.Wall(floor)
+		if i := slices.IndexFunc(peers, u.inst.WayUp); i >= 0 {
+			on = peers[i]
+		}
+	}
+	now := stallWatch{
+		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: rate},
+		holder:       holder, on: on, answers: port.LinkMetric(on).Samples,
+	}
+	w := u.stall
+	silent, quiet := w.silentAt(now.silenceWatch, u.inst.TickInterval())
+	if !quiet || w.holder != now.holder || w.on != now.on || now.answers < w.answers {
+		u.stall = now
+		return
+	}
+	answered := time.Duration(now.answers-w.answers) * parameter.NetworkProbeInterval
+	if !breached || silent < bound || answered < parameter.NetworkProbeLostAfter || !u.inst.DropParticipant(on) {
+		return
+	}
+	u.stall = stallWatch{}
+	u.log.Warn("session", "msg", "link closed, its authority's epochs having stopped", "peer", on,
+		"authority", uint64(holder), "ticks", now.tick-w.tick, "speed", now.rate.String(), "window", bound.String())
 }
 
 // Open records the term and membership this instance enters a session under. It
@@ -896,6 +956,7 @@ func (u *Authority) reportedLocked(id link.PeerID, term network.AuthorityTerm) b
 // from each succession frame that arrives — so the walk proceeds on evidence as
 // well as on its deadlines.
 func (u *Authority) drive() {
+	u.driveReturns()
 	u.mu.Lock()
 	contested := u.contested
 	badge, reconcile := u.badgeUntil, u.reconcileAt
@@ -933,6 +994,45 @@ func (u *Authority) drive() {
 	u.driveResume()
 }
 
+// driveReturns marks the chain due as a participant on it is back from away: the holder
+// keeps, or has put back, an entry each guest dropped as the departure applied there,
+// which may be after the list that has it.
+func (u *Authority) driveReturns() {
+	chain := u.Chain()
+	if len(chain) == 0 || !u.isAuthority() {
+		u.chainAway = nil
+		return
+	}
+	var away []link.PeerID
+	back := false
+	for _, e := range u.currentRoster() {
+		switch {
+		case !slices.ContainsFunc(chain, func(c network.ChainEntry) bool { return c.ID == e.ID }):
+		case e.Away:
+			away = append(away, e.ID)
+		default:
+			back = back || slices.Contains(u.chainAway, e.ID)
+		}
+	}
+	u.chainAway = away
+	if back {
+		u.mu.Lock()
+		u.chainDue = true
+		u.mu.Unlock()
+	}
+}
+
+// turnsLocked is how many candidates' turns have begun: the first's as this instance's
+// walk begins, and the k-th's k windows after the loss, whoever counts, since the first
+// may wait out a redial of the lost host that this instance's own path spared it. One
+// past the list's length is where a walk gives up. Caller holds mu.
+func (u *Authority) turnsLocked(now time.Time) int {
+	if u.walkFrom.IsZero() {
+		return 0
+	}
+	return max(1, int(now.Sub(u.opened)/parameter.NetworkSuccessionWindow))
+}
+
 // driveWalk takes this instance's turn on the list when it comes, and gives the
 // session up past the last one, or at once in a pinned session, which has nobody
 // to walk to. A redial nothing ended runs its window (redialWindowLocked), and a
@@ -956,14 +1056,10 @@ func (u *Authority) driveWalk(now time.Time) {
 	if u.walkFrom.IsZero() && now.Sub(u.opened) >= wait {
 		u.walkFrom = u.opened.Add(wait)
 	}
-	contested, from, fixed := u.contested, u.walkFrom, u.fixed
-	turns := len(network.SuccessionCandidates(roster, u.lost, u.chain))
+	contested, fixed, turns := u.contested, u.fixed, u.turnsLocked(now)
+	past := turns > len(network.SuccessionCandidates(roster, u.lost, u.chain))
 	u.mu.Unlock()
-	if from.IsZero() {
-		return
-	}
-	if u.inst.Superseding() {
-		u.giveUp(arrivalLost)
+	if turns == 0 {
 		return
 	}
 	if !fixed {
@@ -976,7 +1072,7 @@ func (u *Authority) driveWalk(now time.Time) {
 	case !stillOpen:
 	case fixed:
 		u.giveUp("the session pinned its authority")
-	case now.Sub(from) >= time.Duration(turns)*parameter.NetworkSuccessionWindow:
+	case past:
 		u.giveUp("no candidate's record arrived")
 	}
 }
@@ -1098,25 +1194,25 @@ func (u *Authority) restartRun(tick uint64) {
 }
 
 // trySucceed takes a term when this instance's turn on the list has come and no
-// record reached it first. Candidate k takes the term k past the lost one's once
-// k-1 turns of a window each passed, so no two down one list share a term, and an
-// earlier one's wins wherever it arrives in time. Its turn passes with no baseline to
-// author from, or once its player lets no session move here (Instance.TakesOver).
+// record reached it first. Candidate k takes the term k past the lost one's, so no two
+// down one list share a term, and an earlier one's wins wherever it arrives in time. Its
+// turn passes with no baseline to author from, once its player lets no session move here
+// (Instance.TakesOver), and while its cursor is still the run's it took its place from.
 func (u *Authority) trySucceed(now time.Time) {
 	roster := u.currentRoster()
 	u.mu.Lock()
-	if u.contested == 0 || u.published || u.local == 0 || u.walkFrom.IsZero() {
+	if u.contested == 0 || u.published || u.local == 0 {
 		u.mu.Unlock()
 		return
 	}
-	held, lost, local, from := u.contested, u.lost, u.local, u.walkFrom
+	held, lost, local, turns := u.contested, u.lost, u.local, u.turnsLocked(now)
 	k := slices.Index(network.SuccessionCandidates(roster, lost, u.chain), local) + 1
 	u.mu.Unlock()
-	if k == 0 || now.Sub(from) < time.Duration(k-1)*parameter.NetworkSuccessionWindow {
+	if k == 0 || k > turns {
 		return
 	}
 	evidenceTick, retained := u.corrections.retentionEvidence()
-	if retained == 0 || !u.inst.TakesOver() {
+	if retained == 0 || !u.inst.TakesOver() || u.inst.Superseding() != nil {
 		return
 	}
 
@@ -1162,11 +1258,6 @@ func (u *Authority) trySucceed(now time.Time) {
 	u.resumeBy = now.Add(parameter.NetworkSuccessionWindow)
 	u.mu.Unlock()
 }
-
-// arrivalLost is why a run that took its place back gives up a session whose
-// authority went before its arrival applied: no successor's group holds that
-// arrival, and following one would leave the cursor in its place driven by nobody.
-const arrivalLost = "the arrival this run waited for went with its authority"
 
 // giveUp ends a walk no record answered, or a path no participant restored: this
 // instance's turn never came or it had nothing retained to author from, or the
@@ -1233,11 +1324,6 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	// walk opens or, where none does, once it meets that term on a link it heeds (ask).
 	if u.contested == 0 && !heeded {
 		u.mu.Unlock()
-		return nil
-	}
-	if u.inst.Superseding() {
-		u.mu.Unlock()
-		u.giveUp(arrivalLost)
 		return nil
 	}
 	held := u.term
@@ -1309,8 +1395,9 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 			u.forward(network.MsgAuthorityHandoff, from, body)
 		}
 	}
-	// Every member reports the term it joined, which is how its host counts its group.
-	u.report(network.AuthorityReport{Term: rec.Term, From: local, Lost: rec.Predecessor, Via: via})
+	// Every member reports the term it joined, which is how its host counts its group, and
+	// one whose arrival went with the lost authority asks this one for another.
+	u.report(network.AuthorityReport{Term: rec.Term, From: local, Lost: rec.Predecessor, Via: via, Back: u.inst.Superseding()})
 	return nil
 }
 
@@ -1408,11 +1495,7 @@ func (u *Authority) walkTargets(now time.Time) []link.PeerID {
 	}
 	list := network.SuccessionCandidates(roster, u.holder, u.chain)
 	if u.contested != 0 {
-		turns := 1
-		if !u.walkFrom.IsZero() {
-			turns += int(now.Sub(u.walkFrom) / parameter.NetworkSuccessionWindow)
-		}
-		list = list[:min(turns, len(list))]
+		list = list[:min(max(u.turnsLocked(now), 1), len(list))]
 	}
 	return slices.DeleteFunc(list, func(id link.PeerID) bool { return id == u.local })
 }
@@ -1439,18 +1522,15 @@ func (u *Authority) noteDoor(id link.PeerID, door string) {
 	}
 }
 
-// PublishChain floods the chain whole, signed as this instance's own. The coordinator
-// also runs it as the session opens: each offer handed out during the lobby named the
-// chain as it stood at that moment, so a participant admitted early holds a prefix until
-// it is told the rest.
+// PublishChain floods the chain whole, an empty one too, signed as this instance's own.
+// The coordinator also runs it as the session opens: each offer handed out during the
+// lobby named the chain as it stood at that moment, so a participant admitted early holds
+// a prefix until it is told the rest.
 func (u *Authority) PublishChain() {
 	u.mu.Lock()
 	chain, holder := slices.Clone(u.chain), u.holder
 	term := max(u.term, network.FirstTerm)
 	u.mu.Unlock()
-	if len(chain) == 0 {
-		return
-	}
 	body, err := network.EncodePeerList(network.PeerListRecord{
 		Term: term, Authority: holder, Chain: chain,
 	}.Sign(u.inst.LocalKey()))
@@ -1462,23 +1542,38 @@ func (u *Authority) PublishChain() {
 		"term", uint64(term), "candidates", len(chain))
 }
 
-// ForgetReachable drops a departed participant. Local only: the departure crossing
-// reaches every instance, so each drops the same entry without a broadcast — and
-// this runs under the world lock, which flooding would deadlock on.
+// ForgetReachable drops a participant that departed, or whose join did not end. A departure
+// crossing has each instance drop the same entry; one that never crossed in has none, so
+// the holder leaves its chain to drive to publish, since this runs under the world lock,
+// which flooding would deadlock on.
 func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Lock()
-	u.chain = u.chain.Without(id)
-	u.mu.Unlock()
+	defer u.mu.Unlock()
+	if next := u.chain.Without(id); len(next) != len(u.chain) {
+		u.chain, u.chainDue = next, u.chainDue || u.holder == u.local
+	}
+}
+
+// RestoreReachable puts a participant's entry back as its place is given back, for drive to
+// publish: it went at everyone as its departure applied. It is the one the record this
+// host took the term by has; the first host, which took none, keeps a leaf.
+func (u *Authority) RestoreReachable(id link.PeerID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	addr, _ := u.record.Chain.Lookup(id)
+	door, _ := u.record.Chain.Door(id)
+	u.chain, u.chainDue = u.chain.Append(id, addr).WithDoor(id, door), true
+	u.log.Info("session", "msg", "place given back to its run", "peer", uint64(id), "term", uint64(u.term))
 }
 
 // onPeerList adopts one chain broadcast of exactly the term held, so one of a term it left
 // resurrects no departed peer, under that term's authority key, which the roster lacks for
-// a dedicated host. Taken on a link this instance heeds, and passed on only off its way
-// up, its holder's own link where that stands, an old relay's being one still: two would
-// go round a ring of guests for good. The holder takes none.
+// a dedicated host. The way up alone brings it, as it does the roster a walk reads it
+// against. What the holder's own link brings is passed on whole, whoever is behind having
+// dropped what this one kept; any other's only as news here, or it goes round for good.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
-	if err != nil || !u.heeds(from) {
+	if err != nil || !u.inst.WayUp(from) {
 		return
 	}
 	u.mu.Lock() // checked and taken under one, as a session opens or moves beside it
@@ -1491,7 +1586,7 @@ func (u *Authority) onPeerList(from uint32, body []byte) {
 	}
 	u.mu.Unlock()
 	switch {
-	case changed && u.inst.WayUp(from) && (from == uint32(rec.Authority) || !u.linked(rec.Authority)):
+	case taken && from == uint32(rec.Authority) || changed && !u.linked(rec.Authority):
 		u.flood(network.MsgPeerList, from, body)
 	case !mine && !taken:
 		u.statRefused.Add(1)
@@ -1571,7 +1666,7 @@ func (u *Authority) onReport(from uint32, body []byte) {
 	if opens {
 		u.beginSuccession(rep.Lost)
 	}
-	u.takeBack(rep)
+	u.takeBack(from, rep)
 	if rep.Term == held && holder == local {
 		u.corrections.owesRound(from) // which refused whatever came down it ahead of the record
 	}
@@ -1580,34 +1675,21 @@ func (u *Authority) onReport(from uint32, body []byte) {
 }
 
 // takeBack gives a survivor whose membership report at this term reached the host it
-// authors after the floor its place back, with its seats', over the link it already
-// holds, as a key's return would: the floor sent it away for a report still on its way.
-// Its chain entry, gone at everyone with that departure, is put back as the record this
-// host took the term by has it, and published.
-func (u *Authority) takeBack(rep network.AuthorityReport) {
+// authors once its departure had crossed, the floor's or its lost link's, or whose arrival
+// went with the lost authority, its place back over the link it holds now, as a key's
+// return would.
+func (u *Authority) takeBack(from uint32, rep network.AuthorityReport) {
 	u.mu.Lock()
-	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term && u.reconcileAt == 0
+	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term
 	u.mu.Unlock()
-	if !hosts {
+	on := rep.From // whose link, or its relay's, may have gone while the report was queued
+	if rep.Via != 0 {
+		on = link.PeerID(from)
+	}
+	if !hosts || !u.linked(on) || !u.inst.CrossReturn(rep.From, rep.Back) {
 		return
 	}
-	var back []network.RosterEntry
-	for _, p := range u.currentRoster() {
-		if p.Away && (p.ID == rep.From && p.Holder == 0 || p.Holder == rep.From) {
-			back = append(back, p)
-		}
-	}
-	if len(back) == 0 {
-		return
-	}
-	u.mu.Lock()
-	addr, _ := u.record.Chain.Lookup(rep.From)
-	door, _ := u.record.Chain.Door(rep.From)
-	u.chain, u.chainDue = u.chain.Append(rep.From, addr).WithDoor(rep.From, door), true
-	u.mu.Unlock()
-	u.log.Info("session", "msg", "late survivor taken back", "peer", uint64(rep.From),
-		"term", uint64(rep.Term), "places", len(back))
-	u.inst.CrossReturns(back)
+	u.RestoreReachable(rep.From)
 }
 
 // answer re-sends the record this instance follows to a survivor still walking: the

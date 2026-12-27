@@ -222,7 +222,8 @@ and explosion request carries a `Scale`, 1 unless its owner's quad scales its
 family as it fires, which the resolver multiplies the profile's damage by and a
 chain's follow-ups inherit. A boost's drop blowing up (`blastLoot`) is a special-fire
 center at a `Scale` of `LootBlastScale` (5), times its owner's quad's as far as the
-byte holds.
+byte holds. A receiver takes a crossed hit's no higher than `BoostScaleMax`, times a full
+ray's charges for an area's.
 
 A magic square's attack is that of the cursor standing on it, which owns and
 originates it, so a kill is that cursor's: `strike` takes whatever hit points a

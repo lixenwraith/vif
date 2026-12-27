@@ -376,9 +376,9 @@ const (
 
 	// NetworkLinkDeadAfter is how long a session stream may go without a frame
 	// before it is closed as lost. The far end answers each probe on receipt, off its
-	// tick, so a live link is never this quiet, a paused or stalled run's included:
-	// only a dropped network, an expired NAT mapping, a sleeping machine or a frozen
-	// tab is.
+	// tick, so a live link is never this quiet, a paused or stalled run's included,
+	// but a dropped network's or a sleeping machine's is. A guest gives its authority's
+	// epochs as long over a link that answers (Authority.watchStall).
 	NetworkLinkDeadAfter = 5 * time.Second
 
 	// SnapshotFloorGraceTicks is how far past the floor a receiver waits before
@@ -453,10 +453,10 @@ const (
 	PredictionLedgerMax = 1024
 
 	// NetworkSuccessionWindow is one turn of a succession on the wall clock, since
-	// the session stands frozen through it: a survivor redials its lost host for one,
-	// each candidate on the list hosts one turn after the one above it, and a host
-	// resumes its group within one. Each candidate on a list takes a term of its own, so
-	// turns that overlap on skewed clocks never put two of them on one term.
+	// the session stands frozen through it: a survivor redials its lost host for one, the
+	// k-th candidate past the first hosts k of them after the loss, and a host resumes
+	// its group within one. Each candidate on a list takes a term of its own, so turns
+	// that overlap on skewed clocks never put two of them on one term.
 	NetworkSuccessionWindow = 5 * time.Second
 
 	// NetworkFollowWindow is how long a person a relay carries in a session pinned to

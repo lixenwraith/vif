@@ -1,6 +1,7 @@
 package event
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -920,8 +921,8 @@ type ExplosionRequestPayload struct {
 
 // ExplosionBatchRequestPayload describes one combat artifact made of several
 // centers sharing geometry and combat family. Pooled: the consumer releases it.
-// Producers must truncate Centers at parameter.ExplosionRequestCenterCap so a
-// map-wide detonation cannot flood the event queue.
+// Producers truncate Centers at parameter.ExplosionCenterCap, so a map-wide
+// detonation cannot flood the event queue, and a receiver takes no more.
 type ExplosionBatchRequestPayload struct {
 	CrossingID
 	Centers []ExplosionCenterEntry
@@ -962,6 +963,15 @@ type ParticleSpawnPayload struct {
 	Char          rune                       `toml:"char"`
 	Level         component.GlyphLevel       `toml:"level"`           // Dust lifetime and color; falling behaviors ignore it
 	SkipStartCell bool                       `toml:"skip_start_cell"` // True: particle skips interaction at spawn position
+}
+
+// Fault holds the cell to one some map has, counted either way from an origin
+func (p *ParticleSpawnPayload) Fault() string {
+	const w, h = parameter.MaxMapWidth, parameter.MaxMapHeight
+	if p.X <= -w || p.X >= w || p.Y <= -h || p.Y >= h {
+		return fmt.Sprintf("cell %d, %d is off every map", p.X, p.Y)
+	}
+	return ""
 }
 
 // ParticleWavePayload selects the behavior of a particle wave across the map, or across
@@ -1610,6 +1620,19 @@ type MissileSpawnRequestPayload struct {
 	Damage      component.CursorDamage `toml:"damage"`  // A hostile blast's cost to each cursor in it
 }
 
+// Fault holds each missile sent at a target to a hit entity, and a volley to the missiles
+// its stagger, which slows each behind the last, leaves flying.
+func (p *MissileSpawnRequestPayload) Fault() string {
+	const most = int(1 / parameter.MissileStaggerFactor)
+	switch {
+	case len(p.Targets) > 0 && len(p.HitEntities) == 0:
+		return "targets are named with no hit_entities"
+	case p.Count > most:
+		return fmt.Sprintf("count %d is over the %d a volley holds", p.Count, most)
+	}
+	return ""
+}
+
 // --- Bullet ---
 
 // BulletSpawnRequestPayload requests creation of a linear projectile
@@ -1804,6 +1827,37 @@ type MazeSpawnRequestPayload struct {
 	Walled        bool                       `toml:"walled"` // keeps the outer wall, which is open otherwise
 }
 
+// RoomsOn is how many rooms its blocks leave space for on a map of a size, each three
+// blocks across at the least and three from the next; a maze with no block has none
+func (p *MazeSpawnRequestPayload) RoomsOn(width, height int) int {
+	if p.CellWidth <= 0 || p.CellHeight <= 0 {
+		return 0
+	}
+	return (width/p.CellWidth/6 + 1) * (height/p.CellHeight/6 + 1)
+}
+
+// Fault is FaultOn the largest map a run has
+func (p *MazeSpawnRequestPayload) Fault() string {
+	return p.FaultOn(parameter.MaxMapWidth, parameter.MaxMapHeight)
+}
+
+// FaultOn holds the middle of each room to a map of a size, and the rooms' own size and
+// number, which a smaller map takes what it can of, to what the largest holds.
+func (p *MazeSpawnRequestPayload) FaultOn(width, height int) string {
+	if most := p.RoomsOn(parameter.MaxMapWidth, parameter.MaxMapHeight); most > 0 && p.RoomCount > most {
+		return fmt.Sprintf("room_count %d is over the %d the largest map has room for", p.RoomCount, most)
+	}
+	for _, r := range append([]MazeRoomSpec{{Width: p.DefaultRoomWidth, Height: p.DefaultRoomHeight}}, p.Rooms...) {
+		switch {
+		case r.Width > parameter.MaxMapWidth || r.Height > parameter.MaxMapHeight:
+			return fmt.Sprintf("a room %d by %d is larger than any map", r.Width, r.Height)
+		case r.CenterX < 0 || r.CenterY < 0 || r.CenterX >= width || r.CenterY >= height:
+			return fmt.Sprintf("a room's middle at %d, %d is off the map", r.CenterX, r.CenterY)
+		}
+	}
+	return ""
+}
+
 // MazeSpawnedPayload is a maze as laid: its block, the cell in the middle of its
 // first room, and the middle of an open block among the farthest from that room by
 // the maze's own way, drawn at random, where a cursor that must cross it stands; -1
@@ -1906,6 +1960,21 @@ type RouteGraphRequestPayload struct {
 	RouteGraphID  uint32          `toml:"route_graph_id"` // Opaque ID, typically uint32(gatewayEntity); valid only while route-graph anchors are shared, the domain tag sits above bit 32
 	TargetGroupID uint8           `toml:"target_group_id"`
 	Footprint     vmath.Footprint `toml:"footprint"`
+}
+
+// SteeredBody reports whether a footprint is one a body steers by: its header on it, and
+// no larger than the largest a data species may declare
+func SteeredBody(f vmath.Footprint) bool {
+	return f.Valid() && f.Width <= parameter.BehaviorFootprintMax && f.Height <= parameter.BehaviorFootprintMax
+}
+
+// Fault holds the footprint, where one is named, to a body that steers
+func (p *RouteGraphRequestPayload) Fault() string {
+	if f := p.Footprint; f != (vmath.Footprint{}) && !SteeredBody(f) {
+		return fmt.Sprintf("a footprint %d by %d with its header at %d, %d is no body's, %d cells each way at most",
+			f.Width, f.Height, f.HeaderX, f.HeaderY, parameter.BehaviorFootprintMax)
+	}
+	return ""
 }
 
 // RouteGraphComputedPayload signals route graph computation completion

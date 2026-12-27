@@ -35,6 +35,9 @@ type AuthorityReport struct {
 	From link.PeerID   `json:"from"`
 	Lost link.PeerID   `json:"lost"`
 	Via  link.PeerID   `json:"via,omitempty"`
+	// Back is set by a run in a place it took back whose arrival the lost authority had
+	// yet to flush: what its player brings back, with the arrival its next host crosses.
+	Back *event.CursorRecord `json:"back,omitempty"`
 	// Sig is From's signature over the rest (Sign), so a forwarded report is still
 	// its author's; a receiver checks it against the roster's key for From.
 	Sig []byte `json:"sig,omitempty"`
