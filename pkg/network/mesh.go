@@ -248,6 +248,9 @@ func (p *MeshPort) meterLocked(id PeerID) *linkMeter {
 // ParticipantID is the canonical source order used by the barrier.
 func (p *MeshPort) ParticipantID() uint32 { return uint32(p.local) }
 
+// Mesh is the graph this node is in, which links it again once a link dropped.
+func (p *MeshPort) Mesh() *Mesh { return p.mesh }
+
 // addLink records a neighbor, reporting whether it was new.
 func (p *MeshPort) addLink(peer *MeshPort, served bool) bool {
 	p.mu.Lock()

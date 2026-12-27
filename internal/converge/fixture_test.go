@@ -369,11 +369,18 @@ func (s *stub) CrossDepartures(away []network.RosterEntry) {
 	s.markAwayLocked(away, true)
 }
 
-func (s *stub) CrossReturns(back []network.RosterEntry) {
+func (s *stub) CrossReturn(id link.PeerID) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	back := slices.DeleteFunc(slices.Clone(s.roster), func(p network.RosterEntry) bool {
+		return !p.Away || p.ID != id && p.Holder != id
+	})
+	if len(back) == 0 {
+		return false
+	}
 	s.returned = append(s.returned, back)
 	s.markAwayLocked(back, false)
+	return true
 }
 
 // markAwayLocked marks each place as a departure, or a return, leaves it on the run.

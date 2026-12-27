@@ -1580,24 +1580,15 @@ func (u *Authority) onReport(from uint32, body []byte) {
 }
 
 // takeBack gives a survivor whose membership report at this term reached the host it
-// authors after the floor its place back, with its seats', over the link it already
-// holds, as a key's return would: the floor sent it away for a report still on its way.
-// Its chain entry, gone at everyone with that departure, is put back as the record this
-// host took the term by has it, and published.
+// authors once its departure had crossed, the floor's or its lost link's, its place back
+// with its seats', over the link it holds now, as a key's return would. Its chain entry,
+// which goes at everyone with that departure, is put back as the record this host took the
+// term by has it, and published.
 func (u *Authority) takeBack(rep network.AuthorityReport) {
 	u.mu.Lock()
-	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term && u.reconcileAt == 0
+	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term
 	u.mu.Unlock()
-	if !hosts {
-		return
-	}
-	var back []network.RosterEntry
-	for _, p := range u.currentRoster() {
-		if p.Away && (p.ID == rep.From && p.Holder == 0 || p.Holder == rep.From) {
-			back = append(back, p)
-		}
-	}
-	if len(back) == 0 {
+	if !hosts || !u.inst.CrossReturn(rep.From) {
 		return
 	}
 	u.mu.Lock()
@@ -1605,9 +1596,7 @@ func (u *Authority) takeBack(rep network.AuthorityReport) {
 	door, _ := u.record.Chain.Door(rep.From)
 	u.chain, u.chainDue = u.chain.Append(rep.From, addr).WithDoor(rep.From, door), true
 	u.mu.Unlock()
-	u.log.Info("session", "msg", "late survivor taken back", "peer", uint64(rep.From),
-		"term", uint64(rep.Term), "places", len(back))
-	u.inst.CrossReturns(back)
+	u.log.Info("session", "msg", "late survivor taken back", "peer", uint64(rep.From), "term", uint64(rep.Term))
 }
 
 // answer re-sends the record this instance follows to a survivor still walking: the

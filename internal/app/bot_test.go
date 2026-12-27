@@ -1712,13 +1712,9 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	waitForCursors(t, guest, 3)
 	before := places(host, everyone)
 	local := link.PeerID(host.membership.LocalParticipant())
-	var survivor, back []network.RosterEntry
+	var survivor []network.RosterEntry
 	for _, p := range host.instance().WorldRoster() {
-		if p.ID == local {
-			continue
-		}
-		back = append(back, p)
-		if p.Holder == 0 {
+		if p.ID != local && p.Holder == 0 {
 			survivor = append(survivor, p)
 		}
 	}
@@ -1726,7 +1722,9 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	host.membership.CrossDepartures(survivor)
 	waitForWraiths(t, host, 2)
 	// As its late report gives the places back.
-	host.membership.CrossReturns(back)
+	if !host.membership.CrossReturn(survivor[0].ID) {
+		t.Fatal("the late survivor's place is not given back")
+	}
 	waitForWraiths(t, host, 0)
 	if got := places(host, everyone); !maps.Equal(got, before) {
 		t.Fatalf("given back, the session holds %v (entity, participant by slot), want the places it had, %v", got, before)

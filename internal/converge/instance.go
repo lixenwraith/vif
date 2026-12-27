@@ -112,9 +112,10 @@ type Instance interface {
 	// so the run goes on alone from the last authoritative state and roster.
 	AuthorityChanged(rec network.HandoffRecord, mine bool, via link.PeerID)
 	CrossDepartures(away []network.RosterEntry)
-	// CrossReturns gives back the places of participants the floor sent away whose
-	// membership reports reached the host late, each as a key's return is crossed.
-	CrossReturns(back []network.RosterEntry)
+	// CrossReturn gives a participant its place back, with its seats', as a key's return
+	// is crossed, where that place waits or a departure crossed will have it wait; it
+	// reports whether one did.
+	CrossReturn(id link.PeerID) bool
 	Forked(roster []network.RosterEntry, local link.PeerID)
 
 	// Redial starts this run's redial of the authority it lost, at the door it came

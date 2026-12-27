@@ -139,6 +139,7 @@ func (behind) Carry(uint32)            {}
 func (behind) CarriedOn(_, _ uint32)   {}
 func (behind) LetGo(uint32)            {}
 func (behind) Gone(uint32) bool        { return false }
+func (behind) Waits(uint32) bool       { return false }
 func (behind) WayUp(uint32) bool       { return false }
 func (behind) Carrier(uint32) uint32   { return 0 }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }

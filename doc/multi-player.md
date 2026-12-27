@@ -992,11 +992,24 @@ waits as a Wraith (§5.4). A convergence floor (`NetworkSuccessionTicks`) after 
 group resumes, every independent participant that reported no membership at its
 term departs the same way, its bots with it: a survivor that followed another host,
 or forked. The floor comes after play resumes rather than at once, so a survivor
-still arriving through a relay hop is not sent away. One whose report reaches the
-host after the floor is given its place back, with its bots', as a key's return
-gives one, and its entry in the chain, which went at everyone with that departure
-(`Authority.takeBack`, `Instance.CrossReturns`): the floor is the deadline for the
-report, not for the survivor.
+still arriving through a relay hop is not sent away. One whose report reaches the host
+once its departure crossed, the floor's or the one its lost link crossed, is given
+its place back, with its bots', as a key's return gives one, and its entry in the
+chain, which goes at everyone with that departure (`Authority.takeBack`,
+`Instance.CrossReturn`): the floor is the deadline for the report, not for the
+survivor. Its arrival stands behind a departure still to apply, which then closes
+no link of its (§5.4), and since its run plays on and shows no door a record, its own
+cursor keeps what it last synced (`NetworkSystem.dispatch`), which its next sync
+brings the others.
+
+A link that drops and comes back is heard again. An instance marks a participant
+departed as it announces its lost link, and takes neither notices nor records from it
+off a link that is gone. A link open again ends that mark where no departure crossed
+for it, as at a guest whose notice a host still linked to the participant ignored; one
+crossed out keeps the mark, so a second loss of its link crosses no second departure,
+and is heard on the link that stands (`NetworkSystem.receiveAuthority`): a survivor
+whose link to the next host blipped is answered there with the record, and its report
+gives it its place back.
 
 A fork with no loop to take it into a session of its own (§5.1), left with **no link
 at all**, drops every cursor it does not simulate. Having no link is what makes the

@@ -197,6 +197,98 @@ func TestASurvivorIsCarriedWhereItsReportNames(t *testing.T) {
 	}
 }
 
+// TestASurvivorIsHeardOnALinkReopened: a survivor whose link to the next host dropped and
+// came back follows that host, in the place it had and with what its cursor held: whether
+// the next host marked it for a host that crossed nothing, crossed it out as it took the
+// term, or plays on with it a Wraith by the time the link is back.
+func TestASurvivorIsHeardOnALinkReopened(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		n     int
+		links [][2]int
+		chain []link.PeerID
+		until func(next *App) bool // the link stays down until; nil has it back ahead of the loss
+	}{
+		{"marked", 3, [][2]int{{1, 2}, {2, 3}, {3, 1}}, nil, nil},
+		{"crossed out", 3, [][2]int{{1, 2}, {2, 3}, {1, 3}}, nil,
+			func(next *App) bool { return next.authority.State().Authoring() }},
+		{"a Wraith", 4, [][2]int{{1, 2}, {1, 3}, {1, 4}, {2, 3}, {2, 4}}, []link.PeerID{2, 4, 3},
+			func(next *App) bool { return wraithIn(next, 2) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, c.n, c.links, c.chain...)
+			own := localCursors(t, apps)[2]
+			next, survivor := apps[1], apps[2]
+			survivor.World().RunSafe(func() {
+				survivor.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 20})
+			})
+			primeRetention(t, apps)
+			for range 2 * parameter.NetworkSyncTicks { // its last sync is what a place given back holds
+				tickAll(apps)
+			}
+			group := func(done func() bool) {
+				for range parameter.NetworkSuccessionTicks {
+					if err := next.corrections.PublishDue(); err != nil {
+						t.Fatalf("publish: %v", err)
+					}
+					for _, a := range apps[1:] {
+						a.ApplyPendingCorrections()
+					}
+					tickAll(apps[1:])
+				}
+				settleAuthority(t, apps[1:], done)
+			}
+			cut := transportOf(t, next)
+			if c.until == nil {
+				cut.Disconnect(3)
+				for range 2 * parameter.NetworkBarrierDelayTicks {
+					tickAll(apps)
+				}
+				cut.Mesh().Peer(2, 3)
+				tickAll(apps)
+				closeParticipant(apps[0])
+			} else { // the record the next host floods is lost with the link
+				transportOf(t, survivor).SetShape(link.LinkShape{LossEvery: 1})
+				closeParticipant(apps[0])
+				settleAuthority(t, []*App{next}, func() bool { return next.authority.State().Authoring() })
+				cut.Disconnect(3)
+				settleAuthority(t, apps[1:], func() bool { return c.until(next) })
+				transportOf(t, survivor).SetShape(link.LinkShape{})
+				cut.Mesh().Peer(2, 3)
+			}
+			group(func() bool { return authorityOf(survivor).Authority == 2 && !survivor.Context().TimeCtl.Held() })
+			group(func() bool { return true })
+
+			if got := authorityOf(survivor); got.Authority != 2 || got.Term != network.FirstTerm+1 || got.Fork {
+				t.Fatalf("the survivor holds term %d under participant %d, fork %t; want the next host's", got.Term, got.Authority, got.Fork)
+			}
+			for i, a := range apps[1:] {
+				if !wraithIn(a, 0) || wraithIn(a, 1) || wraithIn(a, 2) {
+					t.Errorf("participant %d holds Wraiths %t %t %t by slot, want the lost host's alone",
+						i+2, wraithIn(a, 0), wraithIn(a, 1), wraithIn(a, 2))
+				}
+				var energy int64
+				a.World().RunSafe(func() {
+					held, _ := a.World().Components.Energy.GetComponent(own)
+					energy = held.Current
+				})
+				if energy < 1<<19 {
+					t.Errorf("participant %d reads the survivor's energy as %d, want what it held", i+2, energy)
+				}
+			}
+			at := cursorPosition(next, own)
+			survivor.Context().PushCrossing(event.EventCursorMoveRequest, &event.CursorMoveRequestPayload{Entity: own, X: at.X + 3, Y: at.Y})
+			survivor.Settle()
+			group(func() bool { return true })
+			if got := cursorPosition(next, own); got.X != at.X+3 {
+				t.Errorf("the survivor's move leaves it at %v on the next host, want 3 past %v", got, at)
+			}
+		})
+	}
+}
+
 // TestAPersonToldNothingOfItsNextHostAsksForItsRecord: a relay that took the term over,
 // none of what it sent of that having come, brings its index next. The person it carries
 // asks it for the record and has no way up until that comes, and follows it then.

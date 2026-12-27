@@ -1473,77 +1473,16 @@ release, which each deploy bumps.
 ### Hear a participant again once its link reopens
 
 - Priority: P1
-- Status: planned
-- Affected files: `internal/system/network.go` (`announceDeparture`,
-  `removeParticipant`, `addParticipant`, `drainWith`, `receiveAuthority`,
-  `receiveDeparture`), `internal/converge/authority.go` (`onReport`, `recordReport`,
-  `takeBack`, `reconcile`), `internal/converge/reach.go` (`admitPeerLink`),
-  `internal/app/mesh_test.go` (`meshSession`), `internal/app/migration_test.go`
-- Guide: [Multi-player §5.1](multi-player.md#51-succession),
-  [§5.2](multi-player.md#52-the-roster-after-a-loss),
-  [§5.3](multi-player.md#53-reachability-under--authority-migrate)
+- Status: ongoing
+- Affected files: `internal/system/network.go` (`scheduleCrossings`),
+  `internal/app/internal/membership/converge.go` (`CrossReturn`)
+- Guide: [Multi-player §5.4](multi-player.md#54-wraiths) (Unheard)
 
-An instance marks a participant departed as it announces its lost link
-(`announceDeparture`): the coordinator any link, a guest one the participant was
-behind. The coordinator's crossing marks it on every instance (`removeParticipant`).
-An arrival clears the mark (`addParticipant`), on a guest a join through it
-(`drainWith`), and a new game's reset one no departure crossed for (`keepLost`);
-while it stands `receiveAuthority` and `receiveDeparture` drop whatever that
-participant sends. A reopened peer link clears nothing:
-`admitPeerLink` admits any roster member, a Wraith included, so the link stands and
-the succession hears nothing on it. A person whose link to its host drops is
-unaffected, since its redial proves its key and the key's arrival clears the mark.
-Two cases are not:
-- A participant that joined through a guest holds a link to the host too, as every
-  participant does to a successor (§5.3 item 3), and its link to that guest drops
-  and reopens. The guest floods a notice the host, linked to the participant,
-  ignores (`receiveDeparture`), so nothing crosses and nothing clears, and the guest
-  ignores it until the session's next game. When the host goes and the guest takes
-  the term, it drops the other's notices (`MsgAuthorityReport`) and crosses its
-  departure at the floor, and the other takes the next term.
-- A survivor's link to the candidate drops once the candidate holds the term and
-  reopens before the survivor adopts a record. The new host crossed its departure,
-  so the notices on the reopened link are dropped, the survivor is never answered,
-  and it takes a term of its own. Only a report another participant relays passes
-  the mark; one on the survivor's own link never reaches `takeBack`.
-
-Either way the session splits: two hosts, each holding the other and the lost host
-as Wraiths. A survivor with no path to the candidate is meant to split off (§5.1);
-one whose link came back is not. A three-participant `meshSession` probe, 2-3 cut
-with `MeshPort.Disconnect` and linked again with `Mesh.Peer`, ended with 2 on term
-2 and 3 on term 3 in both: 3 joined through 2 and linked to the host beside (links
-1-2, 2-3, 3-1), cut before the host closes, and each joined through the host (1-2,
-2-3, 1-3), cut once 2 holds term 2. The second shape cut before the host closes, or
-linked again as 2 takes the term, does not split: neither guest marks the other,
-and both end on term 2.
-
-A relayed person the silence window retired (§5.4) is a third case, with no split.
-Through another's link the host hears it no more, and it goes on alone as its walk
-ends; over a link of its own opened since, the host admits its epochs for a Wraith and
-it plays on unseen until its key comes back through a door. Its authority is
-not lost, so it walks nothing and sends no notice for the remedy below to answer;
-an epoch it produced after its departure applied is the evidence a host has.
-
-What would close it:
-- A link admitted after the mark was set clears it, so a mark nothing crossed is
-  gone the moment the link is back. That fixes the first case alone.
-- For a participant whose departure crossed, the reopened link carries its walk: the
-  host answers its notice, takes its membership report, and gives the place back
-  through `CrossReturns`, whose arrival clears the mark everywhere. `takeBack`
-  declines a report that lands before the floor (`reconcileAt` still set), and
-  `recordReport` never offers it again, so the floor has to give back an away
-  participant that reported at its term. One that lands after the floor crossed
-  the departure and before it applies finds nobody away yet and is lost the same
-  way (read off `takeBack`, not reproduced).
-- The coordinator still crosses one departure per participant: clearing the mark
-  must not let a second drop of the same link cross a second departure for a Wraith.
-- A test per case on the probe's shape, with `meshSession` handing back its mesh:
-  participant 3 follows 2 at term 2, and no Wraith but the lost host's remains.
-  `TestALateSurvivorsPlaceIsGivenBackWithItsBots` (`bot_test.go`) reads the host
-  alone: the host
-  closes a survivor's own link as the floor's departure applies
-  (`removeParticipant`), so the survivor's side of a place given back needs the
-  reopened link this item brings.
+A relayed person the silence window retired, whose run has since opened a link of its
+own to its authority, plays on unseen: the authority admits its epochs for a Wraith
+until its key comes back through a door. Its authority is not lost, so it walks nothing
+and sends no notice. An epoch of its own run taken off its own link while its place
+waits is the evidence that gives the place back (`CrossReturn`).
 
 ### Ask a touch player which kept place
 

@@ -117,6 +117,7 @@ type NetworkSystem struct {
 	closed       [participantSlots]bool       // links this instance closed as their departure applied, their loss unnoticed yet
 	arriveAt     uint64                       // the tick this run's own arrival applies at, once it is scheduled
 	restart      waitRestart                  // the restart of every Wraith's wait this authority owes a door's opening
+	ownRecord    *event.CursorRecord          // what this run's own cursor held at its last sync, kept through a place given back
 	ticks        uint64
 	statSent     *atomic.Int64
 	statRecv     *atomic.Int64
@@ -989,6 +990,14 @@ func (s *NetworkSystem) Gone(participant uint32) bool {
 	return leaving || s.away(participant)
 }
 
+// Waits reports a participant whose place waits for it, or will once the departure
+// scheduled for it applies: none of its roster changes still to apply is its arrival, or
+// a dismissal. Caller holds the world lock.
+func (s *NetworkSystem) Waits(participant uint32) bool {
+	arrival, departure := s.rosterBehind(participant)
+	return !arrival && !departure && s.away(participant) || slices.Contains(s.Departing(), participant)
+}
+
 // arrivalScheduled reports that the last roster change scheduled for participant is
 // its arrival, and the slot it arrives in: a link it loses from here on is a
 // departure of its own, from that slot while its cursor is still to make.
@@ -1048,10 +1057,15 @@ func (s *NetworkSystem) forgetParticipant(participant uint32) {
 	if participant == 0 || int(participant) < 0 || int(participant) >= len(s.appliedPeerSeq) {
 		return
 	}
+	own := !s.superseding() // a run's own departure, its arrival behind it: the run plays on
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.forgetLocked(func(source uint32) bool { return source == participant }, func(a barrierArtifact) bool {
-		return a.source == participant && !barrierBound(a.frame.Event)
+		drop := a.source == participant && !barrierBound(a.frame.Event)
+		if drop && own && participant == s.localSource {
+			s.closeAppliedCrossingLocked(a.frame.Seq) // it never dispatches, and its sequence goes on
+		}
+		return drop
 	})
 }
 
@@ -2209,16 +2223,17 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 		in := &s.buf[i]
 		switch in.Kind {
 		case link.InboundConnect:
-			if in.Served && int(in.Peer) >= 0 && int(in.Peer) < len(s.served) {
-				s.served[in.Peer] = true
-				s.noteDown(uint32(in.Peer))
-				// The arrival that clears a guest's mark is the authority's to send, and a
-				// held one sends none: a join through this guest is in again to it
-				if !s.isCoordinator() {
+			if int(in.Peer) >= 0 && int(in.Peer) < participantSlots {
+				if in.Served {
+					s.served[in.Peer] = true
+					s.noteDown(uint32(in.Peer))
+				}
+				// A mark no departure crossed for ends as its participant is back, and one of a
+				// participant crossed out as its arrival applies, which a held authority sends
+				// none of: a join through this guest is in again to it
+				if in.Served && !s.isCoordinator() || !s.Gone(uint32(in.Peer)) {
 					s.departed[in.Peer] = false
 				}
-			}
-			if int(in.Peer) >= 0 && int(in.Peer) < len(s.closed) {
 				s.closed[in.Peer] = false
 			}
 			s.world.PushLocal(event.EventNetworkConnect, &event.NetworkConnectPayload{PeerID: uint32(in.Peer)})
@@ -2654,8 +2669,10 @@ func (s *NetworkSystem) Horizon() uint64 {
 // receiveAuthority queues a succession frame for the session layer, which dedupes
 // by term and participant and decides what to relay. These flood: a survivor two
 // links from the lost authority learns of the loss only from reports crossing it.
+// One crossed out is heard on a link that stands, opened since: a departure closes
+// its participant's as it applies, and a survivor walks back on the next.
 func (s *NetworkSystem) receiveAuthority(kind link.MessageType, from uint32, body []byte) {
-	if from == 0 || int(from) < 0 || int(from) >= len(s.departed) || s.departed[from] {
+	if from == 0 || int(from) < 0 || int(from) >= len(s.departed) || s.departed[from] && !s.linked(from) {
 		s.statDrop.Add(1)
 		return
 	}
@@ -3730,6 +3747,9 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 		switch p := payload.(type) {
 		case *event.ParticipantJoinedPayload:
 			s.dueFor(p.Participant).arrivals++
+			if p.Participant == localSource && p.Record == nil {
+				p.Record = s.ownRecord // written ahead of the push, so a replay takes it too
+			}
 		case *event.ParticipantDepartedPayload:
 			s.dueFor(p.Participant).departures++
 		}
@@ -3996,8 +4016,12 @@ func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 			continue
 		}
 		state := s.readCursorState(cursor, uint8(i))
-		if r != nil && r.OnOwnState != nil && uint8(i) == s.world.Resources.Player.LocalSlot() {
-			r.OnOwnState(state)
+		if uint8(i) == s.world.Resources.Player.LocalSlot() {
+			record := state.Record(s.localRun())
+			s.ownRecord = &record
+			if r != nil && r.OnOwnState != nil {
+				r.OnOwnState(state)
+			}
 		}
 		// The authority's own sync is committed as sent, to its next tick; a guest's
 		// goes raw, for the authority to commit.

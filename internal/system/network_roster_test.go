@@ -120,28 +120,30 @@ func TestTheDepartingAreThoseTheAuthorityCrossedOutAndNothingBroughtBack(t *test
 }
 
 // TestAPlaceIsGoneWhileItWaitsOrIsAboutTo: a participant that is away, or whose departure
-// is still to apply, is gone, a dismissal's included, until an arrival stands behind that.
+// is still to apply, is gone until an arrival stands behind that; and its place waits for
+// it, to be given back, unless a dismissal takes it.
 func TestAPlaceIsGoneWhileItWaitsOrIsAboutTo(t *testing.T) {
 	for name, tc := range map[string]struct {
-		changes []rosterChange
-		waits   bool
-		want    bool
+		changes     []rosterChange
+		away        bool
+		gone, waits bool
 	}{
 		"in":                                {},
-		"crossed out":                       {changes: []rosterChange{leaves}, want: true},
-		"dropped":                           {changes: []rosterChange{dropped}, want: true},
+		"crossed out":                       {changes: []rosterChange{leaves}, gone: true, waits: true},
+		"dropped":                           {changes: []rosterChange{dropped}, gone: true},
 		"brought back":                      {changes: []rosterChange{leaves, arrives}},
-		"away":                              {waits: true, want: true},
-		"away, its arrival crossed":         {waits: true, changes: []rosterChange{arrives}},
-		"away, back and crossed out behind": {waits: true, changes: []rosterChange{arrives, leaves}, want: true},
+		"away":                              {away: true, gone: true, waits: true},
+		"away and dropped":                  {away: true, changes: []rosterChange{dropped}, gone: true},
+		"away, its arrival crossed":         {away: true, changes: []rosterChange{arrives}},
+		"away, back and crossed out behind": {away: true, changes: []rosterChange{arrives, leaves}, gone: true, waits: true},
 	} {
 		w, net, _ := holderWorld(t)
-		if tc.waits {
+		if tc.away {
 			w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
 		}
 		crossRoster(net, 1, tc.changes...)
-		if got := net.Gone(7); got != tc.want {
-			t.Errorf("a participant %s is gone %t, want %t", name, got, tc.want)
+		if gone, waits := net.Gone(7), net.Waits(7); gone != tc.gone || waits != tc.waits {
+			t.Errorf("a participant %s is gone %t, its place waiting %t; want %t and %t", name, gone, waits, tc.gone, tc.waits)
 		}
 	}
 }
@@ -219,11 +221,12 @@ func TestADepartureIsAnnouncedOnceForEachTimeItsParticipantIsIn(t *testing.T) {
 	if net.noticeDeparture(7, false); len(departures(w)) != 0 {
 		t.Fatal("a departure noticed twice was crossed twice")
 	}
+	crossRoster(net, 1, leaves) // as the barrier takes the one crossed
 	mesh.Link(1, 7)
 	if got := lose(); len(got) != 0 {
 		t.Fatalf("a link joined again and lost, no arrival crossed between, crossed %+v", got)
 	}
-	crossRoster(net, 1, leaves, arrives)
+	crossRoster(net, 1, arrives)
 	mesh.Link(1, 7)
 	if got := lose(); !slices.Equal(got, []event.ParticipantDepartedPayload{plain}) {
 		t.Fatalf("the link lost behind a scheduled arrival crossed %+v, want %+v", got, plain)
@@ -254,6 +257,48 @@ func TestADepartureIsAnnouncedOnceForEachTimeItsParticipantIsIn(t *testing.T) {
 		}
 		if len(flood.flooded) != joins {
 			t.Fatalf("a guest its participant joined through %d time(s), lost each time, flooded %d notice(s)", joins, len(flood.flooded))
+		}
+	}
+}
+
+// TestALinkBackIsHeard: a participant marked departed is heard on a link open again, and
+// marked no more where no departure crossed for it, at a guest and at one that took the
+// term since; one crossed out stays so until its arrival, and off that link is not heard.
+func TestALinkBackIsHeard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changes []rosterChange
+		away    bool
+		marked  bool
+	}{
+		"noticed, and nothing crossed": {},
+		"crossed out":                  {changes: []rosterChange{leaves}, marked: true},
+		"a Wraith":                     {away: true, marked: true},
+		"on its way back":              {away: true, changes: []rosterChange{arrives}},
+	} {
+		for _, authority := range []uint32{1, 9} { // this run, or a host it is linked to no more
+			w, net, _, mesh := linkedHolderWorld(t)
+			heard := 0
+			w.Resources.Network.OnAuthority = func(uint8, uint32, []byte) { heard++ }
+			w.Resources.Network.Authority.Store(authority)
+			if tc.away {
+				w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
+			}
+			net.departed[7] = true
+			crossRoster(net, authority, tc.changes...)
+			port := mesh.Node(1)
+			mesh.Node(7).Disconnect(1)
+			net.drainWith(port, port.Drain)
+			mesh.Peer(1, 7)
+			net.drainWith(port, port.Drain)
+			if net.departed[7] != tc.marked {
+				t.Errorf("%s, under participant %d: marked departed %t with its link back, want %t", name, authority, net.departed[7], tc.marked)
+			}
+			net.receiveAuthority(network.MsgAuthorityReport, 7, nil)
+			mesh.Node(7).Disconnect(1)
+			net.receiveAuthority(network.MsgAuthorityReport, 7, nil)
+			if want := map[bool]int{true: 1, false: 2}[tc.marked]; heard != want {
+				t.Errorf("%s, under participant %d: heard %d time(s) on its link and off it, want %d", name, authority, heard, want)
+			}
 		}
 	}
 }

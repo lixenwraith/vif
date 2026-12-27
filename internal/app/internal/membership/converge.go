@@ -130,6 +130,7 @@ type relayLinks interface {
 	CarriedOn(id, on uint32)
 	LetGo(id uint32)
 	Gone(id uint32) bool
+	Waits(id uint32) bool
 }
 
 // links runs fn on the network system under the world lock; a run without one
@@ -277,13 +278,28 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 	}
 }
 
-// CrossReturns gives back the places the floor took from survivors whose membership
-// reports came late, each crossed as a key's return is: the arrival puts the
-// participant back in its slot, and its next sync brings its cursor with it.
-func (m *Membership) CrossReturns(back []network.RosterEntry) {
-	for _, p := range back {
-		m.crossParticipantArrival(p.ID, p.Slot)
-	}
+// CrossReturn gives back the place of a survivor whose run plays on, and its seats',
+// each crossed as a key's return is: the arrival puts the participant back in its slot,
+// behind any departure of its still to apply, and its next sync brings its cursor with
+// it. A place a dial holds is that dial's, and one a dismissal takes is nobody's.
+func (m *Membership) CrossReturn(id link.PeerID) (back bool) {
+	m.links(func(l relayLinks) {
+		roster := m.worldRosterLocked()
+		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
+		m.sessionMu.Lock()
+		_, dialed := m.returning[id]
+		m.sessionMu.Unlock()
+		if back = i >= 0 && l.Waits(uint32(id)) && !dialed; !back {
+			return
+		}
+		for _, p := range roster {
+			// The holder's departure takes the seats still live, bar one it dropped
+			if p.ID == id || p.Holder == id && (l.Waits(uint32(p.ID)) || !l.Gone(uint32(p.ID))) {
+				m.crossArrivalLocked(p.ID, p.Slot)
+			}
+		}
+	})
+	return back
 }
 
 func (m *Membership) Redial(lost link.PeerID) bool { return m.redial(lost) }

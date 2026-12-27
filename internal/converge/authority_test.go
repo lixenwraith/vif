@@ -2574,7 +2574,7 @@ func TestAnAuthorityRetiresAPersonItNeitherLinksNorHears(t *testing.T) {
 	}
 	host := hosting(1, mesh.Node(1))
 	// The stub's roster shows a departure as it crosses, a run's once it applies
-	pending := func() { host.world.CrossReturns([]network.RosterEntry{{ID: 3}}) }
+	pending := func() { host.world.CrossReturn(3) }
 
 	look(host, 0, 0, "first seen")
 	look(host, window-1, 0, "a tick short of the window")

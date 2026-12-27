@@ -1515,6 +1515,28 @@ func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	}
 }
 
+// TestARunGivenItsPlaceBackKeepsItsFenceWhole: the run whose own departure applies, its
+// arrival behind it, plays on in its sequence, so what the departure drops of its schedule
+// closes its place in the local fence, or every later crossing waits behind it.
+func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
+	t.Parallel()
+	port := &linkedPort{peers: []uint32{1}}
+	s := sessionSystem(t, 2, 100, port)
+	s.refreshLink(port)
+	cross := func() {
+		if !s.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer}) {
+			t.Fatal("the barrier did not take an own crossing")
+		}
+	}
+	cross()
+	s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+	cross()
+	s.CrossingApplied(2)
+	if got := s.AppliedCrossingFences().Seq(2); got != 2 {
+		t.Fatalf("the local fence is %d once the crossing past its departure applied, want 2", got)
+	}
+}
+
 // TestARunThatComesInStartsItsIdentitysWindowsOver: the last run under an identity may
 // have left its epochs, raw or committed, its sequences and its fence ahead of the session,
 // where the first of the next, which numbers from one, would read as repeats. An arrival
