@@ -3,13 +3,19 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
@@ -21,6 +27,7 @@ func heard(t *testing.T, pods ...sessionPod) (*announcer, *[]string) {
 	t.Helper()
 	key := network.NewKey()
 	said := new([]string)
+	var mu sync.Mutex
 	n := newAnnouncer(func(context.Context) ([]sessionPod, error) { return pods, nil }, key,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	n.post = func(_ context.Context, podIP string, order []byte) error {
@@ -36,7 +43,9 @@ func heard(t *testing.T, pods ...sessionPod) (*announcer, *[]string) {
 			if err != nil {
 				t.Fatalf("session %s refused its order: %v", to.ID, err)
 			}
+			mu.Lock()
 			*said = append(*said, podIP+": "+body.Say)
+			mu.Unlock()
 		}
 		return nil
 	}
@@ -58,6 +67,96 @@ func TestASessionIsToldItsEndAheadOfIt(t *testing.T) {
 	want := []string{"10.42.0.9: This server closes in 5 minutes", "10.42.0.9: This server closes in 1 minute"}
 	if !slices.Equal(*said, want) {
 		t.Fatalf("the sessions were told %q, want %q", *said, want)
+	}
+}
+
+// TestSessionsAreToldSideBySideAndAgainWhereOneDidNotHear: a line, an operator's or a
+// session's end, goes to announceAtOnce sessions at once, and a session that did not hear
+// its end is told it again at the next pass, once it heard and no more.
+func TestSessionsAreToldSideBySideAndAgainWhereOneDidNotHear(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ends := time.Now().Add(4 * time.Minute)
+		var pods []sessionPod
+		for i := range 2 * announceAtOnce {
+			pods = append(pods, sessionPod{ID: fmt.Sprintf("%016x", i), PodIP: fmt.Sprintf("10.42.0.%d", i), Ends: ends})
+		}
+		n := newAnnouncer(func(context.Context) ([]sessionPod, error) { return pods, nil }, network.NewKey(),
+			slog.New(slog.NewTextHandler(io.Discard, nil)))
+		var posts, at, most atomic.Int32
+		deaf := pods[3].PodIP
+		n.post = func(_ context.Context, podIP string, _ []byte) error {
+			posts.Add(1)
+			for now := at.Add(1); ; {
+				if was := most.Load(); now <= was || most.CompareAndSwap(was, now) {
+					break
+				}
+			}
+			defer at.Add(-1)
+			time.Sleep(time.Second)
+			if podIP == deaf {
+				return errors.New("probe refused")
+			}
+			return nil
+		}
+		for name, tell := range map[string]func() int{
+			"a session's end": func() int { n.pass(t.Context(), time.Now()); return len(n.told) },
+			"an operator's line": func() int {
+				heard, failed, err := n.sayAll(t.Context(), "Hello", "")
+				if err != nil || failed[pods[3].ID] != "probe refused" {
+					t.Errorf("the one that did not hear is reported %v, %v", failed, err)
+				}
+				return heard
+			},
+		} {
+			began := time.Now()
+			most.Store(0)
+			if heard := tell(); heard != len(pods)-1 || time.Since(began) != 2*time.Second || most.Load() != announceAtOnce {
+				t.Errorf("%s reached %d of %d in %s, %d at once; want all but one in 2s, %d at once",
+					name, heard, len(pods), time.Since(began), most.Load(), announceAtOnce)
+			}
+		}
+		for i, want := range []int32{1, 1, 0} { // unheard again, then heard, then nobody left to tell
+			if i == 1 {
+				deaf = ""
+			}
+			posts.Store(0)
+			if n.pass(t.Context(), time.Now()); posts.Load() != want {
+				t.Errorf("pass %d after it told %d session(s), want %d", i+1, posts.Load(), want)
+			}
+		}
+	})
+}
+
+// TestAnOrderIsPostedToAPodsProbePort: an order is POSTed to /order as it was signed, and
+// an answer but 204 is the session's reason, cut short.
+func TestAnOrderIsPostedToAPodsProbePort(t *testing.T) {
+	type post struct{ method, path, body string }
+	seen := make(chan post, 1)
+	status, why := http.StatusNoContent, ""
+	pod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		seen <- post{r.Method, r.URL.Path, string(body)}
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, why)
+	}))
+	t.Cleanup(pod.Close)
+	n := newAnnouncer(nil, network.NewKey(), nil)
+	var host string
+	host, n.port, _ = net.SplitHostPort(pod.Listener.Addr().String())
+	const order = `{"body":"signed"}`
+	if err := n.post(t.Context(), host, []byte(order)); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-seen; got != (post{http.MethodPost, "/order", order}) {
+		t.Fatalf("the pod was sent %+v", got)
+	}
+	status, why = http.StatusForbidden, "not this session's"+strings.Repeat(".", 1<<10)
+	if err := n.post(t.Context(), host, []byte(order)); err == nil || !strings.HasPrefix(err.Error(), "the session answered 403: not this session's.") ||
+		len(err.Error()) > 300 {
+		t.Fatalf("an order the session refused was answered %v", err)
+	}
+	if err := n.post(t.Context(), "pod.example", nil); err == nil {
+		t.Fatal("a pod named by no address was sent an order")
 	}
 }
 
@@ -95,6 +194,8 @@ func TestOnlyTheNodeItselfAnnounces(t *testing.T) {
 	}
 	want := []string{"10.42.0.9: Servers restart for an update in 1 minute",
 		"10.42.0.10: Servers restart for an update in 1 minute", "10.42.0.10: For one"}
+	slices.Sort(*said) // the sessions of one line are told in no order
+	slices.Sort(want)
 	if !slices.Equal(*said, want) {
 		t.Fatalf("the sessions were told %q, want %q", *said, want)
 	}

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,8 +27,8 @@ import (
 )
 
 // standInKube is the client the router runs with, over an API server answering with
-// serve, whose certificate its CA file holds.
-func standInKube(t *testing.T, serve http.HandlerFunc) *kubeClient {
+// serve, whose certificate, returned beside it, is all its CA file holds.
+func standInKube(t *testing.T, serve http.HandlerFunc) (*kubeClient, *x509.Certificate) {
 	t.Helper()
 	server := httptest.NewTLSServer(serve)
 	t.Cleanup(server.Close)
@@ -42,7 +44,81 @@ func standInKube(t *testing.T, serve http.HandlerFunc) *kubeClient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return client
+	return client, server.Certificate()
+}
+
+// TestTheAPIServerIsVerifiedByItsCAAlone: a certificate the system's own roots vouch for
+// is not the API server's, which -kube-ca alone names.
+func TestTheAPIServerIsVerifiedByItsCAAlone(t *testing.T) {
+	client, cert := standInKube(t, func(http.ResponseWriter, *http.Request) {})
+	alone := x509.NewCertPool()
+	alone.AddCert(cert)
+	if trusted := client.http.Transport.(*http.Transport).TLSClientConfig.RootCAs; !trusted.Equal(alone) {
+		t.Fatal("the API server is verified by more roots than -kube-ca holds")
+	}
+}
+
+// TestEveryKubernetesRequestIsAskedAsItReads: each request goes to its own path in the
+// namespace, by its method, selector and body, under the token; what comes back is read
+// into it, and an error status is one a caller tells by its code, a delete of what is
+// not there being done.
+func TestEveryKubernetesRequestIsAskedAsItReads(t *testing.T) {
+	ctx, object := t.Context(), map[string]any{"kind": "Object"}
+	const name, slices = "vif-session-a", "kubernetes.io/service-name=vif-session-a"
+	const jobs, services = "/apis/batch/v1/namespaces/vif/jobs", "/api/v1/namespaces/vif/services"
+	type request struct{ method, path, selector, token, body string }
+	for what, tc := range map[string]struct {
+		ask  func(*kubeClient) (any, error)
+		want request
+	}{
+		"listJobs": {func(c *kubeClient) (any, error) { return c.listJobs(ctx) },
+			request{method: http.MethodGet, path: jobs}},
+		"listServices": {func(c *kubeClient) (any, error) { return c.listServices(ctx) },
+			request{method: http.MethodGet, path: services}},
+		"listPods": {func(c *kubeClient) (any, error) { return c.listPods(ctx, standingSelector) },
+			request{method: http.MethodGet, path: "/api/v1/namespaces/vif/pods", selector: standingSelector}},
+		"listEndpointSlices": {func(c *kubeClient) (any, error) { return c.listEndpointSlices(ctx, slices) },
+			request{method: http.MethodGet, path: "/apis/discovery.k8s.io/v1/namespaces/vif/endpointslices", selector: slices}},
+		"listQuotas": {func(c *kubeClient) (any, error) { return c.listQuotas(ctx) },
+			request{method: http.MethodGet, path: "/api/v1/namespaces/vif/resourcequotas"}},
+		"createJob": {func(c *kubeClient) (any, error) { return c.createJob(ctx, object) },
+			request{method: http.MethodPost, path: jobs, body: `{"kind":"Object"}`}},
+		"createService": {func(c *kubeClient) (any, error) { return c.createService(ctx, object) },
+			request{method: http.MethodPost, path: services, body: `{"kind":"Object"}`}},
+		"deleteJob": {func(c *kubeClient) (any, error) { return nil, c.deleteJob(ctx, name) },
+			request{method: http.MethodDelete, path: jobs + "/" + name,
+				body: `{"apiVersion":"v1","kind":"DeleteOptions","propagationPolicy":"Background"}`}},
+		"deleteService": {func(c *kubeClient) (any, error) { return nil, c.deleteService(ctx, name) },
+			request{method: http.MethodDelete, path: services + "/" + name, body: `{"apiVersion":"v1","kind":"DeleteOptions"}`}},
+	} {
+		seen := make(chan request, 1)
+		status, answer := http.StatusOK, `{"items":[{},{}],"metadata":{"name":"made"}}`
+		client, _ := standInKube(t, func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			seen <- request{r.Method, r.URL.Path, r.URL.Query().Get("labelSelector"), r.Header.Get("Authorization"), string(body)}
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, answer)
+		})
+		tc.want.token = "Bearer shown"
+		got, err := tc.ask(client)
+		if asked := <-seen; err != nil || asked != tc.want {
+			t.Errorf("%s asked %+v (%v), want %+v", what, asked, err, tc.want)
+		}
+		if tc.want.method == http.MethodGet && reflect.ValueOf(got).Len() != 2 ||
+			tc.want.method == http.MethodPost && !strings.Contains(fmt.Sprintf("%+v", got), "Name:made") {
+			t.Errorf("%s read %+v of the answer", what, got)
+		}
+		status, answer = http.StatusConflict, `{"reason":"AlreadyExists","message":"it is there"}`
+		_, err = tc.ask(client)
+		if <-seen; !isAPIStatus(err, http.StatusConflict) || err.Error() != "kubernetes API: AlreadyExists: it is there" {
+			t.Errorf("%s answered a conflict by %v", what, err)
+		}
+		status, answer = http.StatusNotFound, "no such thing"
+		_, err = tc.ask(client)
+		if <-seen; (err == nil) != (tc.want.method == http.MethodDelete) || err != nil && !isAPIStatus(err, http.StatusNotFound) {
+			t.Errorf("%s answered a miss by %v", what, err)
+		}
+	}
 }
 
 // TestNoClientOfTheRoutersFollowsARedirect: the probe, the announcer, the identity
@@ -58,7 +134,7 @@ func TestNoClientOfTheRoutersFollowsARedirect(t *testing.T) {
 	near := httptest.NewServer(http.HandlerFunc(redirects))
 	t.Cleanup(near.Close)
 	host, port, _ := net.SplitHostPort(near.Listener.Addr().String())
-	kube := standInKube(t, redirects)
+	kube, _ := standInKube(t, redirects)
 	for name, ask := range map[string]func() string{
 		"the health probe": func() string {
 			p := newPodHealthProbe(5 * time.Second)

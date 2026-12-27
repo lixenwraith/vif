@@ -21,7 +21,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -504,18 +503,8 @@ func (s *apiServer) routedGames(now time.Time, after uint64, limit int) (rows []
 	rows = make([]session, 0, len(games))
 	for _, g := range games {
 		live := g.Away.IsZero()
-		state := sessionHealth{Live: live, Ready: live && g.Game.Admits, Tick: min(g.Game.Tick, maxListedTick),
-			Capacity: min(max(g.Game.Capacity, 0), parameter.MaxPlayers),
-			Guests:   min(max(g.Game.Guests, 0), parameter.MaxPlayers)}
-		state.Bots = min(max(g.Game.Bots, 0), state.Guests)
-		for p := lifecycle.PhaseUnstarted; p <= lifecycle.PhaseExpired; p++ {
-			if g.Game.Phase == p.String() {
-				state.Phase = g.Game.Phase
-			}
-		}
-		if sizePattern.MatchString(g.Game.Map) {
-			state.Map = g.Game.Map
-		}
+		state := sessionHealth{Live: live, Ready: live && g.Game.Admits, Tick: g.Game.Tick, Capacity: g.Game.Capacity,
+			Guests: g.Game.Guests, Bots: g.Game.Bots, Phase: g.Game.Phase, Map: g.Game.Map}.bounded()
 		if !live {
 			state.Reason, state.ExpiresIn = "host away", max(g.Away.Sub(now), 0).Round(time.Second).String()
 		}

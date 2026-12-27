@@ -26,6 +26,10 @@ var endLeads = []time.Duration{5 * time.Minute, time.Minute}
 
 const announcePoll = 5 * time.Second
 
+// announceAtOnce is how many sessions are told a line at once: a pass, announcePoll
+// long, reaches all of the largest fleet though half of it answers nothing.
+const announceAtOnce = 32
+
 // sessionPod is a session with a pod to tell, and when its Job's deadline ends it:
 // zero for a standing session, which has none.
 type sessionPod struct {
@@ -96,17 +100,21 @@ func (n *announcer) sayAll(ctx context.Context, text, only string) (heard int, f
 	if err != nil {
 		return 0, nil, err
 	}
+	if only != "" {
+		pods = slices.DeleteFunc(slices.Clone(pods), func(to sessionPod) bool { return to.ID != only })
+	}
 	failed = make(map[string]string)
-	for _, to := range pods {
-		if only != "" && to.ID != only {
-			continue
-		}
-		if err := n.say(ctx, to, text); err != nil {
-			failed[to.ID] = err.Error()
-			continue
+	var mu sync.Mutex
+	each(len(pods), announceAtOnce, func(i int) {
+		err := n.say(ctx, pods[i], text)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			failed[pods[i].ID] = err.Error()
+			return
 		}
 		heard++
-	}
+	})
 	return heard, failed, nil
 }
 
@@ -127,7 +135,8 @@ func (n *announcer) watch(ctx context.Context) {
 }
 
 // pass tells each session whose end is inside a lead it was not told at; one first
-// seen inside a lead is told what is left, once.
+// seen inside a lead is told what is left, once, and one that did not hear is told
+// again at the next pass.
 func (n *announcer) pass(ctx context.Context, now time.Time) {
 	pods, err := n.sessions(ctx)
 	if err != nil {
@@ -135,6 +144,12 @@ func (n *announcer) pass(ctx context.Context, now time.Time) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	type owed struct {
+		to         sessionPod
+		left, lead time.Duration
+		heard      bool
+	}
+	var due []owed
 	live := make(map[string]bool, len(pods))
 	for _, to := range pods {
 		live[to.ID] = true
@@ -151,9 +166,18 @@ func (n *announcer) pass(ctx context.Context, now time.Time) {
 		if told, ok := n.told[to.ID]; reached == 0 || ok && told <= reached {
 			continue
 		}
-		n.told[to.ID] = reached
-		if err := n.say(ctx, to, "This server closes in "+leftText(left)); err != nil {
-			n.log.Warn("session not told its end", "session", to.ID, "error", err)
+		due = append(due, owed{to: to, left: left, lead: reached})
+	}
+	each(len(due), announceAtOnce, func(i int) {
+		err := n.say(ctx, due[i].to, "This server closes in "+leftText(due[i].left))
+		if err != nil {
+			n.log.Warn("session not told its end", "session", due[i].to.ID, "error", err)
+		}
+		due[i].heard = err == nil
+	})
+	for _, d := range due {
+		if d.heard {
+			n.told[d.to.ID] = d.lead
 		}
 	}
 	for id := range n.told {

@@ -8,10 +8,16 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/lixenwraith/vif/internal/lifecycle"
+	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/probe"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 const (
@@ -189,5 +195,31 @@ func parseHealth(data []byte) (sessionHealth, error) {
 	if !seenLive || !seenReady {
 		return sessionHealth{}, fmt.Errorf("health response is missing live or ready")
 	}
-	return result, nil
+	return result.bounded(), nil
+}
+
+// bounded is a report as the listing may show it, whoever wrote it, a pod or a player's
+// own host: a word that is neither the lifetime's nor the probe's is dropped, as a map
+// not WxH is, a count is a roster's, a tick one a page reads exactly, and a build and a
+// reason are one printable line.
+func (h sessionHealth) bounded() sessionHealth {
+	phase := lifecycle.PhaseUnstarted
+	for phase < lifecycle.PhaseExpired && phase.String() != h.Phase {
+		phase++
+	}
+	if phase.String() != h.Phase {
+		h.Phase = ""
+	}
+	if !slices.Contains([]string{probe.ClockStopped, probe.ClockPaused, probe.ClockRunning, probe.ClockStalled}, h.Clock) {
+		h.Clock = ""
+	}
+	if !sizePattern.MatchString(h.Map) {
+		h.Map = ""
+	}
+	h.Tick = min(h.Tick, maxListedTick)
+	h.Capacity = min(max(h.Capacity, 0), parameter.MaxPlayers)
+	h.Guests = min(max(h.Guests, 0), parameter.MaxPlayers)
+	h.Bots = min(max(h.Bots, 0), h.Guests)
+	h.Build, h.Reason = link.PlainLine(h.Build, link.PlainLineMax), link.PlainLine(h.Reason, link.PlainLineMax)
+	return h
 }

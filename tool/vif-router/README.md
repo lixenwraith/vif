@@ -47,7 +47,7 @@ The production service reads a short-lived ServiceAccount token from a file on
 every Kubernetes request, so the root-owned token timer can replace that file
 atomically without restarting the router. It reaches the addresses it is given and no
 other: its clients of the Kubernetes API, the pods' probes and the identity service
-follow no redirect. See
+follow no redirect, and the API server is verified by `-kube-ca` alone. See
 [`doc/kube-docker-deploy.md`](../../doc/kube-docker-deploy.md#11-the-router).
 
 ## HTTP API
@@ -129,7 +129,8 @@ publication), `routable`, `spectators`, `spectators_max`, the fewer of the route
 and its host's, `watchable`, present and true while its door carries its feed
 (Spectators, below), and `state` with `live`, `ready`, `phase` in the lifetime's
 words, `guests`, `bots`, `capacity` (the seats guests take, the host's own apart),
-`map` and `tick`. Each field is bounded before it is listed: a phase not the
+`map` and `tick`. Each field of a row, a pod's too, is bounded before it is listed: a
+build and a reason are one printable line, a phase not the
 lifetime's, a scenario outside the scenario pattern and a map not `WxH` are dropped,
 counts are held to a roster's and the tick to 2^53 - 1, the most a page reads
 exactly. While its host is away the row is unroutable and not watchable, `live` and
@@ -469,7 +470,8 @@ A routed game's host is told on its door's control connection (`MsgTunnelSay`,
 
 - **A session's end.** `-lifetime` is the Job's `activeDeadlineSeconds`, 15 minutes,
   played or not; the router says `This server closes in 5 minutes` and `in 1
-  minute` ahead of it (`announcer.pass`), and the pod, signaled, says `This server
+  minute` ahead of it (`announcer.pass`), again at the next pass to one that did not hear,
+and the pod, signaled, says `This server
   is closing in 20s` as its drain begins. A standing session has no end.
 - **An operator's word.** `POST /admin/announce` with `{"text": ..., "session":
   ...}` says the line to every session and routed game, or to the one named, and
@@ -617,5 +619,5 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 | `-sessions-max` | `12` | the sessions the fleet holds at once, counted as its quota counts them, an ended one until the router removes it, the standing ones among them (1–64) |
 | `-standing` | empty | the sessions kept for the lobby, `scenario:bots` comma-separated, each scenario once and 1–6 bots; empty keeps none |
 | `-ready-timeout`, `-poll-interval` | `75s`, `1s` | how long a create waits for readiness, and how often it looks, each a second or more |
-| `-kube-api`, `-kube-ca`, `-kube-token` | `https://127.0.0.1:6443`, `/etc/vif-router/server-ca.crt`, `/etc/vif-router/token` | the Kubernetes API, an absolute https URL; its CA certificate; the ServiceAccount token, read again for each request |
+| `-kube-api`, `-kube-ca`, `-kube-token` | `https://127.0.0.1:6443`, `/etc/vif-router/server-ca.crt`, `/etc/vif-router/token` | the Kubernetes API, an absolute https URL; its CA certificate, the one authority it is verified by; the ServiceAccount token, read again for each request |
 | `-kube-timeout`, `-namespace` | `10s`, `vif` | the timeout of one Kubernetes request, a second or more; the namespace the sessions are made in |
