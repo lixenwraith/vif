@@ -1179,11 +1179,15 @@ Between the reset's settle and that spawn no cursor stands: the reset's tick set
 on after `MetaSystem.handleGameReset` clears the world and closes with no flush,
 `Scheduler.executeReset` takes the world lock again, and `NetworkSystem.Init`
 empties the barrier bar what `keepLost` keeps. What a crossing applied at that tick
-raised, and a goroutine in between (a correction's off-tick drain, the accept loop),
-meet only the roster waiting in `PlayerResource.Restores`, so an event that writes
-every cursor or Wraith writes that roster too (`JoinRestore`, `RestartWaits`); a
-queue event pushed in between goes with the queue. A link heard in between is noted at
-the last game's epoch, by which `Init` judges who stays behind (`noteDown`).
+raised meets only the roster waiting in `PlayerResource.Restores`, so an event that
+writes every cursor or Wraith writes that roster too (`JoinRestore`, `RestartWaits`); a
+queue event pushed in between goes with the queue. No other goroutine reads that world:
+a mark stands on it from the settle until the new game does (`World.BeginReset`), and
+`World.Lock` waits it out, for a correction's off-tick drain, the host's round, a join's
+keyframe, an audience's starting point and a staged commit as for a frame drawn. Code
+that settles under a lock it goes on holding still meets it, and asks
+`Scheduler.ResetPending`; what is read with no lock, as the run and tick of
+`App.Position`, is the new game's from the settle.
 
 A notice dismisses only a seat, which its holder dropped; a player whose link
 closed is only ever away. A Wraith holds its seat and a dedicated host's clock runs

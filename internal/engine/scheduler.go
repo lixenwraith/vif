@@ -145,13 +145,13 @@ const (
 var settleSourceNames = [settleSourceCount]string{"pre", "tick", "loop", "reset", "input", "settle"}
 
 // NewScheduler creates a scheduler on the given tick interval
-// Receives frameReady sync (receive) channel and returns game updateDone (send) and resetRequest (send) channels
+// Receives frameReady sync (receive) channel and returns the game's updateDone (send)
 func NewScheduler(
 	world *World,
 	ctl *TimeControl,
 	tickInterval time.Duration,
 	frameReady <-chan struct{},
-) (*Scheduler, <-chan struct{}, chan<- struct{}) {
+) (*Scheduler, <-chan struct{}) {
 	updateDone := make(chan struct{}, 1)
 	resetChan := make(chan struct{}, 1)
 
@@ -214,8 +214,9 @@ func NewScheduler(
 	// through the world's resource
 	s.eventRouter.Register(s)
 	world.Resources.Scenario.Bind(s.fsm.GetVar)
+	world.resetAsked, world.finish = resetChan, s.finishReset
 
-	return s, updateDone, resetChan
+	return s, updateDone
 }
 
 // EventTypes returns the event types the scheduler handles directly
@@ -424,12 +425,7 @@ type SchedulerCopy struct {
 	evBackoffs, tickSlips, ticksDropped, slipPending int64
 	eventDispatch, eventDead                         [event.EventTypeCount]int64
 	lastEvDropped                                    uint64
-	resetPending                                     bool
 }
-
-// ResetPending reports a game reset requested and not yet run, which the restoring
-// side signals on its own reset channel.
-func (c SchedulerCopy) ResetPending() bool { return c.resetPending }
 
 // FSM is the FSM position the copy was read at, for a run taking on the copy's
 // world while keeping its own scheduler's counters.
@@ -439,7 +435,7 @@ func (c SchedulerCopy) FSM() fsm.MachineState { return c.fsm }
 func (s *Scheduler) CopyOut() SchedulerCopy {
 	return SchedulerCopy{fsm: s.fsm.Export(), evBackoffs: s.evBackoffs, tickSlips: s.tickSlips,
 		ticksDropped: s.ticksDropped, slipPending: s.slipPending, eventDispatch: s.eventDispatch, eventDead: s.eventDead,
-		lastEvDropped: s.lastEvDropped, resetPending: len(s.resetChan) > 0}
+		lastEvDropped: s.lastEvDropped}
 }
 
 // CopyIn places the scheduler where a copy was read. Caller MUST hold updateMutex.
@@ -686,10 +682,11 @@ func (s *Scheduler) RunTicks(n int) {
 	s.drainReset()
 }
 
-// ResetPending reports a reset a settle dispatched and executeReset has not run.
-// One a tick's settle dispatches ends that tick, as one between ticks does, so a
-// run's first tick is 1 however its reset was asked for.
-func (s *Scheduler) ResetPending() bool { return len(s.resetChan) > 0 }
+// ResetPending reports a reset between its halves, from the settle that dispatched it
+// until the new game stands. One a tick's settle dispatches ends that tick, as one
+// between ticks does, so a run's first tick is 1 however its reset was asked for.
+// Caller MUST hold updateMutex.
+func (s *Scheduler) ResetPending() bool { return s.world.resetting }
 
 // drainReset services a pending reset request without blocking
 func (s *Scheduler) drainReset() {
@@ -706,6 +703,21 @@ func (s *Scheduler) drainReset() {
 func (s *Scheduler) Settle() {
 	s.world.RunSafe(func() { s.settleLocked("settle") })
 	s.resetUndriven()
+}
+
+// finishReset runs the second half of the reset a reader met where no scheduler goroutine
+// will, or reports that another runs it. Caller MUST hold updateMutex.
+func (s *Scheduler) finishReset() (ran bool) {
+	if s.running.Load() {
+		return false
+	}
+	select {
+	case <-s.resetChan:
+		s.resetLocked()
+		return true
+	default: // taken by whoever drives the ticks, who waits for the lock
+		return false
+	}
 }
 
 // resetUndriven starts the new game a settle asked for when no scheduler goroutine
@@ -744,6 +756,7 @@ func (s *Scheduler) Stop() {
 // converts through the clock's current rate.
 func (s *Scheduler) schedulerLoop() {
 	defer s.wg.Done()
+	defer s.drainReset() // a stop between a reset's halves leaves nobody waiting it out
 
 	s.nextTickDeadline = s.ctl.Now().Add(s.tickInterval)
 
@@ -792,6 +805,9 @@ func (s *Scheduler) schedulerLoop() {
 				waited, ok := s.awaitFrame(frameTimer)
 				if !ok {
 					return
+				}
+				if s.ctl.Now().Before(s.nextTickDeadline) {
+					continue // a new game began meanwhile, its first tick an interval on
 				}
 				// A frame that let this tick start late paces the next from the start,
 				// or it would come early by the wait and be drawn for fewer frames
@@ -924,6 +940,8 @@ func (s *Scheduler) awaitFrame(t *time.Timer) (waited, ok bool) {
 		return true, true
 	case <-t.C: // a stalled display: the tick runs on its deadline, owing the wait
 	case <-s.ctl.Wake(): // rate or pause changed; recompute rather than wait it out
+	case <-s.resetChan: // the render loop may be waiting for the new game itself
+		s.executeReset()
 	case <-s.stopChan:
 		return false, false
 	}
@@ -1316,25 +1334,31 @@ func appendEventTypeCounts(dst []byte, counts *[event.EventTypeCount]int64) []by
 	return dst
 }
 
-// executeReset performs FSM reset while scheduler mutex is held
+// executeReset runs a reset's second half once MetaSystem's cleanup released the lock, and
+// paces the new game from here: the deadline is the ticking goroutine's own, on the wall
+// clock.
 func (s *Scheduler) executeReset() {
-	s.world.Log().Info("fsm", "msg", "session reset")
+	s.world.updateMutex.Lock()
+	defer s.world.updateMutex.Unlock()
+	s.nextTickDeadline = s.ctl.Now().Add(s.tickInterval)
+	s.resetLocked()
+}
 
-	// 1. Synchronize with world lock
-	// Acquire lock, wait till MetaSystem finishes synchronous cleanup and releases the lock
-	// NOTE: Do not use RunSafe if called from a blocking systems
-	s.world.Lock()
-	defer s.world.Unlock()
+// resetLocked builds the new game over the world its reset cleared, and lets in who waited
+// for it. Caller MUST hold updateMutex.
+func (s *Scheduler) resetLocked() {
+	// 1. The mark goes last, once the systems, the machine and the session are all this
+	//    game's
+	s.world.Log().Info("fsm", "msg", "session reset")
+	defer func() { s.world.endReset(len(s.resetChan) > 0) }()
 
 	// 2. Drain and discard stale events from the previous game session
 	_ = s.world.Resources.Event.Queue.Consume()
 	s.world.Resources.Event.Queue.ResetTelemetry()
 	s.resetTelemetry()
 
-	// 3. Reset Scheduler internal timing. The deadline is a pacing value and stays
-	// on the wall clock; the game-time origin is SimEpoch, because the tick counter
-	// the elapsed figure is derived from restarts with the run.
-	s.nextTickDeadline = s.ctl.Now().Add(s.tickInterval)
+	// 3. The game-time origin is SimEpoch, because the tick counter the elapsed figure
+	// is derived from restarts with the run.
 	s.gameStartTime = SimEpoch
 	// Reset settles FSM entry actions before another tick can stamp TimeResource.
 	// Rebase it first so those actions create deadlines in the new run's timeline.
@@ -1441,9 +1465,15 @@ func (s *Scheduler) processTick() {
 
 	p := s.world.Resources.Prof
 	wait := p.BeginPhase(prof.PhaseTickWait)
-	s.world.RunSafe(func() {
+	// The mutex itself, no reset waited out: this goroutine is the one that ends it
+	s.world.updateMutex.Lock()
+	func() {
+		defer s.world.updateMutex.Unlock()
 		wait.End()
 		defer p.BeginPhase(prof.PhaseTick).End()
+		if ended = s.ResetPending(); ended {
+			return
+		}
 
 		s.world.LatchSession()
 		s.publishInputHorizon()
@@ -1585,7 +1615,7 @@ func (s *Scheduler) processTick() {
 		aspect = float64(cfg.CellAspect)
 		sessionShared = s.world.SessionShared()
 		slot = s.world.Resources.Player.LocalSlot()
-	})
+	}()
 	// The new run is at tick 0 with nothing to flush, digest or sample; executeReset
 	// anchors it before its first tick. A tick still waited for took none either.
 	if ended || s.waiting {

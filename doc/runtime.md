@@ -881,7 +881,8 @@ therefore do not need the `TryLock` backoff path.
 The event goroutine sleeps on the queue's wake (`EventQueue.Wake`, which every
 publish raises) while the queue is empty. Woken:
 
-- `World.TryLock` handles short idle windows cheaply;
+- `World.TryLock` handles short idle windows cheaply, and misses while a reset stands
+  between its halves (§10);
 - a miss increments backoff telemetry and retries after `EventLoopInterval` (4 ms),
   as does a settle its pass cap stopped;
 - after a configured number of misses, the event loop takes a blocking lock to
@@ -1113,6 +1114,11 @@ world lock:
 6. reapply global and active-region system toggles, then settle the entry-action
    and toggle events;
 7. advance the RNG session and emit a fresh journal anchor.
+
+From the settle that clears the world to the last of these the lock is given to nobody
+else (`World.BeginReset`, `World.Lock`), so no reader meets the new run's clock over the
+last game's systems. A live run's scheduler goroutine runs them, out of a wait for a
+frame too; where none does, whoever asks for the lock runs them first.
 
 Simulation state is rebuilt; operator state describes how that simulation is
 being driven or observed and survives plain `:new`. Its explicit contract is:

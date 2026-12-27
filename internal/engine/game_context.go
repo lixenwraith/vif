@@ -250,10 +250,6 @@ type GameContext struct {
 	Log             *vlog.Log
 	NavigationDebug NavigationDebugState
 
-	// === Channels ===
-
-	ResetChan chan<- struct{} // FSM reset signal; wired to Scheduler
-
 	// SessionCtl is the App-level session lifecycle the operator surface reaches
 	// through. It is nil in a harness that builds no transport, so every caller
 	// checks. The context cannot own this itself: opening a session binds a socket

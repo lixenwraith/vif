@@ -139,10 +139,9 @@ func (s *StagedInstall) Commit() error {
 	var journal *event.Journal
 
 	live.world.RunSafe(func() {
-		// The clock went on while the capture was staged, and a reset may have landed or stand
-		// between its halves, the run counted on and the session not yet. One of a game that
-		// ended, and one outrun, are refused before anything here is settled or written; a
-		// join's clock has not run.
+		// The clock went on while the capture was staged, and a reset may have landed. One of
+		// a game that ended, and one outrun, are refused before anything here is settled or
+		// written; a join's clock has not run.
 		now := live.run.Position()
 		if now.Run != s.run {
 			err = errors.New("the game it was staged for has ended")

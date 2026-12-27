@@ -3,11 +3,13 @@ package engine
 import (
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/fsm"
 )
 
 // orderProbe is a system whose handler records how many Updates ran before each
@@ -42,7 +44,7 @@ func TestATickSettlesWhatItAppliesAfterItsSystems(t *testing.T) {
 	ctx := NewGameContextWithClock(w, 80, 24, NewManualClock())
 	probe := &orderProbe{w: w}
 	w.AddSystem(probe, SystemProfile{})
-	s, _, _ := NewScheduler(w, ctx.TimeCtl, 50*time.Millisecond, nil)
+	s, _ := NewScheduler(w, ctx.TimeCtl, 50*time.Millisecond, nil)
 	s.RegisterEventHandler(probe)
 
 	queue := w.Resources.Event.Queue
@@ -177,7 +179,7 @@ func TestAPushCrossesByItsProducersDomain(t *testing.T) {
 				probe.push = func(*World) {}
 			}
 			w.AddSystem(probe, SystemProfile{Domain: c.profile})
-			s, _, _ := NewScheduler(w, ctx.TimeCtl, 50*time.Millisecond, nil)
+			s, _ := NewScheduler(w, ctx.TimeCtl, 50*time.Millisecond, nil)
 			s.RegisterEventHandler(probe)
 			sink := &crossingSink{}
 			queue := w.Resources.Event.Queue
@@ -192,6 +194,118 @@ func TestAPushCrossesByItsProducersDomain(t *testing.T) {
 			}
 			if got := len(sink.crossed) == 1; got != c.crosses || len(sink.crossed) > 1 {
 				t.Fatalf("%d crossings, want crossing %t", len(sink.crossed), c.crosses)
+			}
+		})
+	}
+}
+
+// resetProbe is the cleanup a reset's first half runs: the run counts on under the settle,
+// the session's name to follow. again is how many games it asks to end as they begin.
+type resetProbe struct {
+	orderProbe
+	again int
+}
+
+func (p *resetProbe) EventTypes() []event.EventType {
+	return []event.EventType{event.EventGameResetRequest}
+}
+func (p *resetProbe) HandleEvent(event.GameEvent) {
+	p.w.Resources.Event.Queue.NextRun()
+	p.w.BeginReset()
+}
+func (p *resetProbe) Update() {}
+func (p *resetProbe) Init() {
+	if p.again > 0 {
+		p.again--
+		p.w.PushLocal(event.EventGameResetRequest, &event.GameResetPayload{})
+	}
+}
+
+// TestWhoeverTakesTheWorldLockWaitsAResetOut: from the settle that dispatches a reset until
+// the new game stands, the lock is given to nobody but the scheduler, which a wait for a
+// frame does not keep from it, nor a stop, and which settles nothing more over that world.
+// Where none runs, the one asking ends the reset itself, and a game that begins by asking
+// for the next holds nobody for good.
+func TestWhoeverTakesTheWorldLockWaitsAResetOut(t *testing.T) {
+	t.Parallel()
+	const tick = 50 * time.Millisecond
+	doc := map[string]any{
+		"regions": map[string]any{"main": map[string]any{"initial": "Only"}},
+		"states":  map[string]any{"Only": map[string]any{}},
+	}
+	for name, tc := range map[string]struct {
+		again         int
+		before, after func(s *Scheduler)                                    // the settle, and the reader waiting
+		between       func(t *testing.T, s *Scheduler, ask event.GameEvent) // the settle and the reader
+	}{
+		"nothing drives the ticks": {},
+		"a tick comes due": {between: func(t *testing.T, s *Scheduler, ask event.GameEvent) {
+			s.world.Resources.Event.Queue.PushReady(ask)
+			if s.stepTick(); s.world.TryLock() {
+				s.world.Unlock()
+				t.Error("the lock was free for the taking")
+			}
+		}},
+		"each game ends the next": {again: 100},
+		"a scheduler waits for a frame": {before: func(s *Scheduler) {
+			s.Start()
+			time.Sleep(tick + tick/2) // the first tick is due, and nobody draws
+		}},
+		"a scheduler stops": {before: func(s *Scheduler) {
+			s.Prepare()
+			s.running.Store(true)
+			close(s.stopChan)
+		}, after: func(s *Scheduler) {
+			s.running.Store(false)
+			s.wg.Add(1)
+			s.schedulerLoop()
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for range 8 { // a stop and a reset both ready are taken in either order
+				synctest.Test(t, func(t *testing.T) {
+					w := NewWorld()
+					ctx := NewGameContextWithClock(w, 80, 24, NewPausableClock())
+					probe := &resetProbe{orderProbe: orderProbe{w: w}, again: tc.again}
+					w.AddSystem(probe, SystemProfile{})
+					s, _ := NewScheduler(w, ctx.TimeCtl, tick, make(chan struct{}))
+					s.RegisterEventHandler(probe)
+					if err := s.LoadScenario(doc, func(m *fsm.Machine[*World]) {
+						m.RegisterAction("ReconcileSystems", fsm.Payload[struct{}], func(*World, *struct{}) {})
+					}); err != nil {
+						t.Fatal(err)
+					}
+					if tc.before != nil {
+						tc.before(s)
+					}
+					ask := event.GameEvent{Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{},
+						Origin: event.OriginInput, Domain: core.DomainPlayer}
+					w.RunSafe(func() {
+						w.Resources.Event.Queue.PushReady(ask)
+						s.SettleLocked()
+						if !s.ResetPending() {
+							t.Error("a reset between its halves is not reported")
+						}
+					})
+					if tc.between != nil {
+						tc.between(t, s, ask)
+					}
+					var run, session uint64
+					settled, read := time.Now(), make(chan struct{})
+					go func() {
+						defer close(read)
+						w.RunSafe(func() { run, session = w.Resources.Event.Queue.Stamp().Run, w.Resources.Rand.Session() })
+					}()
+					synctest.Wait()
+					if tc.after != nil {
+						tc.after(s)
+					}
+					<-read
+					if waited := time.Since(settled); waited != 0 || session != 1 || run != 1 && (tc.again == 0 || run != 2) {
+						t.Errorf("read run %d of session %d after %v, want the new game whole and at once", run, session, waited)
+					}
+					s.Stop()
+				})
 			}
 		})
 	}

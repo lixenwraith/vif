@@ -140,8 +140,8 @@ func (sc *Scribe) JournalErrorLocked() error {
 	case sc.run.Replacing():
 		return ErrRunReplaced
 	case sc.scheduler.ResetPending():
-		// The reset's cleanup has run and its boot spawn has not: the roster the
-		// spawn restores is in no world a twin can take on.
+		// The settle under this same lock ran a reset's cleanup, and its boot spawn waits
+		// for the lock: the roster that restores is in no world a twin can take on.
 		return errors.New("a new game is starting")
 	case sc.run.JournalSink() == nil:
 		return vlog.JournalUnavailable()

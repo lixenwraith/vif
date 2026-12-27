@@ -375,7 +375,7 @@ func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
 	if err := w.InitSystems(); err != nil {
 		t.Fatal(err)
 	}
-	c.sched, _, c.ctx.ResetChan = engine.NewScheduler(w, c.ctx.TimeCtl, parameter.GameUpdateInterval, nil)
+	c.sched, _ = engine.NewScheduler(w, c.ctx.TimeCtl, parameter.GameUpdateInterval, nil)
 	handlers := []event.Handler{c.sched}
 	for _, s := range systems {
 		if h, ok := s.(event.Handler); ok {

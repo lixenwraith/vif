@@ -2289,29 +2289,6 @@ took over its epochs, breached none at 50% and 15% at 40%, and left the four sha
 were, which take a step at most. Owed: that pair, read on a link that jitters beside a slow
 host, or the rate stated as what a session needs of its host.
 
-### Give a reset's two halves one mark
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `internal/engine/scheduler.go` (`executeReset`, `ResetPending`),
-  `internal/system/meta.go` (`handleGameReset`), `internal/system/network.go`
-  (`DrainOffTick`, `takeAhead`), `internal/converge/correction.go` (`publishRound`)
-- Guide: [Multiplayer §5.4](multi-player.md#54-wraiths)
-
-Between a reset's settle and `Init` the world lock is free, the clock and the run are the
-new game's and the barrier is the last one's. An off-tick drain there takes what was kept
-for the next run against that barrier, which refuses the host's first epoch as one it has
-passed, so the guest's new game waits for its first whole world. A world the host reads
-there names the new run at its first tick, with no entity and the last session's number,
-which every guest and joiner refuses. In a game that waits for its press it is the one
-round and what every join is handed, until the press; a spectators' starting point read
-there turns new ones away for 600 ticks. None was read in 188 resets of a host that had
-its cores. `ResetPending` is false from the channel's receive to the lock. Owed: one mark
-the settle sets and `Init` clears, which whoever reads the world waits on, `KeyframeAt`,
-`syncAudience` and a staged commit beside the drain and the round, or the second half run
-under the first's hold of the lock, which covers them all from the scheduler alone; the
-choice is the maintainer's.
-
 ### Pin the netcode rules only examples hold
 
 - Priority: P2

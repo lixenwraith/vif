@@ -50,7 +50,17 @@ type World struct {
 	nextEntityID [core.DomainCount]uint64
 	masks        maskTable
 	updateMutex  UpdateMutex
-	audit        auditScope // the system a domain violation is attributed to
+
+	// resetting marks a game between its reset's two halves, raised as the settle clears
+	// the world and lowered as the next game stands: whole wakes who waits that out, of
+	// halves counted. resetAsked and finish are the scheduler's, none without one.
+	resetting  bool
+	halves     uint64
+	whole      sync.Cond
+	resetAsked chan<- struct{}
+	finish     func() (ran bool)
+
+	audit auditScope // the system a domain violation is attributed to
 
 	// systemsOff holds the toggled systems the last ApplySystems wanted off, a
 	// function of the FSM position it ran at; every system starts on, at
@@ -121,6 +131,7 @@ func NewWorld() *World {
 		systemsOff: make(map[string]bool),
 		tick:       parameter.GameUpdateInterval,
 	}
+	w.whole.L = &w.updateMutex
 	w.masks.init(16384) // a small screen's entities, held without growing
 	for d := range w.nextEntityID {
 		w.nextEntityID[d] = 1
@@ -511,22 +522,58 @@ func (w *World) AllowSystemDisable(name string) bool {
 	return true
 }
 
-// RunSafe executes a function while holding the world's update lock
+// RunSafe executes a function while holding the world's update lock, over one game whole
+// (Lock)
 func (w *World) RunSafe(fn func()) {
-	w.updateMutex.Lock()
-	defer w.updateMutex.Unlock()
+	w.Lock()
+	defer w.Unlock()
 	fn()
 }
 
-// Lock acquires a lock on the world's update mutex
+// Lock acquires the update mutex once no reset stands between its halves, where the clock
+// and the run are the new game's and all else the last one's. It waits out the reset it
+// meets, or runs its second half where no scheduler goroutine will, and none that one asks
+// for: a scenario whose boot resets again would hold every reader for good.
 func (w *World) Lock() {
 	w.updateMutex.Lock()
+	for met := w.halves; w.resetting && w.halves == met; {
+		if !w.finish() {
+			w.whole.Wait()
+		}
+	}
 }
 
-// TryLock attempts to acquire the update mutex without blocking
-// Returns true if lock acquired, false if already held
+// TryLock is Lock without blocking: false where the mutex is held or a reset stands
+// between its halves
 func (w *World) TryLock() bool {
-	return w.updateMutex.TryLock()
+	if !w.updateMutex.TryLock() {
+		return false
+	}
+	if w.resetting {
+		w.updateMutex.Unlock()
+		return false
+	}
+	return true
+}
+
+// BeginReset marks the first half of a reset done and asks the scheduler for the second,
+// with none bound doing nothing. Caller MUST hold updateMutex.
+func (w *World) BeginReset() {
+	if w.resetting = w.finish != nil; !w.resetting {
+		return
+	}
+	select {
+	case w.resetAsked <- struct{}{}:
+	default:
+	}
+}
+
+// endReset wakes who waited the second half out; again keeps the mark for a reset that
+// half asked for. Caller MUST hold updateMutex.
+func (w *World) endReset(again bool) {
+	w.halves++
+	w.resetting = again
+	w.whole.Broadcast()
 }
 
 // Unlock releases the update mutex

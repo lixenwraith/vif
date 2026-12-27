@@ -1459,10 +1459,9 @@ func TestAnOpeningKeepsTheRunsOwnCursor(t *testing.T) {
 	}
 }
 
-// TestNoJournalOpensWhileANewGameStarts: between a reset's cleanup and the boot spawn
-// that brings the roster back, an opening is refused, and once the game has started
-// it opens on every cursor. A live run's scheduler starts the game once the lock the
-// reset was dispatched under frees, so the reset is dispatched as its loop does.
+// TestNoJournalOpensWhileANewGameStarts: an opening whose own settle dispatches a reset is
+// refused, since the boot spawn that brings the roster back has yet to run under the lock
+// it holds, and once the game has started one opens on every cursor.
 func TestNoJournalOpensWhileANewGameStarts(t *testing.T) {
 	t.Parallel()
 	a := mustHeadless(t, 0x7E5, 120, 40)
@@ -1472,7 +1471,6 @@ func TestNoJournalOpensWhileANewGameStarts(t *testing.T) {
 	a.Tick(30)
 	a.World().RunSafe(func() {
 		a.ctx.PushEventOrigin(event.EventGameResetRequest, &event.GameResetPayload{}, event.OriginDebug)
-		a.scheduler.SettleLocked()
 	})
 	a.cfg.JournalSink = journal.NewCapture()
 	if _, err := a.scribe.OpenJournal(); err == nil {
