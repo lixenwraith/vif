@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"net"
@@ -415,7 +417,10 @@ func fromEdge(peer net.Addr, edge []netip.Prefix) bool {
 type edgeLeaves struct {
 	path string
 	log  *slog.Logger
-	said atomic.Pointer[string] // the last fault recorded, once until it changes
+
+	mu   sync.Mutex
+	last [][]byte // the last whole reading, which stands while the file is no whole one
+	said string   // the last fault recorded, once until it changes
 }
 
 func (e *edgeLeaves) read() [][]byte {
@@ -423,18 +428,29 @@ func (e *edgeLeaves) read() [][]byte {
 		return nil
 	}
 	leaves, err := parseLeaves(e.path)
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	fault := ""
 	if err != nil {
 		fault = plain(err)
 	}
-	if said := e.said.Swap(&fault); said == nil && err != nil || said != nil && *said != fault {
-		e.log.Warn("the edge's certificates", "named", len(leaves), "error", fault)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		e.last = leaves
 	}
-	return leaves
+	switch {
+	case fault == e.said:
+	case fault == "":
+		e.log.Info("the edge's certificates are read", "named", len(e.last))
+	default:
+		e.log.Warn("the edge's certificates are not read", "standing", len(e.last), "error", fault)
+	}
+	e.said = fault
+	return e.last
 }
 
-// parseLeaves reads the digests a file of fingerprints names, blank lines and # ones
-// passed over: all of them, or none where one is malformed or there are too many.
+// parseLeaves reads the digests a file of fingerprints names, blank lines, # ones and one
+// named again passed over: all of them, or an error where one is malformed, there are too
+// many or there is none.
 func parseLeaves(path string) ([][]byte, error) {
 	data, err := paths.ReadFile(path)
 	if err != nil {
@@ -446,13 +462,15 @@ func parseLeaves(path string) ([][]byte, error) {
 			continue
 		}
 		leaf, err := link.ParseFingerprint(line)
-		if err == nil && len(leaves) == network.MaxLeaves {
-			err = fmt.Errorf("more than %d certificates", network.MaxLeaves)
-		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		leaves = append(leaves, leaf)
+		if !slices.ContainsFunc(leaves, func(l []byte) bool { return bytes.Equal(l, leaf) }) {
+			leaves = append(leaves, leaf)
+		}
+	}
+	if n := len(leaves); n == 0 || n > network.MaxLeaves {
+		return nil, fmt.Errorf("%s names %d certificates, not 1 to %d", path, n, network.MaxLeaves)
 	}
 	return leaves, nil
 }
@@ -471,6 +489,7 @@ func (r *tcpRouter) shows() [][]byte {
 // exchange reads where the dial itself sent none.
 func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr, signIn string) {
 	started := time.Now()
+	defer upstream.Close()
 	if err := r.exchange(client, upstream, at, from, signIn); err != nil {
 		const why = "session route admission ended"
 		if args := append(named(at.id, at.door, at.n), "error", plain(err)); errors.Is(err, &network.Refusal{Code: network.RefusalBudget}) {
@@ -479,7 +498,6 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 			r.log.Info(why, args...)
 		}
 		_ = client.Close()
-		_ = upstream.Close()
 		return
 	}
 	in, out := splice(client, upstream, r.log)
@@ -607,7 +625,12 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 		return nil, nil, placement{}
 	}
 	id := string(first.Payload)
-	charged := func() {}
+	charged, kept := func() {}, false
+	defer func() { // given back by a panic too, unless the placement holds it
+		if !kept {
+			charged()
+		}
+	}()
 	refuse := func(reason error) (net.Conn, func(), placement) {
 		charged()
 		network.RefuseJoin(client, reason, routeTimeout)
@@ -648,6 +671,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 	}
 	charged = release
 	if kind == carrySpectator {
+		kept = true
 		return nil, charged, placement{id: id, name: id, door: door, n: number, watch: true, most: most}
 	}
 	if door {
@@ -655,7 +679,8 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 		if upstream == nil {
 			return nil, nil, at
 		}
-		return upstream, func() { held(); charged() }, at
+		kept = true
+		return upstream, func() { held(); release() }, at
 	}
 	select {
 	case r.placing <- struct{}{}:
@@ -689,7 +714,8 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 	}
 	_ = client.SetDeadline(time.Time{})
 	r.log.Info("session route opened", "session", id)
-	return upstream, func() { held(); charged() }, placement{id: id, name: id}
+	kept = true
+	return upstream, func() { held(); release() }, placement{id: id, name: id}
 }
 
 // lookup is the pod a dial of kind is routed to, or what its dialer is told: a

@@ -48,8 +48,10 @@ Until then the router starts under the file's `any`; it refuses to start with
 The certificates the edge serves are named in `/etc/vif-router/route.leaves`, a
 `sha256:<hex>` line each, which no update writes: whatever renews the edge's certificate
 adds the next one's line before the edge serves it and drops the last one's after. The
-router reads it for each dial, so nothing restarts; without the file native dials still
-join, bound to no certificate at a pod. The digest is the certificate's own:
+router reads it for each dial, so nothing restarts. Write the file anew and move it into
+place: one malformed or naming none leaves the last whole reading standing, and the
+router's record says so. Without the file native dials still join, bound to no
+certificate at a pod. The digest is the certificate's own:
 
 ```sh
 openssl x509 -in '<certificate>' -outform der | sha256sum

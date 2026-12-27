@@ -648,6 +648,26 @@ func TestAStreamIdIsNeverUsedTwice(t *testing.T) {
 	}
 }
 
+// TestAPanicInTheReaderEndsEveryStream: a control connection whose reader panics ends as
+// one that was lost does, no stream left waiting on frames nobody reads.
+func TestAPanicInTheReaderEndsEveryStream(t *testing.T) {
+	t.Parallel()
+	conn, wire := tcpPair(t)
+	peer, m := rawPeer{t, wire}, newMux(conn)
+	go func() {
+		defer func() { _ = recover() }()
+		_ = m.serve(func(*link.Message) error { panic("read past its end") }, nil)
+	}()
+	s := peer.take(m)
+	read := pending(func() error { _, err := s.Read(make([]byte, 1)); return err })
+	if err := link.NewMessage(MsgTunnelKeep, nil).Encode(wire); err != nil {
+		t.Fatal(err)
+	}
+	if err := within(t, "the stream's read", read); !errors.Is(err, errControlEnded) {
+		t.Fatalf("a stream whose connection's reader panicked reads %v", err)
+	}
+}
+
 // streamKinds are the frames that name a stream, which their payload opens with.
 var streamKinds = []link.MessageType{MsgTunnelOpen, MsgTunnelAccept, MsgTunnelData, MsgTunnelWindow, MsgTunnelClose}
 

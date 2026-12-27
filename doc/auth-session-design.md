@@ -370,7 +370,7 @@ Over TLS both ends bind what a dial proves, its keys and its passphrase exchange
 (§3.5), to the leaf certificate it was shown, wherever the door's question names one,
 so what a stranger who ends the dial's TLS carries on is refused there. The question
 names the leaves its dials are shown (`AuthResponse.Leaves`, `leavesOf`), one or, at an
-edge that serves two kinds or is renewing, up to `MaxLeaves`:
+edge that serves two kinds, on two routes or through a renewal, up to `MaxLeaves`:
 
 - the one the door serves where it ends TLS itself (`LeafBinding`);
 - at a door published through a router, those the router says the dial's own route shows,
@@ -384,8 +384,10 @@ The router knows a route's leaves by the certificate it ends TLS with there
 (`-route-cert`, `-route-selfsign`), or by the file that names an edge's (`-route-leaves`,
 §4), so two routes may show two certificates and a renewal leaves a standing tunnel as
 it is. A dial shown a leaf the question does not name stops there, before it proves
-anything, and says so and what to do: join by the link the host shares, or have the
-host reopen its door (`errOtherLeaf`).
+anything, and says so and what to do: join by the link it was given, or tell the site,
+whose file lacks the certificate, or the host, whose door bound to its tunnel's leaf
+takes the new one as it reopens (`errOtherLeaf`). A dial that only watches through the
+router proves nothing that admits it, and is asked over no leaf.
 
 The dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag
 does: `leaf`, to the leaf it was shown, which it names (`AuthRequest.Leaf`); `declined`,
@@ -702,8 +704,9 @@ at the router, whose tables hold eight keys for each player its ceiling carries
   where these end their oldest row: the site's doors stay open, its sign-ins close.
 
 A refusal names what it budgeted, "this account" or "this address", with how long
-to wait. Its record is the first of a window an address and then a count as the window
-ends, at a run's doors, its peer port and the router alike (`link.Tally`).
+to wait. Its record, at a run's doors, at its peer port and, for an account's, at the
+router, is the first of a window an address and then a count as the window ends
+(`link.Tally`); the router records no dial past its address's budget.
 
 ## 4. The router and the deployment
 
@@ -722,8 +725,10 @@ ends, at a run's doors, its peer port and the router alike (`link.Tally`).
   router is told what an edge that ends TLS serves: `-route-leaves` names a file of
   `sha256:<hex>` lines, one a certificate, read for each dial. Whatever renews the edge's
   certificate adds the next one's line before the edge serves it and drops the last one's
-  after; a line missing stops native dials, and with no file at all a pod's go unbound and
-  a published door's bind to its tunnel's leaf. The route it ends TLS on itself needs none.
+  after, each a new file moved into place. A line missing stops native dials; a file that
+  is not whole, malformed or naming none, leaves the last whole reading standing, with a
+  record; and with no file at all a pod's go unbound and a published door's bind to its
+  tunnel's leaf. The route it ends TLS on itself needs none.
 - The ticket key is a file in `/etc/vif-router`, `root:vif-router` 0640 as
   `router.env` is, made once on the node (`vif-router keygen`) by the first install
   ([Deploying §11](kube-docker-deploy.md#11-the-router)) and by
@@ -815,8 +820,9 @@ The threats, and the part that meets each:
 2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
    and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
    of how it bound under each (§3.3), so nothing it carries on admits it at a door that
-   sees its TLS; a pod sees none, and `-ca` or the site's pin is what a native dial
-   holds the certificate there to, a browser's check what a page's is held to. The
+   sees its TLS, or at a pod whose router says what its route shows; where the router names
+   none, `-ca` or the site's pin is what a native dial holds the certificate there to, a
+   browser's check what a page's is held to. The
    door itself is authenticated by the exchange alone, which a dial given its
    session's passphrase requires (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:

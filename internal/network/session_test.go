@@ -1912,7 +1912,7 @@ func unbindings(own *tls.Config) map[string]unbinding {
 // saying where to join.
 func unbound(err error, answered, stops bool) bool {
 	return errors.Is(err, &Refusal{Code: RefusalCredential}) && answered != stops &&
-		strings.Contains(err.Error(), "join by the link its host shares") == stops
+		strings.Contains(err.Error(), "join by the link you were given") == stops
 }
 
 const gatePhrase = "open sesame now"

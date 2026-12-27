@@ -513,8 +513,9 @@ number the router gave it as it was published (`TunnelHub.Number`), never by its
 name, which joins a private game or reaches a player's run. It names no account,
 sign-in, origin or user agent, and a dialer's address only for a front-door
 connection refused for lacking the edge's PROXY header or not coming from it. An
-address turned away again within a minute, there or past its budget, writes one record,
-and the minute's end says how many more there were (`dials turned away`). `/vif/api/logs`
+address turned away again within a minute, there or with its account past its budget,
+writes one record, and the minute's end says how many more there were (`dials turned
+away`); a dial past its address's own budget writes none. `/vif/api/logs`
 is the
 games' stream, which the router carries byte for byte and never writes to.
 
@@ -599,7 +600,7 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 | `-route-secure` | off, on with `-route-cert` or `-route-selfsign` | the front door is reached over TLS, so `join_target` and door links read `vifs://` |
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |
 | `-route-selfsign` | off | end TLS on the front door with a certificate made for this run, in place of `-route-cert`; the sessions API carries its fingerprint (`door_fingerprint`), which a dial pins |
-| `-route-leaves` | empty | a file naming the certificates an edge that ends TLS shows this router's dials, `sha256:<hex>` a line, a `#` line passed over, four at most, which a native dial binds what it proves to: one it is shown that the file does not name stops the dial. It is read again for each dial, so a renewal adds the next one's line before the edge serves it (`openssl x509 -in <certificate> -outform der \| sha256sum`) and restarts nothing. With no such file a pod's dials go unbound and a door's bind to its tunnel's certificate; a route the router ends TLS on itself needs no line |
+| `-route-leaves` | empty | a file naming the certificates an edge that ends TLS shows this router's dials, `sha256:<hex>` a line, a `#` line passed over, eight at most, which a native dial binds what it proves to: one it is shown that the file does not name stops the dial. It is read again for each dial, so a renewal adds the next one's line before the edge serves it (`openssl x509 -in <certificate> -outform der \| sha256sum`) and restarts nothing: write the file anew and move it into place, since one malformed or naming none leaves the last whole reading standing, with a record. With no such file a pod's dials go unbound and a door's bind to its tunnel's certificate; a route the router ends TLS on itself needs no line |
 | `-identity-url`, `-introspect-url` | empty | the identity service's two loopback listeners: `/vif/api/auth/` is forwarded to the first, the second is asked which account a sign-in names, for the ticket `-ticket-key` signs, without which both are refused; empty publishes no accounts |
 | `-join-host` | required | the host every `join_target` and door link names, a host name or an address, with no scheme or port |
 | `-web-origin` | empty | the origins the browser route answers, comma-separated: the site's first, which `ws_url` is built from and whose page alone signs in by its cookie, then any other site's or an extension's `chrome-extension://<id>`; empty publishes no browser route |

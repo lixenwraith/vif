@@ -329,6 +329,11 @@ func TestATicketsLeavesAreTheRoutersWord(t *testing.T) {
 			t.Errorf("%s ticket read as leaves %x, %v", name, leaves, err)
 		}
 	}
+	longest := TicketBody{Session: strings.Repeat("n", MaxSessionName), Kind: AdmitCreate, Subject: strings.Repeat("s", maxSubject),
+		Name: strings.Repeat("n", parameter.ParticipantNameMax), Key: participant.Public(), Leaves: slices.Repeat([][]byte{leaf}, MaxLeaves)}
+	if err := second(SignTicket(router, longest, time.Now())); err != nil {
+		t.Errorf("a ticket of every field at its longest is not signed: %v", err)
+	}
 	for name, leaves := range map[string][][]byte{"no digest": {leaf[1:]}, "more than a route shows": slices.Repeat([][]byte{leaf}, MaxLeaves+1)} {
 		if body.Leaves = leaves; second(SignTicket(router, body, time.Now())) == nil {
 			t.Errorf("a ticket naming %s is signed", name)

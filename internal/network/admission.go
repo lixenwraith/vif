@@ -31,8 +31,8 @@ import (
 // here; doc/auth-session-design.md §3 is the design.
 
 // MaxAuthFrame bounds a dial's answer and each step past the question: the keys a run
-// proves at their most (PlacesKept), a pass or a ticket of a few hundred bytes, a SCRAM
-// step under a kilobyte. The question, in whose place a preview may come, is a frame's.
+// proves at their most (PlacesKept), a pass and a ticket of a few hundred bytes each, a
+// SCRAM step under a kilobyte. The question, in whose place a preview may come, is a frame's.
 const MaxAuthFrame = 8192
 
 // AdmissionKind is what an admission is for. A pass and a ticket each carry one.
@@ -113,9 +113,9 @@ type AuthRequest struct {
 	Leaf   []byte          `json:"leaf,omitempty"`
 }
 
-// MaxLeaves is how many certificates one route may show its dials at a time: an edge
-// serves an ECDSA and an RSA one, and through a renewal the next of each.
-const MaxLeaves = 4
+// MaxLeaves is how many certificates a dial may have been shown one of: an edge's two
+// routes may each serve an ECDSA and an RSA one, and through a renewal the next of each.
+const MaxLeaves = 8
 
 // validLeaves reports leaves a route may name: MaxLeaves digests at most.
 func validLeaves(leaves [][]byte) bool {
@@ -514,7 +514,7 @@ func exchangeBinding(bound string, leaf []byte) []byte {
 // errOtherLeaf stops a dial whose door names no leaf the dial was shown, and so refuses all
 // it would prove: a route whose certificate its router was not told of stands between, one
 // renewed since, or a stranger.
-var errOtherLeaf = &Refusal{Code: RefusalCredential, Reason: "this address shows another certificate than the game's door names; join by the link its host shares, or have the host reopen its door"}
+var errOtherLeaf = &Refusal{Code: RefusalCredential, Reason: "this address shows another certificate than the game's door names; join by the link you were given, or tell its site, or its host, who can reopen the door"}
 
 // bindTo is a dial's half on conn: how its answer to ask says it is bound, and what its
 // proofs and its exchange sign for it. Shown a leaf, it binds to it where the door names it

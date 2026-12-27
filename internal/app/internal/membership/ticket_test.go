@@ -119,6 +119,47 @@ func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
 	}
 }
 
+// TestAPodBindsADialToWhatItsTicketSaysItWasShown: a pod's own doors, to play and to
+// watch, see no TLS and ask over no leaf, and take proofs bound to one the router's
+// ticket names, and to none it does not.
+func TestAPodBindsADialToWhatItsTicketSaysItWasShown(t *testing.T) {
+	router, leaf := network.NewKey(), network.ChannelBinding([]byte("the edge's certificate"))
+	pod, _, _ := relayedSession(t)
+	pod.cfg.TicketKeys, pod.admissions = [][]byte{router.Public()}, network.NewAdmissionLimiter()
+	play, watch := pod.sessionAcceptor(nil, true), pod.watchAcceptor(nil, false)
+	for name, door := range map[string]struct {
+		frame link.MessageType
+		kind  network.AdmissionKind
+		serve func(net.Conn) error
+	}{
+		"to play":  {network.MsgSessionRoute, network.AdmitPlay, func(conn net.Conn) error { _, err := play(conn); return err }},
+		"to watch": {network.MsgSessionWatch, network.AdmitWatch, watch},
+	} {
+		for _, leaves := range [][][]byte{{leaf}, nil} {
+			near, far := net.Pipe()
+			go func() { _ = door.serve(far); _ = far.Close() }()
+			_ = near.SetDeadline(time.Now().Add(5 * time.Second))
+			_ = link.NewMessage(door.frame, nil).Encode(near)
+			var ask network.AuthResponse
+			if msg, err := link.Decode(near); err != nil || json.Unmarshal(msg.Payload, &ask) != nil || len(ask.Leaves) != 0 {
+				t.Fatalf("a pod's door %s asked %+v, %v", name, ask, err)
+			}
+			key := network.NewKey()
+			ticket, err := network.SignTicket(router, network.TicketBody{Kind: door.kind, Subject: "addr:192.0.2.1", Key: key.Public(), Leaves: leaves}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding, _ := network.DoorBinding(network.BoundLeaf, leaf, leaf)
+			answer, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{key.Prove(ask.Nonce, binding)}, Ticket: ticket, Bound: network.BoundLeaf, Leaf: leaf})
+			_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(near)
+			if msg, err := link.Decode(near); err != nil || (msg.Type == network.MsgJoinPreview) != (leaves != nil) {
+				t.Errorf("a pod's door %s answered proofs bound to a leaf, %d named by the ticket, with %v, %v", name, len(leaves), msg, err)
+			}
+			_ = near.Close()
+		}
+	}
+}
+
 // TestATicketedDoorGoesByItsSessionsNameNow: the doors a run opens once it left a session
 // its flags named take tickets for the session they open, which has none, and refuse the
 // left one's.

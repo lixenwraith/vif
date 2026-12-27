@@ -615,6 +615,7 @@ type askingPod struct {
 	ended   chan error // how each handshake it answered ended
 	gate    *network.TicketGate
 	passes  network.Key // the session's authority, whose passes it takes; empty takes none
+	open    bool        // it takes any key and no ticket
 }
 
 func startAskingPod(t *testing.T, router network.Key) *askingPod {
@@ -656,6 +657,9 @@ func (pod *askingPod) answer(conn net.Conn) {
 			pod.bound <- a
 			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
 		},
+	}
+	if pod.open {
+		c.Ticket, c.Leaves = nil, nil
 	}
 	if pod.passes.Valid() {
 		c.Authority = pod.passes.ID
@@ -887,6 +891,16 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	}
 }
 
+// boundTo reports a dial whose proofs were bound to leaf, or, for none, to none though it
+// was shown one.
+func boundTo(a network.Admission, leaf []byte) bool {
+	want, _ := network.DoorBinding(network.BoundLeaf, leaf, leaf)
+	if len(leaf) == 0 {
+		want, _ = network.DoorBinding(network.BoundDeclined, nil)
+	}
+	return bytes.Equal(a.Binding, want)
+}
+
 // edgeBefore ends TLS under a certificate of its own ahead of the front door at addr and
 // splices on in the clear, as a site's edge does; it returns its address and its leaf.
 func edgeBefore(t *testing.T, addr string) (edge string, leaf []byte) {
@@ -955,7 +969,7 @@ func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const stops = "join by the link its host shares"
+	const stops = "join by the link you were given"
 	dials := func(when, route, base string, atPod, atDoor []byte) {
 		t.Helper()
 		for id, at := range map[string]struct {
@@ -975,11 +989,7 @@ func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
 				<-at.far.ended
 				continue
 			}
-			want, _ := network.DoorBinding(network.BoundLeaf, at.leaf, at.leaf)
-			if len(at.leaf) == 0 {
-				want, _ = network.DoorBinding(network.BoundDeclined, nil)
-			}
-			if got := <-at.far.bound; !bytes.Equal(got.Binding, want) {
+			if !boundTo(<-at.far.bound, at.leaf) {
 				t.Errorf("%s, a dial on %s of %s was not bound to the leaf it was shown", when, route, id)
 			}
 			<-at.far.ended
@@ -1009,9 +1019,114 @@ func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
 	if _, _, err := network.DialSession("vifs://"+front, cfg); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
 		t.Fatalf("a redial by its pass ended %v; want the stand-in's refusal past its proofs", err)
 	}
-	want, _ := network.DoorBinding(network.BoundLeaf, frontLeaf, frontLeaf)
-	if got := <-pod.bound; got.Pass == nil || got.Ticket != nil || !bytes.Equal(got.Binding, want) {
-		t.Errorf("a redial came admitted by pass %v and ticket %v, bound to its leaf %t", got.Pass, got.Ticket, bytes.Equal(got.Binding, want))
+	if got := <-pod.bound; got.Pass == nil || got.Ticket != nil || !boundTo(got, frontLeaf) {
+		t.Errorf("a redial came admitted by pass %v and ticket %v, bound to its leaf %t", got.Pass, got.Ticket, boundTo(got, frontLeaf))
+	}
+
+	// What no ticket can tell a pod is not asked of the dial: through a router that signs
+	// none, and at a session made by hand, which takes none.
+	keyless, _ := startDoorFrontDoor(t, &testPod{addr: pod.addr}, 2, nil, func(r *tcpRouter) {
+		r.holds, r.sessions, r.edge = newHolds(4), sessions, named
+	})
+	edge, leaf := edgeBefore(t, keyless)
+	names(leaf, frontLeaf)
+	if _, _, err := network.DialSession("vifs://"+edge, cfg); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !boundTo(<-pod.bound, nil) {
+		t.Errorf("a redial through a router that signs no ticket ended %v; want it admitted unbound", err)
+	}
+	pod.open = true
+	if err := join("vifs://"+front+"/"+routedID, routedID); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !boundTo(<-pod.bound, nil) {
+		t.Errorf("a dial on a session that takes no ticket ended %v; want it admitted unbound", err)
+	}
+}
+
+// TestTheEdgesCertificatesStandThroughAFileThatIsNotWhole: the last whole reading of the
+// file stands while it is cut short, malformed, too long or names none, each recorded once;
+// a line given twice is one certificate; and with the file gone none is named.
+func TestTheEdgesCertificatesStandThroughAFileThatIsNotWhole(t *testing.T) {
+	line := func(i int) string { return fmt.Sprintf("sha256:%064x\n", i) }
+	many := ""
+	for i := range network.MaxLeaves + 1 {
+		many += line(i)
+	}
+	logs := &accountingLog{}
+	edge := &edgeLeaves{path: filepath.Join(t.TempDir(), "leaves"), log: slog.New(slog.NewTextHandler(logs, nil))}
+	first := []byte(nil)
+	for _, step := range []struct {
+		text  string
+		named int
+		said  string
+	}{
+		{line(1) + line(2) + line(1), 2, ""},
+		{line(1) + line(3)[:30], 2, "64 hex digits"},
+		{line(1) + "expired\n", 2, "64 hex digits"},
+		{many, 2, "names 9 certificates, not 1 to 8"},
+		{"# renewing\n", 2, "names 0 certificates, not 1 to 8"},
+		{line(4), 1, "are read"},
+	} {
+		if err := os.WriteFile(edge.path, []byte(step.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := strings.Count(logs.String(), "\n")
+		got := edge.read()
+		edge.read()
+		said, _ := strings.CutPrefix(logs.String(), strings.Join(strings.SplitAfter(logs.String(), "\n")[:before], ""))
+		if len(got) != step.named || (step.said == "") != (said == "") || !strings.Contains(said, step.said) || strings.Count(said, "\n") > 1 {
+			t.Errorf("%.40q names %d certificates and records %q; want %d and one record of %q", step.text, len(got), said, step.named, step.said)
+		}
+		first = got[0]
+	}
+	if first[31] != 4 {
+		t.Errorf("the file read whole again names %x", first)
+	}
+	if err := os.Remove(edge.path); err != nil {
+		t.Fatal(err)
+	}
+	if got := edge.read(); got != nil {
+		t.Errorf("a file that is gone names %x", got)
+	}
+}
+
+// TestARedialByItsPassIsNobodysAccount: a pass admits its dial, so the router asks nobody
+// whose the sign-in beside it is and moves no budget; its ticket says what it was shown.
+func TestARedialByItsPassIsNobodysAccount(t *testing.T) {
+	edge := &edgeLeaves{path: filepath.Join(t.TempDir(), "leaves"), log: slog.New(slog.DiscardHandler)}
+	if err := os.WriteFile(edge.path, fmt.Appendf(nil, "sha256:%064x\n", 7), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiterOf(time.Hour, 0), slog.New(slog.DiscardHandler))
+	router.ticket, router.edge = network.NewKey(), edge
+	router.accounts = &identityClient{introspect: new(url.URL), log: router.log, http: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		asked++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"account":{"id":"7"}}`))}, nil
+	})}}
+	client, dialer := net.Pipe()
+	upstream, pod := net.Pipe()
+	for _, end := range []net.Conn{dialer, pod} {
+		_ = end.SetDeadline(time.Now().Add(2 * time.Second))
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- router.exchange(client, upstream, placement{id: routedID, name: routedID}, &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1}, "")
+	}()
+	go func() {
+		ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket, network.MethodPass}, Nonce: "a nonce"})
+		_ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod)
+	}()
+	var ask network.AuthResponse
+	if msg, err := link.Decode(dialer); err != nil || json.Unmarshal(msg.Payload, &ask) != nil || len(ask.Leaves) != 1 {
+		t.Fatalf("the dial was asked %+v, %v", ask, err)
+	}
+	unbound, _ := network.DoorBinding("", nil)
+	answer, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{network.NewKey().Prove("a nonce", unbound)}, SignIn: signIn(), Pass: new(network.Signed)})
+	go func() { _ = link.NewMessage(network.MsgAuthRequest, answer).Encode(dialer) }()
+	var got network.AuthRequest
+	if msg, err := link.Decode(pod); err != nil || json.Unmarshal(msg.Payload, &got) != nil || got.Pass == nil || got.Ticket == nil || got.SignIn != "" {
+		t.Fatalf("the pod was answered %+v, %v", got, err)
+	}
+	body, err := network.VerifyTicket(got.Ticket, time.Now(), router.ticket.Public())
+	if <-done != nil || err != nil || asked != 0 || body.Subject != "addr:192.0.2.1" || len(body.Leaves) != 1 {
+		t.Errorf("the redial's ticket reads %+v, %v, its sign-in asked about %d time(s)", body, err, asked)
 	}
 }
 
@@ -1022,6 +1137,7 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 	router := network.NewKey()
 	pod := startAskingPod(t, router)
 	sessions := &fakeSessionAllocator{podIP: "127.0.0.1"}
+	var own *tls.Config
 	serve := func(proxy bool, serverTLS bool) string {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -1035,6 +1151,7 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 			if door.tls, err = link.SelfSignedTLS([]string{"127.0.0.1"}); err != nil {
 				t.Fatal(err)
 			}
+			own = door.tls
 		}
 		go door.serve(listener)
 		return listener.Addr().String()
@@ -1069,6 +1186,10 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 		t.Fatalf("the TLS door's ticket names %q", ticket.Subject)
 	}
 	<-pod.keys
+	<-pod.bound // the edge's dial, which was shown nothing
+	if leaf := network.LeafBinding(own); !boundTo(<-pod.bound, leaf) {
+		t.Fatal("a dial at the TLS door was not bound to the certificate the router serves it")
+	}
 	if err := join(secure, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
 		t.Fatalf("a plain dial at the TLS door ended %v, want no vif answer", err)
 	}
@@ -1653,18 +1774,45 @@ func (brittleSessions) routeSession(context.Context, string, network.AdmissionKi
 	panic("no such row")
 }
 
-// TestAPanicEndsItsOwnConnectionAlone: a dial whose placing panics is closed and the front
-// door takes the next; a splice one end of which panics ends both; and a door whose control
+// TestAPanicEndsItsOwnConnectionAlone: a dial whose placing panics is closed, its charge
+// given back, and the front door takes the next; one whose admission does lets its pod go;
+// a splice one end of which panics ends both; and a door whose control
 // connection does is lost as one that fell silent, its name kept for its run.
 func TestAPanicEndsItsOwnConnectionAlone(t *testing.T) {
 	logs := &accountingLog{}
-	log := slog.New(slog.NewTextHandler(logs, nil))
+	log, whole := slog.New(slog.NewTextHandler(logs, nil)), newCeiling(1<<20, 0)
 	addr := startFrontDoor(t, brittleSessions{&fakeSessionAllocator{}}, newHolds(1), network.NewAdmissionLimiter(), startPod(t),
-		func(r *tcpRouter) { r.log = log })
+		func(r *tcpRouter) { r.log, r.ceiling = log, whole })
 	for i := range 2 {
 		if err := join(addr, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
 			t.Fatalf("dial %d, whose placing panics, ended %v; want it closed", i+1, err)
 		}
+	}
+	eventually(t, "what the dials were charged given back", func() bool { return whole.used.Load() == 0 && whole.open.Load() == 0 })
+
+	held := newHolds(1)
+	page, err := websocket.Dial(t.Context(), startBrowserRoute(t, brittleSessions{&fakeSessionAllocator{}}, held, startPod(t))+routedID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = link.NewMessage(network.MsgSessionRoute, []byte(routedID)).Encode(page)
+	_ = page.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := page.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a page whose placing panicked reads %v; want its socket closed", err)
+	}
+
+	client, dialer := net.Pipe()
+	upstream, pod := net.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, dialer) }()
+	go func() {
+		defer caught(log, client)
+		newTCPRouter(nil, newHolds(1), nil, log).carry(bursts{client}, upstream, placement{id: routedID, name: routedID}, nil, "")
+	}()
+	ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: "a nonce"})
+	_ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod)
+	_ = pod.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := pod.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("the pod of a dial whose admission panicked reads %v", err)
 	}
 
 	near, far := net.Pipe()
@@ -1693,7 +1841,7 @@ func TestAPanicEndsItsOwnConnectionAlone(t *testing.T) {
 	id := <-published
 	eventually(t, "the door lost, its name kept", func() bool { return !hub.Has(id) && hub.Away(id) })
 	eventually(t, "each panic recorded", func() bool {
-		return strings.Count(logs.String(), "a connection's work panicked") == 4 && strings.Contains(logs.String(), `panic="read past its end"`)
+		return strings.Count(logs.String(), "a connection's work panicked") == 5 && strings.Contains(logs.String(), `panic="read past its end"`)
 	})
 }
 
