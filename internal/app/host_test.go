@@ -2420,7 +2420,7 @@ func TestExplosionPresentationStaysWithItsProducer(t *testing.T) {
 	apps[0].Context().PushLocal(event.EventExplosionVisualRequest,
 		&event.ExplosionVisualRequestPayload{X: 10, Y: 10, Radius: 4, Type: event.ExplosionTypeMissile})
 	apps[0].Context().PushCrossing(event.EventExplosionRequest,
-		&event.ExplosionRequestPayload{Entity: local[0], X: 10, Y: 10, Radius: 4})
+		&event.ExplosionRequestPayload{Entity: local[0], X: 10, Y: 10, Radius: 4, Attack: component.CombatAttackMissile})
 	apps[0].Settle()
 	for range parameter.NetworkBarrierDelayTicks + 2 {
 		tickAll(apps)

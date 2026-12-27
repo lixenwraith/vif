@@ -3,6 +3,7 @@ package system
 import (
 	"cmp"
 	"math"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -233,6 +234,55 @@ func (s *CombatSystem) applyHeal(payload *event.CombatHealRequestPayload) {
 		return
 	}
 	combatComp.HitPoints += payload.Amount
+}
+
+// feeds reports whether a crossed heal is a drain's, its hit points going to the swarm
+// or quasar it met, or to one gone since
+func feeds(w *engine.World, _ uint32, p *event.CombatHealRequestPayload) bool {
+	return p.Amount > 0 && p.Amount <= parameter.CombatInitialHPDrain &&
+		(w.Components.Swarm.HasEntity(p.TargetEntity) || w.Components.Quasar.HasEntity(p.TargetEntity) || gone(w, p.TargetEntity))
+}
+
+// strikesBody reports whether a crossed hit is one a weapon or a boost lands: on what
+// ofBody admits, scaled no higher than a boost scales.
+func strikesBody(w *engine.World, _ uint32, p *event.CombatAttackDirectRequestPayload) bool {
+	return p.Scale <= parameter.BoostScaleMax && ofBody(w, p.OwnerEntity, p.TargetEntity, p.HitEntity)
+}
+
+// strikesArea is strikesBody for a hit over an area: of a family an owner lands on a
+// body itself, scaled no higher than a boost scales a full ray, through members each
+// named once and no more of them than the map has cells.
+func strikesArea(w *engine.World, _ uint32, p *event.CombatAttackAreaRequestPayload) bool {
+	family := component.AttackMaskOf(component.CombatAttackShield, component.CombatAttackRay, component.CombatAttackBlade, component.CombatAttackSweep)
+	ray := component.WeaponSpecs[component.WeaponEmitter].MaxCharges
+	if !family.Has(p.AttackType) || int(p.Scale) > ray*parameter.BoostScaleMax ||
+		len(p.HitEntities) > w.Resources.Config.MapWidth*w.Resources.Config.MapHeight {
+		return false
+	}
+	once := slices.Compact(slices.Sorted(slices.Values(p.HitEntities)))
+	return len(once) == len(p.HitEntities) && ofBody(w, p.OwnerEntity, p.TargetEntity, p.HitEntities...)
+}
+
+// ofBody reports whether a crossed hit names what its producer's targeting picks: a
+// Shared body not on its owner's side, struck through itself or members of it. An
+// instance that applied an arrival late may hold a cursor under such a number, or
+// another body's member, until a correction.
+func ofBody(w *engine.World, owner, target core.Entity, hits ...core.Entity) bool {
+	if target.Domain() != core.DomainShared || isPlayerSide(w, target, owner) {
+		return false
+	}
+	for _, hit := range hits {
+		if member, ok := w.Components.Member.GetPtr(hit); hit != target && !gone(w, hit) && (!ok || member.HeaderEntity != target) {
+			return false
+		}
+	}
+	return true
+}
+
+// gone reports a Shared number nothing stands under, as a crossing names what died
+// inside its lead: it reaches nothing, and is no claim to refuse
+func gone(w *engine.World, e core.Entity) bool {
+	return e.Domain() == core.DomainShared && !w.HasEntity(e)
 }
 
 func (s *CombatSystem) Update() {

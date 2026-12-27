@@ -920,8 +920,8 @@ type ExplosionRequestPayload struct {
 
 // ExplosionBatchRequestPayload describes one combat artifact made of several
 // centers sharing geometry and combat family. Pooled: the consumer releases it.
-// Producers must truncate Centers at parameter.ExplosionRequestCenterCap so a
-// map-wide detonation cannot flood the event queue.
+// Producers truncate Centers at parameter.ExplosionCenterCap, so a map-wide
+// detonation cannot flood the event queue, and a receiver takes no more.
 type ExplosionBatchRequestPayload struct {
 	CrossingID
 	Centers []ExplosionCenterEntry

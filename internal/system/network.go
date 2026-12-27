@@ -3821,7 +3821,8 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 // sends it (event.Crosses), never a Shared or Local event made to look applied, and
 // from one who may author it: the authority, which sent the frame or under which it
 // applies, a participant that plays (plays), or any, as no cursor but its own
-// (actsAsOwn). What it claims of the world inside that needs authenticated peers.
+// (actsAsOwn). What it says inside that is what its producer sends (holds), read off
+// Shared state alone, so every instance answers alike at its tick.
 func (s *NetworkSystem) admissibleFromSource(et event.EventType, domain core.Domain, payload any, source uint32, authored bool) bool {
 	rule, sent := crossingRules[et]
 	if !sent || !event.Crosses(et, domain, payload) {
@@ -3831,13 +3832,16 @@ func (s *NetworkSystem) admissibleFromSource(et event.EventType, domain core.Dom
 	case byAuthority:
 		return authored || source == s.authorityParticipant()
 	case byPlayer:
-		return s.plays(source)
+		if !s.plays(source) {
+			return false
+		}
 	}
-	if rule.actor == nil {
-		return true
+	if rule.actor != nil {
+		if actor, sound := rule.actor(s.world, payload); !sound || !s.actsAsOwn(source, actor) {
+			return false
+		}
 	}
-	actor, sound := rule.actor(s.world, payload)
-	return sound && s.actsAsOwn(source, actor)
+	return rule.holds == nil || rule.holds(s.world, source, payload)
 }
 
 // plays reports whether source holds a cursor, as a dedicated host and a viewer do
@@ -3869,12 +3873,14 @@ const (
 	byAuthority                         // the session's authority alone
 )
 
-// crossingRule is a crossing type's author and, where its payload names the cursor
-// it acts as, by entity or by roster slot, the reader of that cursor, which also
-// says whether the payload is one its producer could have made.
+// crossingRule is a crossing type's author; where its payload names the cursor it
+// acts as, by entity or by roster slot, the reader of that cursor, which also says
+// whether the payload is one its producer could have made; and where it names more
+// of the world, what holds that to what its producer sends.
 type crossingRule struct {
 	by    crossingAuthor
 	actor func(*engine.World, any) (core.Entity, bool)
+	holds func(w *engine.World, source uint32, payload any) bool
 }
 
 // crossingRules holds every type a producer sends. One with no row is refused from
@@ -3903,23 +3909,31 @@ var crossingRules = map[event.EventType]crossingRule{
 	event.EventEmberSpent:            {actor: actorEntity(func(p *event.HeatBurstPayload) core.Entity { return p.Entity })},
 	event.EventSquareHit:             {actor: actorEntity(func(p *event.SquareHitPayload) core.Entity { return p.Entity })},
 	event.EventSquareShieldFell:      {actor: actorEntity(func(p *event.SquareHitPayload) core.Entity { return p.Entity })},
-	event.EventExplosionRequest:      {actor: actorEntity(func(p *event.ExplosionRequestPayload) core.Entity { return p.Entity })},
-	event.EventExplosionBatchRequest: {actor: actorEntity(func(p *event.ExplosionBatchRequestPayload) core.Entity { return p.Entity })},
+	event.EventExplosionRequest:      {actor: actorEntity(func(p *event.ExplosionRequestPayload) core.Entity { return p.Entity }), holds: held(blasts)},
+	event.EventExplosionBatchRequest: {actor: actorEntity(func(p *event.ExplosionBatchRequestPayload) core.Entity { return p.Entity }), holds: held(blastsBatch)},
 	event.EventCombatAttackAreaCrossingRequest: {actor: actorAttacker(func(p *event.CombatAttackAreaRequestPayload) (owner, emitter core.Entity) {
 		return p.OwnerEntity, p.OriginEntity
-	})},
+	}), holds: held(strikesArea)},
 	event.EventCombatAttackDirectRequest: {actor: actorAttacker(func(p *event.CombatAttackDirectRequestPayload) (owner, emitter core.Entity) {
 		return p.OwnerEntity, p.OriginEntity
-	})},
+	}), holds: held(strikesBody)},
 	event.EventCompositeMemberDestroyed: {actor: actorEntity(func(p *event.CompositeMemberDestroyedPayload) core.Entity { return p.Entity })},
 	event.EventDrainDefeated:            {actor: actorEntity(func(p *event.DrainDefeatedPayload) core.Entity { return p.Entity })},
 	event.EventInputPressed:             {actor: actorSlot(func(p *event.InputPayload) uint8 { return p.Slot })},
 	event.EventInputReleased:            {actor: actorSlot(func(p *event.InputPayload) uint8 { return p.Slot })},
 	event.EventInputReport:              {actor: actorSlot(func(p *event.InputReportPayload) uint8 { return p.Slot })},
 
-	event.EventDeathBatch:         {},
+	event.EventDeathBatch:         {by: byPlayer, holds: held(endsGold)},
 	event.EventSpeciesLandRequest: {},
-	event.EventCombatHealRequest:  {},
+	event.EventCombatHealRequest:  {by: byPlayer, holds: held(feeds)},
+}
+
+// held reads a payload for the check of what it names; one with none is no producer's
+func held[T any](check func(*engine.World, uint32, *T) bool) func(*engine.World, uint32, any) bool {
+	return func(w *engine.World, source uint32, p any) bool {
+		v, ok := p.(*T)
+		return ok && check(w, source, v)
+	}
 }
 
 func actorEntity[T any](field func(*T) core.Entity) func(*engine.World, any) (core.Entity, bool) {

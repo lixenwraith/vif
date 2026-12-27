@@ -2507,11 +2507,15 @@ func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 	t.Parallel()
 	const player, onlooker, another = 2, 5, 4 // the onlooker holds no cursor
 	loose := map[event.EventType]crossingAuthor{event.EventFSMTransitionRequest: byPlayer,
-		event.EventDeathBatch: byParticipant, event.EventSpeciesLandRequest: byParticipant, event.EventCombatHealRequest: byParticipant}
+		event.EventDeathBatch: byPlayer, event.EventSpeciesLandRequest: byParticipant, event.EventCombatHealRequest: byPlayer}
 	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
 	own := spawnRemoteCursor(t, s.world, 1, 10, 10, player)
 	others := spawnRemoteCursor(t, s.world, 2, 12, 10, another)
+	swarm, member := s.world.CreateEntity(core.DomainShared), s.world.CreateEntity(core.DomainShared)
+	s.world.Components.Swarm.SetComponent(swarm, component.SwarmComponent{})
+	s.world.Components.Member.SetComponent(member, component.MemberComponent{HeaderEntity: swarm})
 	// acting is et's payload acting as one cursor, every other entity in it the other's
+	// but where its rule holds those too
 	acting := func(et event.EventType, as, other core.Entity, slot uint8) any {
 		p := event.NewPayloadStruct(et)
 		if p == nil {
@@ -2527,6 +2531,7 @@ func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 				f.SetUint(uint64(slot))
 			}
 		}
+		sent(p, swarm, member, core.Entity(1<<40))
 		return p
 	}
 	tick := uint64(100)

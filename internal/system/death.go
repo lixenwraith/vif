@@ -327,6 +327,14 @@ func (s *DeathSystem) extractParticle(entity core.Entity, behavior component.Par
 
 // --- Shared helpers ---
 
+// endsGold reports whether a crossed batch is a drain's, the one producer whose death
+// of a Shared entity crosses: one gold member, flashed, or one gone since. Where a
+// drain stands is its own participant's alone to know.
+func endsGold(w *engine.World, _ uint32, p *event.DeathRequestPayload) bool {
+	return len(p.Entities) == 1 && p.Effect == component.DeathFlash && p.Behavior == component.ParticleNone &&
+		(goldMember(w, p.Entities[0]) || gone(w, p.Entities[0]))
+}
+
 // isProtected checks death protection and removes DeathComponent tag if protected
 func (s *DeathSystem) isProtected(entity core.Entity) bool {
 	protComp, ok := s.world.Components.Protection.GetPtr(entity)

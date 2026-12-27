@@ -1187,8 +1187,9 @@ func (s *DrainSystem) handleCollisionAtPosition(drain *drainCacheEntry, entity c
 		}
 	}
 
-	// Skip cursor entities.
-	if s.world.Components.Cursor.HasEntity(entity) {
+	// No other Shared body is a personal drain's to end, a cursor or a wall it passes
+	// over: its death would cross.
+	if entity.Domain() == core.DomainShared {
 		return
 	}
 

@@ -1,6 +1,9 @@
 package system
 
 import (
+	"cmp"
+	"math"
+	"slices"
 	"sync/atomic"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -131,6 +134,37 @@ func (s *ExplosionSystem) resolve(id event.CrossingID, owner core.Entity, center
 		s.resolveArea(id, cursor, centers[i].X, centers[i].Y, radius, attack, charged, scale)
 	}
 	s.statTriggered.Add(int64(len(centers)))
+}
+
+// blasts reports whether a crossed explosion is one a cursor's weapon, wave or drop
+// makes: on the map, of a family one lands under, and no wider or stronger than that
+// family's own.
+func blasts(w *engine.World, _ uint32, p *event.ExplosionRequestPayload) bool {
+	config := w.Resources.Config
+	widest, scale := 0.0, parameter.BoostScaleMax
+	switch p.Attack {
+	case component.CombatAttackMissile:
+		widest = parameter.MissileExplosionRadius
+	case component.CombatAttackExplosion:
+		widest, scale = max(parameter.ExplosionFieldRadius, parameter.LootBlastRadius), parameter.LootBlastScale*parameter.BoostScaleMax
+	case component.CombatAttackPulse:
+		widest = component.WeaponSpecs[component.WeaponDisruptor].Pulse.Radius
+	case component.CombatAttackDeathWave: // out to the corner farthest from its cursor
+		widest = math.Hypot(float64(config.MapWidth), config.CellAspect.Circular(float64(config.MapHeight)))
+	default:
+		return false
+	}
+	return upTo(cmp.Or(p.Radius, parameter.ExplosionFieldRadius), widest) && int(p.Scale) <= scale && w.Positions.InBounds(vmath.Point{X: p.X, Y: p.Y})
+}
+
+// blastsBatch reports whether a crossed batch is a dust detonation's: the field's own
+// blast on the map at each center, no more of them than one may ask for.
+func blastsBatch(w *engine.World, _ uint32, p *event.ExplosionBatchRequestPayload) bool {
+	return p.Attack == component.CombatAttackExplosion && p.Scale <= parameter.BoostScaleMax &&
+		upTo(p.Radius, parameter.ExplosionFieldRadius) && len(p.Centers) <= parameter.ExplosionCenterCap &&
+		!slices.ContainsFunc(p.Centers, func(c event.ExplosionCenterEntry) bool {
+			return !w.Positions.InBounds(vmath.Point{X: c.X, Y: c.Y})
+		})
 }
 
 // resolveArea emits one area attack per shared composite inside the blast ellipse.
