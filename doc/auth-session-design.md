@@ -71,14 +71,12 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   this token name. Generic, so chess can adopt it as its account service in a
   session of its own, and the game binary never names a database driver. The router
   forwards `/vif/api/auth/` to it, path and body as sent, as it forwards the log stream.
-- **D9. The store is PostgreSQL 18 in a FreeBSD jail**, reached from the guest the
-  router runs in over the host's internal network, by a role that may reach the
-  service's database alone, with SCRAM-SHA-256 and TLS on the hop, backed up by
-  `pg_dump` as chess's is. The client is the service's own, on the standard library
+- **D9. The store is a PostgreSQL database on a private network**, reached over TLS by
+  a role limited to its own schema, and backed up. The client is the service's own, on the standard library
   (`crypto/pbkdf2`, `crypto/hmac`, `crypto/tls`): the simple and extended query
   protocol, SCRAM-SHA-256 and text results, for a schema of three tables; pgx's
   dozen modules are what chess carries and this service does not need. A deployment
-  too small for a jail, or a test node, keeps the same accounts in one JSON file
+  too small for a database, or a test node, keeps the same accounts in one JSON file
   (`-store-file`).
 - **D10. The KDF runs on the player.** Argon2-SCRAM wherever a password is proven: a
   sign-in and a passphrase door. Registration sends the derived credential, so the
@@ -754,15 +752,14 @@ router, is the first of a window an address and then a count as the window ends
   the forward never reaches. No new public port and no filter change; its own
   deploy steps (its `deploy/README.md`) install and update it without the
   empty-fleet gate, since its restart pauses only sign-ins and account tickets.
-- Its store is the jail's PostgreSQL (D9): a database and schema of the service's
-  name, a role for it with a SCRAM-SHA-256 password read from a 0600 file, reached
-  over the host's internal network with `hostssl` in `pg_hba.conf` and the jail's
-  certificate pinned or signed by an issuer the service is given;
-  `statement_timeout` and its siblings on the role as chess sets them; `pg_dump`
-  nightly on the jail. The database is the host's to provision; the service ships
-  the SQL, the schema migrations and the backup script. A deployment too small for a
-  jail gives it `-store-file` instead: one JSON file under its state directory, the
-  same operator commands, the same routes to the router.
+- Its store is a PostgreSQL database on a private network (D9): a database and schema
+  of the service's own, a role limited to them whose password is read from a 0600 file,
+  TLS with the server's certificate pinned or signed by an issuer the service is given,
+  and `statement_timeout` and its siblings set on the role. The database is the
+  operator's to provision and back up; the service ships the SQL, the schema migrations
+  and the backup script. A deployment too small for a database gives it `-store-file`
+  instead: one JSON file under its state directory, the same operator commands, the same
+  routes to the router.
 - The router forwards `/vif/api/auth/`, its path and body as sent and of its headers
   those the service reads, with the player's address in `-client-address-header`, and asks introspection once per
   account ticket. A page's sign-in is a cookie scoped to `/vif/`, which the
@@ -889,19 +886,18 @@ structs.
 
 chess v0.16.3 requires auth for Argon2id hashing, an HS256 JWT bound to a stored
 sign-in row and bearer parsing; it uses no SCRAM. What vif took from it is the
-store and its operations, since its deployment is the one D9 mirrors:
+store and its operations:
 
-- PostgreSQL 18 in a FreeBSD jail (`deploy/freebsd/setup-jail.sh`,
-  `deploy/postgresql/setup.sql`): a database and a schema of the service's name, a
-  login role with `CONNECT` and `search_path` alone, `public` revoked, statement,
-  lock and idle-in-transaction timeouts set on the role, an optional split between
-  an owner role that migrates and a runtime role that reads and writes rows. chess
-  connects over the jail's Unix socket with peer authentication; the identity
-  service connects over TCP from another guest, so its role takes a SCRAM-SHA-256
-  password and `pg_hba.conf` admits it from the guest's address with `hostssl`.
+- A PostgreSQL store (`deploy/postgresql/setup.sql`): a database and a schema of the
+  service's name, a login role with `CONNECT` and `search_path` alone, `public`
+  revoked, statement, lock and idle-in-transaction timeouts set on the role, an
+  optional split between an owner role that migrates and a runtime role that reads and
+  writes rows. The identity service reaches its own over the network, so its role takes
+  a SCRAM-SHA-256 password and TLS.
 - Migrations as an ordered list applied in one transaction under an advisory lock,
-  the version in a one-row table; a nightly `pg_dump --format=custom` kept 14 days
-  (`deploy/postgresql/chess-backup.sh`), and `pg_restore` into a fresh database.
+  the version in a one-row table; a scheduled `pg_dump --format=custom` with its own
+  retention (`deploy/postgresql/chess-backup.sh`), and `pg_restore` into a fresh
+  database.
 - An operator CLI over the store (`db user add|delete|set-password|list`), the
   password prompted rather than passed; a dummy credential for an unknown name so a
   refusal costs what a wrong password does, which SCRAM's decoy salts give for free;
@@ -955,8 +951,8 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   terminating TLS, and is charged more, since each on a door is charged the 64 KiB
   window its stream may hold: 898 MiB of ceiling on the front door and 1,055 on the
   browser route, which a unit limit of 1.6 to 1.9 GiB gives. The identity service takes
-  under 256 MiB, PostgreSQL is in its jail, and the pods have what remains, about 5 GiB,
-  ten sessions at 480 MiB each; past them the site offers a hosted session through a
+  under 256 MiB, its database runs apart from both, and the pods have what remains, each
+  session its manifest's limit; past them the site offers a hosted session through a
   player's door.
 
 A projection is not a result: the readings are [the todo's](todo.md#take-the-auth-readings).
@@ -1153,8 +1149,8 @@ route), `schema/` (the SQL), `deploy/` (the unit, the updater, the backup).
 `lixenwraith/logwisp`, the SCRAM consumer copied: `internal/authz/scram.go` and
 `proxy.go`, `internal/tlsx/pki.go`, `doc/security.md`.
 
-`lixenwraith/chess`, the store mirrored: `deploy/freebsd/setup-jail.sh`,
-`deploy/postgresql/setup.sql` and `chess-backup.sh`, `internal/server/storage`
+`lixenwraith/chess`, the store mirrored: `deploy/postgresql/setup.sql` and
+`chess-backup.sh`, `internal/server/storage`
 (`storage.go`, `schema.go`, `session.go`, `user.go`), `cmd/chess-server/cli/cli.go`,
 `cmd/chess-server/secret.go` and `proxy.go`, `doc/database.md` and
 `doc/deployment.md`.
