@@ -1044,6 +1044,42 @@ func TestAGuestStepsOnceForOneLateness(t *testing.T) {
 	}
 }
 
+// TestAStepIsScaledToItsAuthoritysRate: beside an authority at half its rate a guest stands
+// out twice the lateness its window closes at, whether each epoch came as it was made or a
+// spike of the link held some where the window's last quarter begins and where it closes.
+// One whose authority is catching up stands out no more than its earliest reading.
+func TestAStepIsScaledToItsAuthoritysRate(t *testing.T) {
+	t.Parallel()
+	const last, quarter = parameter.NetworkPaceWindow - 1, parameter.NetworkPaceWindow * 3 / 4
+	stoodOut := func(late func(i int) int) int64 {
+		guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+		for i := range parameter.NetworkPaceWindow {
+			guest.world.Resources.Game.State.SetGameTicks(uint64(1000 + i + late(i)))
+			guest.observeAuthorityEpoch(uint64(1000 + i))
+		}
+		return guest.world.Resources.Network.PaceStep.Load()
+	}
+	const closes = parameter.NetworkPaceStepTicks + last
+	for spike := range 3 {
+		got := stoodOut(func(i int) int {
+			due := i
+			if i >= quarter && i < quarter+spike {
+				due = quarter + spike
+			}
+			if i == last {
+				due += spike
+			}
+			return parameter.NetworkPaceStepTicks + 2*due - i
+		})
+		if got < 2*closes || got > 2*closes+3 {
+			t.Errorf("a guest %d ticks late of an authority at half its rate, %d epochs held, stands out %d", closes, spike, got)
+		}
+	}
+	if got := stoodOut(func(i int) int { return 10 + 2*(last-i) }); got != 10 {
+		t.Errorf("a guest 10 ticks late of an authority catching up stands out %d", got)
+	}
+}
+
 // TestALeadFallsAsItsHigherReadingsAgeOut: a higher reading is adopted at once and
 // holds for the window; the lead then falls to the highest reading still in it
 // rather than a tick at a time, since the window slides instead of restarting.

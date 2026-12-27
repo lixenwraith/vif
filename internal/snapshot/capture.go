@@ -144,8 +144,9 @@ func (h CaptureHeader) validate() error {
 var ErrOutrun = errors.New("the capture is further behind this instance than a projection of it is fed")
 
 // Outrun refuses a capture a clock at tick has run further past than what its instance kept
-// could feed a projection over, as a guest's whose host stood still has. Pacing stands the
-// gap out, and nothing sent meanwhile could be installed.
+// could feed a projection over, as a guest's has whose host stood still, or keeps under
+// about 45% of its rate. Pacing stands the gap out, a slow host's each time it opens, and
+// nothing sent until then could be installed.
 func (h CaptureHeader) Outrun(tick uint64) error {
 	if tick > h.Tick+parameter.SnapshotProjectTicks {
 		return ErrOutrun

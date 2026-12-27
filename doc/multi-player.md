@@ -433,9 +433,14 @@ tick interval, by up to `NetworkPacePermilleMax`, until the latest authority epo
 `NetworkPaceWindow` lands between `NetworkPaceBandTicks` early and
 `NetworkAheadTicks` late, and steps whole ticks past `NetworkPaceStepTicks` of error
 when the earliest epoch of the window shows it too, so one jittered arrival trims
-rather than freezing the world. Epochs read in the `NetworkPaceServedTicks` before a
-step is served are not sampled, since they measure the lateness it answers. Wall pacing only: the simulation step is fixed, so a trim shows as the world running a few
-percent fast or slow while it settles. In the band every committed crossing reaches
+rather than freezing the world. Where the window's readings rose, its authority keeps
+under its rate and makes good only that share of each tick stood out, so the step is the
+lateness the window closes at times the ticks the guest took over an epoch (`standOut`),
+read off the earliest arrivals at either end, which no spike moves. Epochs read in the
+`NetworkPaceServedTicks` before a step is served are not sampled, since they measure the
+lateness it answers, and a correction that puts the clock on ends what is left of the
+stand. Wall pacing only: the simulation step is fixed, so a trim shows as the world
+running a few percent fast or slow while it settles. In the band every committed crossing reaches
 the guest before its tick. `NetworkAheadTicks` lets a guest run ahead: each tick
 shortens its own lead by one and lands everyone else's crossings on it up to a tick
 late, repaired by its own corrections alone. It is zero: measured at 150 ms, a tick
@@ -476,6 +481,15 @@ links survive, a joiner's capture on a slow host, drops its debt at once in one
 window, past the share as that window may be, and sheds nobody. The
 dismissal carries `Shed`: every participant reads which bot or player went and why,
 and the dropped one starts a local game saying so. `-shed-window 0` turns it off.
+
+A session needs of its host some 45% of its rate: beside one that keeps it a guest stays
+within what a correction reaches (`SnapshotProjectTicks`, §3.3), standing out the share
+its host lacks. Under it a guest leaves the reach once in each window its pacing reads, at
+40% for 80 ticks at a stretch and a seventh of the time, at 30% for 350 and half of it, and
+is corrected in between. Shedding is what ends that: the host dropped its `NetworkShedShare`
+long before, so it dismisses a participant every two `NetworkShedWindow`s until it keeps
+its tick, a lone guest within 30 s; with `-shed-window 0` the guest plays on so
+([readings](netcode-design.md#35-the-divergence-harness)).
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
