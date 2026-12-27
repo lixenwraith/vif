@@ -296,7 +296,8 @@ after placing a connection it reads the door's question, sends it to the dialer,
 reads the dialer's answer, checks the proofs over the door's nonce and the
 certificate its question names, if any, and, where the answer shows no pass, adds a
 ticket under its key naming the dialer's address, the first key it proved and, at a
-published door, that door's id; every frame after is spliced. Each session's Job carries
+published door, that door's id; every frame after is spliced. With none it runs the same
+exchange, keeps a sign-in back from the door as ever and adds nothing. Each session's Job carries
 the router's public key (`-admit ticket:<key>`), so its doors take that ticket and no
 bare key, and `GET /vif/api/keys` lists the key for a host that admits the site's
 players by it. Behind an edge that ends TLS for 7777, as this deployment's front

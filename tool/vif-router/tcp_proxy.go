@@ -234,8 +234,8 @@ type tcpRouter struct {
 	placing   chan struct{}
 
 	// ticket signs the admission tickets the router mints in band; an empty key
-	// mints none and splices from the first byte. proxyProtocol reads an edge's
-	// header before each dial, and tls ends TLS here, both off unless configured.
+	// mints none. proxyProtocol reads an edge's header before each dial, and tls
+	// ends TLS here, both off unless configured.
 	ticket        network.Key
 	proxyProtocol bool
 	proxyFrom     []netip.Prefix // the edge; none takes any peer's header
@@ -346,28 +346,26 @@ func fromEdge(peer net.Addr, edge []netip.Prefix) bool {
 	return slices.ContainsFunc(edge, func(p netip.Prefix) bool { return p.Contains(addr) })
 }
 
-// carry runs the admission through the router where it mints tickets, then splices
-// and accounts for the connection as it ends. signIn is the token a browser's
-// upgrade carried, which the exchange reads where the dial itself sent none.
+// carry runs the admission through the router, then splices and accounts for the
+// connection as it ends. signIn is the token a browser's upgrade carried, which the
+// exchange reads where the dial itself sent none.
 func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr, signIn string) {
 	started := time.Now()
-	if r.ticket.Valid() {
-		if err := r.exchange(client, upstream, at, from, signIn); err != nil {
-			r.log.Info("session route admission ended", append(named(at.id, at.door, at.n), "error", plain(err))...)
-			_ = client.Close()
-			_ = upstream.Close()
-			return
-		}
+	if err := r.exchange(client, upstream, at, from, signIn); err != nil {
+		r.log.Info("session route admission ended", append(named(at.id, at.door, at.n), "error", plain(err))...)
+		_ = client.Close()
+		_ = upstream.Close()
+		return
 	}
 	in, out := splice(client, upstream)
 	r.closed(at, in, out, started)
 }
 
 // exchange runs the door's exchange through the router: the question goes to the dialer
-// and its answer comes back, its proofs checked as the door will check them (DoorBinding).
-// A dial showing no pass is given a ticket naming the first key it proved and the account
-// its sign-in names, else its address. The sign-in never reaches the door, the rest goes
-// on as the dial wrote it (RelayAnswer), and a door that asked nothing is passed on.
+// and its answer comes back, its proofs checked as the door will (DoorBinding). A router
+// that signs tickets gives a dial showing no pass one naming the first key it proved and
+// the account its sign-in names, else its address. The sign-in never reaches the door, the
+// rest goes on as written (RelayAnswer), and a door that asked nothing is passed on.
 func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.Addr, signIn string) error {
 	deadline := time.Now().Add(routeTimeout)
 	_ = client.SetDeadline(deadline)
@@ -407,7 +405,7 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 		return err
 	}
 	var ticket *network.Signed
-	if ans.Pass == nil {
+	if r.ticket.Valid() && ans.Pass == nil {
 		// The subject names the player as the budgets key it, or the connection's
 		// peer where the edge named no player: the router can name no better.
 		subject := network.SubjectOf(from)

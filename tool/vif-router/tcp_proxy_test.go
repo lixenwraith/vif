@@ -27,8 +27,8 @@ import (
 
 const routedID = "0123456789abcdef"
 
-// testPod stands in for a session's game port: it records the name it is sent,
-// then echoes the stream until the far side ends it.
+// testPod stands in for a session's game port: it records the name it is sent, speaks
+// first as a door does (opening), then echoes the stream until the far side ends it.
 type testPod struct {
 	addr     string
 	accepted atomic.Int32
@@ -57,11 +57,24 @@ func startPod(t *testing.T) *testPod {
 					return
 				}
 				pod.names <- name
+				_ = opening().Encode(conn)
 				_, _ = io.Copy(conn, conn)
 			}()
 		}
 	}()
 	return pod
+}
+
+// opening is the frame a stand-in door that asks a dial nothing opens with, in its
+// question's place, and opened reads it on a dial the router passed it on to.
+func opening() *link.Message { return link.NewMessage(network.MsgEvent, nil) }
+
+func opened(t *testing.T, conn net.Conn) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if msg, err := link.Decode(conn); err != nil || msg.Type != network.MsgEvent {
+		t.Fatalf("the dial read %v, %v; want the frame its door opened with", msg, err)
+	}
 }
 
 // startFrontDoor serves a front door whose every session resolves to pod, set up
@@ -253,7 +266,7 @@ func TestSilentConnectionsGiveTheirPlacesToADialThatSpeaks(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = io.WriteString(conn, "ping")
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	if echoed := make([]byte, 4); !readsFull(conn, echoed) || string(echoed) != "ping" {
 		t.Fatal("a dial that spoke was not placed past a full waiting room")
 	}
@@ -337,7 +350,7 @@ func TestTheFrontDoorReplaysTheNameAndSplicesBothWays(t *testing.T) {
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	if echoed, err := io.ReadAll(conn); err != nil || string(echoed) != "ping" {
 		t.Fatalf("read back %q, %v; want ping and the pod's end", echoed, err)
 	}
@@ -362,7 +375,7 @@ func TestTheBrowserRouteSplicesTheSocketToThePod(t *testing.T) {
 	if _, err := conn.Write([]byte("ping")); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	echoed := make([]byte, 4)
 	if _, err := io.ReadFull(conn, echoed); err != nil || string(echoed) != "ping" {
 		t.Fatalf("read back %q, %v", echoed, err)
@@ -559,7 +572,7 @@ func TestAPlacedConnectionIsAccountedForAsItCloses(t *testing.T) {
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	if echoed, err := io.ReadAll(conn); err != nil || string(echoed) != "ping" {
 		t.Fatalf("read back %q, %v; want ping and the pod's end", echoed, err)
 	}
@@ -749,44 +762,70 @@ func TestTheFrontDoorMintsATicketForTheKeyTheDialProves(t *testing.T) {
 // TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged: the answer the door receives
 // is the dial's own but for the ticket the router adds and the sign-in it keeps back,
 // however that is spelled: a field this build does not know goes on as it was written.
+// A router with no key keeps the sign-in back too, and there it adds no ticket, asks
+// about no account and moves no budget.
 func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
-	door := newTCPRouter(nil, newHolds(2), network.NewAdmissionLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	door.ticket = network.NewKey()
-	client, dialer := net.Pipe()
-	upstream, pod := net.Pipe()
-	defer dialer.Close()
-	defer pod.Close()
-	done := make(chan error, 1)
-	go func() { done <- door.exchange(client, upstream, placement{id: routedID, name: routedID}, nil, "") }()
+	for what, key := range map[string]network.Key{"a router with a ticket key": network.NewKey(), "a router with none": {}} {
+		var asked atomic.Int32
+		identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			asked.Add(1)
+			_, _ = w.Write([]byte(`{"account":{"id":"7","name":"alice"}}`))
+		}))
+		t.Cleanup(identity.Close)
+		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+		door := newTCPRouter(nil, newHolds(2), network.NewAdmissionLimiterOf(time.Minute, 1), quiet)
+		var err error
+		if door.accounts, err = newIdentityClient(identity.URL+"/vif/api/auth/", identity.URL+"/introspect", quiet); err != nil {
+			t.Fatal(err)
+		}
+		door.ticket = key
+		from := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1}
+		if err := door.admit.Admit(from); err != nil { // as the route frame charged it
+			t.Fatal(err)
+		}
+		client, dialer := net.Pipe()
+		upstream, pod := net.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			door.carry(client, upstream, placement{id: routedID, name: routedID}, from, "")
+		}()
 
-	const nonce = "a nonce"
-	ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: nonce})
-	go func() { _ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod) }()
-	if _, err := link.Decode(dialer); err != nil {
-		t.Fatal(err)
-	}
-	unbound, _ := network.DoorBinding("", nil)
-	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, unbound)})
-	const unknown = `{"account":"a <b> & c","terms":[1,2]}`
-	answer := `{"keys":` + string(proof) + `,"SIGN_IN":"secret","publish":` + unknown + `}`
-	go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
-	got, err := link.Decode(pod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	var typed network.AuthRequest
-	if json.Unmarshal(got.Payload, &fields) != nil || json.Unmarshal(got.Payload, &typed) != nil {
-		t.Fatalf("the door received %q", got.Payload)
-	}
-	if string(fields["publish"]) != unknown || string(fields["keys"]) != string(proof) {
-		t.Errorf("the door received publish %s and keys %s; want both as the dial wrote them", fields["publish"], fields["keys"])
-	}
-	if typed.SignIn != "" || typed.Ticket == nil {
-		t.Errorf("the door received sign-in %q and ticket %v; want none and the router's", typed.SignIn, typed.Ticket)
+		const nonce = "a nonce"
+		ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: nonce})
+		go func() { _ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod) }()
+		if _, err := link.Decode(dialer); err != nil {
+			t.Fatal(err)
+		}
+		unbound, _ := network.DoorBinding("", nil)
+		proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, unbound)})
+		const unknown = `{"account":"a <b> & c","terms":[1,2]}`
+		answer := `{"keys":` + string(proof) + `,"SIGN_IN":"` + signIn() + `","publish":` + unknown + `}`
+		go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
+		got, err := link.Decode(pod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = dialer.Close(), pod.Close()
+		<-done
+		var fields map[string]json.RawMessage
+		var typed network.AuthRequest
+		if json.Unmarshal(got.Payload, &fields) != nil || json.Unmarshal(got.Payload, &typed) != nil {
+			t.Fatalf("%s: the door received %q", what, got.Payload)
+		}
+		if string(fields["publish"]) != unknown || string(fields["keys"]) != string(proof) {
+			t.Errorf("%s: the door received publish %s and keys %s; want both as the dial wrote them", what, fields["publish"], fields["keys"])
+		}
+		if typed.SignIn != "" || (typed.Ticket != nil) != key.Valid() {
+			t.Errorf("%s: the door received sign-in %q and ticket %v; want no sign-in, and the router's ticket where it signs them",
+				what, typed.SignIn, typed.Ticket)
+		}
+		// A ticket for an account moves the charge to it from the address it shares.
+		moved, spent := door.admit.Admit(from) == nil, door.admit.AdmitKey(link.NameKey("acct:7")) != nil
+		if (asked.Load() != 0) != key.Valid() || moved != key.Valid() || spent != key.Valid() {
+			t.Errorf("%s: the account asked about %d time(s), the address's charge given back %t and the account's budget spent %t; want each %t",
+				what, asked.Load(), moved, spent, key.Valid())
+		}
 	}
 }
 

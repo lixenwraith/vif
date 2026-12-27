@@ -611,7 +611,8 @@ The router asks introspection which account a sign-in names (`identityClient`),
 from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown to
 a door whose certificate proved it the host dialed alone: `Config.DoorVerified`) or a
 page's `vif_sign_in` cookie, and the ticket names the
-account (`acct:<id>`) and its name; the token is stripped before the pod, and an
+account (`acct:<id>`) and its name; the token is stripped before the pod, by a router that
+signs no ticket too, and an
 unknown token or a silent service mints an anonymous ticket. A request's sign-in is
 read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
 and neither taken twice, and the service is asked only about a token of the shape it
