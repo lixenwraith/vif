@@ -2507,7 +2507,7 @@ func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 	t.Parallel()
 	const player, onlooker, another = 2, 5, 4 // the onlooker holds no cursor
 	loose := map[event.EventType]crossingAuthor{event.EventFSMTransitionRequest: byPlayer,
-		event.EventDeathBatch: byPlayer, event.EventSpeciesLandRequest: byParticipant, event.EventCombatHealRequest: byPlayer}
+		event.EventDeathBatch: byPlayer, event.EventSpeciesLandRequest: byPlayer, event.EventCombatHealRequest: byPlayer}
 	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
 	own := spawnRemoteCursor(t, s.world, 1, 10, 10, player)
 	others := spawnRemoteCursor(t, s.world, 2, 12, 10, another)

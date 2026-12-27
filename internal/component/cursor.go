@@ -30,6 +30,10 @@ type CursorComponent struct {
 	// is the account's, attested by the site's ticket; empty keeps the slot's label.
 	Key  string
 	Name string
+
+	// Fusions are the species Shared sweeps elected it to land from its drains, a bit
+	// each until one lands; the second word holds one asked for again before that
+	Fusions [2]uint64
 }
 
 // WraithComponent marks a cursor whose participant is away. It keeps its slot and is

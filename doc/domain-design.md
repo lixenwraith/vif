@@ -408,7 +408,9 @@ not grant unrestricted cross-domain writes.
 A Shared trigger must not fan out into every participant's Player mechanic when
 those mechanics would each cross one logical Shared result. The trigger selects a
 causal cursor deterministically before any Player state is read, and only that
-cursor's owner may emit the crossing.
+cursor's owner may emit the crossing. The elected cursor holds what it was elected to
+land (`CursorComponent.Fusions`, set by every instance as the request applies and spent
+as the landing does), and a landing no sweep elected its sender for is refused.
 
 Personal causes remain distinct. Separate participant-owned drain collisions may
 each produce their own swarm request.

@@ -1551,32 +1551,6 @@ Two rules were weighed against the window and not taken:
   live one whose link is half open, and the old relay's late notice then retires
   the returned player again.
 
-### Hold a crossing's content to what its sender could mean
-
-- Priority: P1
-- Status: planned
-- Affected files: `internal/system/network.go` (`crossingRules`),
-  `internal/system/death.go` (`processBatch`), `internal/system/combat.go`
-  (`applyHeal`, `applyHitDirect`, `applyHitArea`), `internal/system/drain.go`,
-  `fuse.go`, `materialize.go`, `spirit.go` (the producers each check is held to)
-- Guide: [Multiplayer §2](multi-player.md#2-current-contract) (Trust)
-
-A crossing's type, tag and author are checked where it applies; what it names
-inside that is not. A modified participant's `EventDeathBatch` lists any entity a
-death is not kept from, a species among them, whose end every instance then
-derives and a scenario's machine moves on; its `EventCombatHealRequest` names any
-live target and any amount, its `EventSpeciesLandRequest` any species and cell,
-and a hit's or an explosion's `Scale` multiplies its damage up to 255 times. What
-would close it: each receiver holding a batch to the gold members
-under its sender's drain, a heal to a drain's hit points, and a landing to a
-fusion its sender was elected for.
-
-A crossing's target is an entity number too, its producer's: an instance that
-applied an arrival late allocates the cursor after what the others allocated
-first, and holds both under other numbers until a correction. A hit's
-`TargetEntity` and `HitEntity` are not checked against what their producer meant,
-as a typed member's end is (`CompositeSystem.destroyMember`).
-
 ### Publish a door under an account
 
 - Priority: P3

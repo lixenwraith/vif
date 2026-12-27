@@ -695,6 +695,91 @@ func TestACrossedExplosionIsOneItsProducerMakes(t *testing.T) {
 	}
 }
 
+// TestACrossedLandingIsAFusionOfItsSendersDrains: a participant lands a swarm, as a pair
+// of its own drains does, and a species a Shared sweep elected its cursor to, once a
+// sweep, its body whole on the map and nothing else named.
+func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	config := c.world.Resources.Config
+	land := func(source uint32, species component.SpeciesType) bool {
+		return c.admits(event.EventSpeciesLandRequest, source, &event.SpeciesLandRequestPayload{Species: species, X: 20, Y: 12})
+	}
+	sweep := func(cursor core.Entity, rows ...event.FuseSource) {
+		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: rows, Cursor: cursor,
+			Target: component.SpeciesQuasar, Effect: event.FuseEffectMaterialize}, event.OriginSystem, core.DomainShared)
+		c.sched.Settle()
+	}
+	crossed := func(source uint32) {
+		t.Helper()
+		frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest,
+			Payload: &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}})
+		c.cross(t, event.EventSpeciesLandRequest, source, frame.Payload)
+	}
+	drains := event.FuseSource{Species: component.SpeciesDrain}
+
+	if !land(2, component.SpeciesSwarm) {
+		t.Error("the swarm of a participant's own drains was refused")
+	}
+	for species := range component.SpeciesDataFirst + 2 { // the warden's own, and one no program declares
+		if species != component.SpeciesSwarm && land(2, species) {
+			t.Errorf("species %d was landed with no sweep electing its sender", species)
+		}
+	}
+	sweep(c.world.Resources.Player.Slot(1), drains)
+	if !land(2, component.SpeciesQuasar) || land(3, component.SpeciesQuasar) || land(2, component.SpeciesStorm) {
+		t.Fatal("a sweep does not elect its cursor's participant alone, to its target alone")
+	}
+	sweep(c.world.Resources.Player.Slot(1), drains) // its second fuses while the first's landing crosses
+	for left := 1; left >= 0; left-- {
+		crossed(2)
+		if got := land(2, component.SpeciesQuasar); got != (left > 0) {
+			t.Fatalf("with %d of its two fusions left to land, a landing is taken %t", left, got)
+		}
+	}
+	sweep(c.world.Resources.Player.Slot(1), drains)
+	sweep(c.world.Resources.Player.Slot(2), drains)
+	crossed(2)
+	if !land(3, component.SpeciesQuasar) {
+		t.Fatal("one participant's landing spent another's election")
+	}
+	c.world.RunSafe(func() {
+		for _, e := range c.world.Components.Cursor.Entities() {
+			p, _ := c.world.Components.Cursor.GetPtr(e)
+			p.Fusions = [2]uint64{}
+		}
+	})
+	sweep(0, event.FuseSource{Species: component.SpeciesSwarm}) // the swarm standing: a Shared carrier lands it
+	if land(1, component.SpeciesQuasar) {
+		t.Fatal("a sweep that took a composite elected a landing, which every instance derives")
+	}
+
+	foot := component.Footprints[component.SpeciesSwarm]
+	left, top := foot.HeaderX, foot.HeaderY
+	right, bottom := config.MapWidth-foot.Width+left, config.MapHeight-foot.Height+top
+	for _, tc := range []struct {
+		name  string
+		p     event.SpeciesLandRequestPayload
+		taken bool
+	}{
+		{"the first corner", event.SpeciesLandRequestPayload{X: left, Y: top}, true},
+		{"the last", event.SpeciesLandRequestPayload{X: right, Y: bottom}, true},
+		{"past the left edge", event.SpeciesLandRequestPayload{X: left - 1, Y: top}, false},
+		{"past the top", event.SpeciesLandRequestPayload{X: left, Y: top - 1}, false},
+		{"past the right edge", event.SpeciesLandRequestPayload{X: right + 1, Y: top}, false},
+		{"past the bottom", event.SpeciesLandRequestPayload{X: left, Y: bottom + 1}, false},
+		{"far off it", event.SpeciesLandRequestPayload{X: math.MaxInt, Y: math.MinInt}, false},
+		{"hit points", event.SpeciesLandRequestPayload{X: left, Y: top, HP: 1}, false},
+		{"a gateway", event.SpeciesLandRequestPayload{X: left, Y: top, Gateway: 1}, false},
+		{"a wave", event.SpeciesLandRequestPayload{X: left, Y: top, Wave: true}, false},
+	} {
+		tc.p.Species = component.SpeciesSwarm
+		if got := c.admits(event.EventSpeciesLandRequest, 2, &tc.p); got != tc.taken {
+			t.Errorf("a landing of %s was taken %t, want %t", tc.name, got, tc.taken)
+		}
+	}
+}
+
 // played sets a payload's fields to what a peer's play might hold: own, the sender's cursor
 // in slot, as who acts, foe as whom it acts on, a program's name or a region's, a number a
 // cell of the map may have and the third of an enum, a swarm among the species.
@@ -753,6 +838,8 @@ func sent(payload any, swarm, member, gold core.Entity) {
 		p.TargetEntity, p.HitEntity = swarm, member
 	case *event.CombatAttackAreaRequestPayload:
 		p.TargetEntity, p.HitEntities, p.AttackType = swarm, []core.Entity{member}, component.CombatAttackShield
+	case *event.SpeciesLandRequestPayload:
+		*p = event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 12, Y: 12}
 	case *event.ExplosionRequestPayload:
 		p.Attack = component.CombatAttackExplosion
 	case *event.ExplosionBatchRequestPayload:
