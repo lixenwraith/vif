@@ -3003,6 +3003,11 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	if committing && admitted {
 		s.heard(batch.Source)
 		s.noteCarrier(batch.Source, from)
+		// A departure closes its participant's link as it applies, so one opened since
+		// brings a run that plays on in this session unseen, as one no relay carried did
+		if r := s.world.Resources.Network; r != nil && r.OnReturn != nil && from == batch.Source && s.away(from) && s.Waits(from) {
+			r.OnReturn(from)
+		}
 	}
 	if late > 0 {
 		s.statCommitLate.Add(int64(late))

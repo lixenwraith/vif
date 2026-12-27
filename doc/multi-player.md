@@ -1255,8 +1255,9 @@ waits as a Wraith as well: its relay closes its link as the departure applies, a
 a player's run redials the relay's door and takes the place back by its key. Nobody
 speaks for a place that waits, so one that finds another path only after the window is
 not heard through it: it goes on alone as its walk ends, and its key takes the place
-back; over a link of its own to the authority it plays on unheard
-([todo](todo.md#hear-a-participant-again-once-its-link-reopens)).
+back. Over a link of its own to the authority it has its place back at once: a departure
+closes its participant's link as it applies, so an epoch off one opened since is of a run
+that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the
 participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose public

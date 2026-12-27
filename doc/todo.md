@@ -1470,20 +1470,6 @@ release, which each deploy bumps.
 
 ## Multiplayer
 
-### Hear a participant again once its link reopens
-
-- Priority: P1
-- Status: ongoing
-- Affected files: `internal/system/network.go` (`scheduleCrossings`),
-  `internal/app/internal/membership/converge.go` (`CrossReturn`)
-- Guide: [Multi-player §5.4](multi-player.md#54-wraiths) (Unheard)
-
-A relayed person the silence window retired, whose run has since opened a link of its
-own to its authority, plays on unseen: the authority admits its epochs for a Wraith
-until its key comes back through a door. Its authority is not lost, so it walks nothing
-and sends no notice. An epoch of its own run taken off its own link while its place
-waits is the evidence that gives the place back (`CrossReturn`).
-
 ### Ask a touch player which kept place
 
 - Priority: P3

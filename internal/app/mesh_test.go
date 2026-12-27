@@ -566,6 +566,58 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 	}
 }
 
+// TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack: a person retired as unheard, whose run
+// has since linked to its authority itself and plays on asking for nothing, is in its
+// place again on both, with what its cursor held. The authority took the session over,
+// so its door's roster names them all.
+func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0xA3A6, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2)
+	own := localCursors(t, apps)[3]
+	host, person := apps[1], apps[3]
+	person.World().RunSafe(func() {
+		person.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 20})
+	})
+	for range 2 * parameter.NetworkSyncTicks {
+		tickAll(apps)
+	}
+	primeRetention(t, apps)
+	closeParticipant(apps[0])
+	if !settleAuthority(t, apps[1:], func() bool { return authorityOf(person).Authority == 2 && !person.Context().TimeCtl.Held() }) {
+		t.Fatalf("the person never followed its next host: %+v", authorityOf(person))
+	}
+	closeParticipant(apps[2])
+	for n := 0; !wraithIn(host, 3); n++ {
+		if n > 3*int(parameter.NetworkSilenceWindow/parameter.GameUpdateInterval) {
+			t.Fatal("the host never retired the person its relay left")
+		}
+		host.Tick(1)
+	}
+	person.Tick(int(host.Position().Tick - person.Position().Tick)) // as one that played on
+
+	transportOf(t, host).Mesh().Peer(2, 4)
+	played := []*App{host, person}
+	for range parameter.NetworkSuccessionTicks {
+		if err := host.corrections.PublishDue(); err != nil {
+			t.Fatalf("publish: %v", err)
+		}
+		tickAll(played)
+	}
+	for i, a := range played {
+		var energy int64
+		a.World().RunSafe(func() {
+			held, _ := a.World().Components.Energy.GetComponent(own)
+			energy = held.Current
+		})
+		if wraithIn(a, 3) || energy < 1<<19 {
+			t.Fatalf("run %d of two holds the person's cursor a Wraith %t with energy %d; want it live with what it held", i, wraithIn(a, 3), energy)
+		}
+	}
+	if !ownsCursor(person, own) {
+		t.Fatal("the person drives no cursor in the place it has back")
+	}
+}
+
 // TestAStalledEndComesBackOntoTheAuthoritysWorld: one end stands still for 720 ticks while
 // the rest play on, then each runs as its scheduler paces it. A guest that stood still
 // takes the authority's clock in one jump, inside the horizon its epochs moved, behind a

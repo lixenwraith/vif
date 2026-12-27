@@ -1459,6 +1459,18 @@ func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Unlock()
 }
 
+// RestoreReachable puts a participant's entry back as its place is given back, for drive to
+// publish: it went at everyone as its departure applied. It is the one the record this
+// host took the term by has; the first host, which took none, keeps a leaf.
+func (u *Authority) RestoreReachable(id link.PeerID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	addr, _ := u.record.Chain.Lookup(id)
+	door, _ := u.record.Chain.Door(id)
+	u.chain, u.chainDue = u.chain.Append(id, addr).WithDoor(id, door), true
+	u.log.Info("session", "msg", "place given back to its run", "peer", uint64(id), "term", uint64(u.term))
+}
+
 // onPeerList adopts one chain broadcast of exactly the term held, so one of a term it left
 // resurrects no departed peer, under that term's authority key, which the roster lacks for
 // a dedicated host. Taken on a link this instance heeds, and passed on only off its way
@@ -1570,8 +1582,7 @@ func (u *Authority) onReport(from uint32, body []byte) {
 // takeBack gives a survivor whose membership report at this term reached the host it
 // authors once its departure had crossed, the floor's or its lost link's, or whose arrival
 // went with the lost authority, its place back over the link it holds now, as a key's
-// return would. Its chain entry, which goes at everyone with that departure, is put back
-// as the record this host took the term by has it, and published.
+// return would.
 func (u *Authority) takeBack(rep network.AuthorityReport) {
 	u.mu.Lock()
 	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term
@@ -1579,12 +1590,7 @@ func (u *Authority) takeBack(rep network.AuthorityReport) {
 	if !hosts || !u.inst.CrossReturn(rep.From, rep.Back) {
 		return
 	}
-	u.mu.Lock()
-	addr, _ := u.record.Chain.Lookup(rep.From)
-	door, _ := u.record.Chain.Door(rep.From)
-	u.chain, u.chainDue = u.chain.Append(rep.From, addr).WithDoor(rep.From, door), true
-	u.mu.Unlock()
-	u.log.Info("session", "msg", "late survivor taken back", "peer", uint64(rep.From), "term", uint64(rep.Term))
+	u.RestoreReachable(rep.From)
 }
 
 // answer re-sends the record this instance follows to a survivor still walking: the

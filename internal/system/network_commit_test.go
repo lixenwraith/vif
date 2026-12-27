@@ -2339,9 +2339,9 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	}
 	spawnRemoteCursor(t, host.world, 1, 12, 10, 2)
 	host.scheduleCursorState(2, stateBatch(t, 2, 1, 0, false))
-	syncs := host.PendingStates(100)
+	syncs := host.PendingStates(99) // it applies at the next tick
 	if len(syncs) != 1 {
-		t.Fatalf("a joiner at tick 100 is sent %d syncs, want the one that waits", len(syncs))
+		t.Fatalf("a joiner at tick 99 is sent %d syncs, want the one that waits", len(syncs))
 	}
 	for _, b := range append(syncs, host.PendingAfter(100)...) {
 		if !b.Committed || b.Term != host.term() {

@@ -1534,6 +1534,10 @@ type NetworkResource struct {
 	// to, which no wait may run out on while its arrival is on its way.
 	WraithKept func(participant uint32) bool
 
+	// OnReturn reports a participant heard at this authority on a link of its own while
+	// its place waits, which has it back. Called under the world lock as its epoch commits.
+	OnReturn func(participant uint32)
+
 	// Relaying reports that this run's player lets it carry any participant's
 	// artifacts toward the authority, not only those that joined through it. Called
 	// under the world lock; it must not block.

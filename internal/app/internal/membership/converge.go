@@ -293,7 +293,21 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 // brings a record is a run its host took back and went before telling anyone: the run it
 // replaces departs here, for everyone to forget its sequence, and its seats wait with it.
 func (m *Membership) CrossReturn(id link.PeerID, brings *event.CursorRecord) (back bool) {
-	m.links(func(l relayLinks) {
+	m.world.RunSafe(func() { back = m.crossReturnLocked(id, brings) })
+	return back
+}
+
+// participantHeard gives a participant whose place waits that place back on the epoch it
+// was heard by. Caller holds the world lock (NetworkResource.OnReturn).
+func (m *Membership) participantHeard(id uint32) {
+	if m.crossReturnLocked(link.PeerID(id), nil) && m.authority != nil {
+		m.authority.RestoreReachable(link.PeerID(id))
+	}
+}
+
+// crossReturnLocked is CrossReturn for a caller that holds the world lock.
+func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecord) (back bool) {
+	m.linksLocked(func(l relayLinks) {
 		roster := m.worldRosterLocked()
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
 		m.sessionMu.Lock()
