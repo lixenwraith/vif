@@ -97,12 +97,11 @@ type AuthResponse struct {
 	refusalField
 }
 
-// AuthRequest is the MsgAuthRequest body: the dialer's answer. Keys are the keys it
-// proves over the door's nonce, its own first, then the places it may come back to,
-// one of which the door seats it in. Pass is the one it holds for the session the
-// question named (ChoosePass); it or Ticket admits a key, neither at an open door.
-// SignIn the router reads and strips; Bound says how Keys and Scram's exchange are bound,
-// and Leaf to which of the leaves the question named.
+// AuthRequest is the MsgAuthRequest body: the dialer's answer. Keys are the keys it proves
+// over the door's nonce, its own first, then the places it may come back to. Pass is the
+// one it holds for the session the question named (ChoosePass); it or Ticket admits a key,
+// neither at an open door. SignIn the router reads and strips; Bound says how Keys and
+// Scram's exchange are bound, and Leaf to which of the leaves the question named.
 type AuthRequest struct {
 	Keys   []Proof         `json:"keys,omitempty"`
 	Pass   *Signed         `json:"pass,omitempty"`
@@ -819,12 +818,11 @@ func TermKey(keys []string, term AuthorityTerm) []byte {
 	return DecodeKey(keys[term-FirstTerm])
 }
 
-// TicketBody is an admission ticket: the router's statement that Subject may enter
-// Session as Kind, once, within its minute. A door published through the router answers
-// to the name its run wrote, so Door is the router's own id for it; a pod's has none. Key
-// is the participant key the dialer proved to the router, so the ticket admits that key
-// alone; Leaves are what the router's route showed the dial, for a pod that sees no TLS of
-// its own; ID is spent once.
+// TicketBody is an admission ticket: the router's statement that Subject may enter Session
+// as Kind, once (ID), within its minute. Door is the router's own id for a door published
+// through it, which answers to the name its run wrote; a pod's has none. Key is the one
+// the dialer proved to the router, the ticket admitting that key alone. Leaves are what
+// the router's route showed the dial, for a pod that sees no TLS of its own.
 type TicketBody struct {
 	Session string        `json:"session"`
 	Door    string        `json:"door,omitempty"`

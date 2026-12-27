@@ -732,10 +732,16 @@ func (s *feedSub) write(h *FeedHub) {
 		}
 		_ = s.conn.SetWriteDeadline(time.Now().Add(h.cfg.WriteTimeout))
 		var err error
+		select {
+		case <-s.gone: // that deadline may have put off the one its drop cut it short by
+			err = net.ErrClosed
+		default:
+		}
 		for part := range slices.Chunk(out, feedGather) {
-			if err = writeFull(s.conn, part); err != nil {
+			if err != nil {
 				break
 			}
+			err = writeFull(s.conn, part)
 		}
 		h.release(k)
 		if err != nil {

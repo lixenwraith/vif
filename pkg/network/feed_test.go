@@ -607,7 +607,7 @@ func feedLink(t *testing.T, cfg FeedConfig) (*FeedHub, net.Conn, chan error) {
 // back once the feed is over, however it ended.
 func TestARepeatedFeedIsChargedForEachRecordWhileAnythingHoldsIt(t *testing.T) {
 	cfg := feedConfig()
-	cfg.Tail = 8 << 10
+	cfg.Tail, cfg.Queue = 8<<10, 16
 	var used *atomic.Int64
 	cfg.Charge, used = feedCharged(math.MaxInt64)
 	hub, far, ended := feedLink(t, cfg)
@@ -656,6 +656,40 @@ func TestARepeatedFeedIsChargedForEachRecordWhileAnythingHoldsIt(t *testing.T) {
 	put(FeedCut, 3)
 	put(FeedData, cfg.Tail)
 	kept("no record, a tail outgrown behind the starting point and past the cut")
+
+	const parted = feedGather/2 + 1 // two of which are not gathered together
+	for _, gone := range []string{"past its queue", "as its writer holds a record it has yet to write"} {
+		put(FeedCut, 2)
+		put(FeedSync, 6000)
+		near, server := net.Pipe()
+		if err := hub.Subscribe(server, false); err != nil {
+			t.Fatal(err)
+		}
+		switch gone {
+		case "past its queue":
+			for range 2 * cfg.Queue { // of which its writer gathers three at most
+				put(FeedData, feedGather/4)
+			}
+		default:
+			put(FeedData, parted)
+			put(FeedData, parted)
+			begun := int64(len(feedRecord(FeedSync, make([]byte, 6000))) + len(feedRecord(FeedCut, make([]byte, 2))))
+			feedEventually(t, "all it is owed queued", func() bool {
+				hub.mu.Lock()
+				defer hub.mu.Unlock()
+				for s := range hub.subs {
+					if s.conn == server && s.owed.Load() > begun+2*parted {
+						return true
+					}
+				}
+				return false
+			})
+			// What it began from, and a byte of the write that left the last record waiting.
+			_, _ = io.CopyN(io.Discard, near, begun+1)
+			_ = near.Close()
+		}
+		kept("no record of a subscriber gone " + gone)
+	}
 	put(FeedCut, 2)
 	put(FeedSync, 6000)
 
@@ -715,6 +749,45 @@ func TestARepeatedFeedsChargeIsBackAfterAPanic(t *testing.T) {
 	if n := used.Load(); n != 0 || held == 0 {
 		t.Fatalf("%d of %d bytes stay charged after a panic", n, held)
 	}
+}
+
+// putOff is a link whose write deadline is set after before has run.
+type putOff struct {
+	net.Conn
+	before func()
+}
+
+func (c putOff) SetWriteDeadline(t time.Time) error {
+	c.before()
+	return c.Conn.SetWriteDeadline(t)
+}
+
+// TestASubscriberLetGoAsItIsWrittenToEndsAtOnce: one dropped as its writer sets a
+// write's deadline, which the drop's own came before, is not written to, so what it
+// holds is given back there and not a WriteTimeout later.
+func TestASubscriberLetGoAsItIsWrittenToEndsAtOnce(t *testing.T) {
+	hub := NewFeedHub(feedConfig())
+	hub.Publish(feedRecord(FeedSync, []byte("world@0")))
+	near, server := net.Pipe()
+	defer near.Close()
+	drop := func() {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		for s := range hub.subs {
+			hub.dropLocked(s)
+		}
+	}
+	if err := hub.Subscribe(putOff{server, drop}, false); err != nil {
+		t.Fatal(err)
+	}
+	settled := make(chan struct{})
+	go func() { hub.writers.Wait(); close(settled) }()
+	select {
+	case <-settled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a subscriber let go is written to until its write's deadline")
+	}
+	hub.End("the test is over", false)
 }
 
 // writeSizes is a link that keeps the size of each write to it.
