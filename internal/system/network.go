@@ -3873,6 +3873,10 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 			s.statForged.Add(1)
 			s.world.Log().Warn("session", "msg", "artifact refused",
 				"peer", a.source, "event", event.GetEventName(et), "apply_tick", a.applyTick)
+			if a.source == localSource {
+				// It never dispatches, and every later sequence would wait behind it
+				s.CrossingApplied(a.frame.Seq)
+			}
 			continue
 		}
 		if a.applyTick < tick || holds {

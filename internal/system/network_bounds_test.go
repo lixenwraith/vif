@@ -601,6 +601,26 @@ func TestACrossedHitLandsOnABodyThroughItsOwnMembers(t *testing.T) {
 	}
 }
 
+// TestAnOwnCrossingRefusedLeavesNoHoleInItsFence: a crossing of this instance's own that
+// its rule refuses where it applies, as a hit on a number a correction gave a cursor, is
+// one its fence passes, as every later one waits behind it.
+func TestAnOwnCrossingRefusedLeavesNoHoleInItsFence(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 2)
+	own, cursor := c.world.Resources.Player.Slot(1), c.world.Resources.Player.Slot(2)
+	for _, ev := range []event.GameEvent{
+		{Type: event.EventCombatAttackDirectRequest, Payload: &event.CombatAttackDirectRequestPayload{OwnerEntity: own, OriginEntity: own, TargetEntity: cursor, HitEntity: cursor}},
+		{Type: event.EventCursorMoveRequest, Payload: &event.CursorMoveRequestPayload{Entity: own, X: 12, Y: 12}},
+	} {
+		ev.Domain = tagOf(ev.Type)
+		c.world.RunSafe(func() { c.schedule(ev) })
+	}
+	c.tick(t, 2*parameter.NetworkBarrierDelayTicks)
+	if fence := c.AppliedCrossingFences().Seq(2); fence != c.crossSeq || c.statForged.Load() != 1 {
+		t.Errorf("with %d own crossings refused the fence stands at %d of %d, want it past the one", c.statForged.Load(), fence, c.crossSeq)
+	}
+}
+
 // TestACrossedHitScalesNoHigherThanItsProducer: a hit's damage multiplies by no more than
 // a boost's tune may ask, and an area's by that on a ray of full charges.
 func TestACrossedHitScalesNoHigherThanItsProducer(t *testing.T) {
