@@ -2178,6 +2178,11 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     (`dialSession`, `Complete`), a second joiner's waits behind it, and what the
     test crosses meanwhile lands before that gate reads its offer.
 - **Holds, resets and replays.**
+  - A mesh link's clock is its drains', which a held run makes none of, so nothing
+    shaped arrives under a hold: a test drains each port into nothing (`Drain(nil)`) for
+    a tick of the wall, and only the authority publishes. What a guest proved is asked of
+    `ProvedWorld`: `snapshot.cadence_keyframe_age_ticks` reads 0 at a game's first tick
+    whatever was proved.
   - A held run takes no tick, so an event pushed at it dispatches only on `Settle`:
     end a test's hold with the request and `Settle`, as `mode.ExecuteCommand` callers
     do. A test-driven guest (`mustSocketJoiner`) runs no corrector: it applies a

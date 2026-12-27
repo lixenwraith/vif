@@ -760,7 +760,7 @@ else owns. A correction arrives over a mesh, where the same tick reaches a node 
 several paths, so `AddChunk` passes over a chunk it already took, any copy of a body it
 already assembled, any older one's, and a transfer already in flight when it started
 listening; a newer transfer supersedes a half-assembled one from its own first chunk,
-and the whole world of a tick is newer than the difference of it. What `AddChunk` admitted is exactly what a relay forwards. A chunk is taken on
+and the whole world of a tick is newer than the difference of it, as either is under a later term. What `AddChunk` admitted is exactly what a relay forwards. A chunk is taken on
 a run's way up alone ([Multiplayer
 §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)), so the authority
 takes none, and only up to the next run and the horizon, `NetworkApplyWindowTicks`
