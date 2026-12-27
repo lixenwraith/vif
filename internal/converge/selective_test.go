@@ -1132,6 +1132,62 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 	}
 }
 
+// TestTheNextHostsHeldRoundReachesWhoeverFollowsIt: a hold brings no round after the next
+// host's one, which may reach a survivor while its own link to the lost host still stands, or
+// be passed on to one behind another in the drain that brings it the record. Each proves the
+// held tick under the host it follows.
+func TestTheNextHostsHeldRoundReachesWhoeverFollowsIt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		what  string
+		links [][2]int
+	}{
+		{"ahead of the survivor's own loss", [][2]int{{1, 2}, {1, 3}, {2, 3}}},
+		{"with the record, behind a survivor", [][2]int{{1, 2}, {2, 3}, {3, 4}}},
+	} {
+		runs := session(t, tc.links[2][1], tc.links)
+		next, last := runs[1], runs[len(runs)-1]
+		if err := runs[0].c.PublishDue(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 6)
+		for _, r := range runs {
+			r.world.advance(4)
+			r.world.setHeld(true)
+		}
+		diverge(last, 9)
+		cut := func(id uint32) {
+			runs[id-1].world.port.(*link.MeshPort).Disconnect(1)
+			runs[id-1].c.QueuePeerLost(1)
+		}
+		cut(2)
+		for i := 0; !next.u.isAuthority(); i++ {
+			if next.c.Apply(); i > 100 {
+				t.Fatalf("%s: participant 2 never took the term", tc.what)
+			}
+		}
+		rounds := func(n int) {
+			for range n {
+				if err := next.c.PublishDue(); err != nil {
+					t.Fatal(err)
+				}
+				deliver(runs[1:], 1)
+			}
+		}
+		if rounds(5); last.world.port.(*link.MeshPort).Connected(1) {
+			cut(last.world.local)
+		}
+		rounds(10)
+		at := next.world.Position().Tick
+		last.c.installedMu.Lock()
+		cap, ok := last.c.lastProvedLocked(at)
+		last.c.installedMu.Unlock()
+		if !ok || cap.Header.Term != next.u.Term() {
+			t.Errorf("the next host's round %s: the survivor proved the held tick %d %t, under term %d of %d", tc.what, at, ok, cap.Header.Term, next.u.Term())
+		}
+	}
+}
+
 // TestAHeldNeedGoesUpOnce: two relays that each heard the held index last from the other pass
 // the need of one behind them to the authority where they hold a link to it, and to each
 // other once at most where they hold none: what a hold is asked ends. One that wanted a

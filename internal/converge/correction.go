@@ -811,6 +811,17 @@ func (c *Corrections) peerLocked(id uint32) *peerPublisher {
 	return p
 }
 
+// owesRound makes id due a round whatever its schedule says, as one that joined this
+// instance's term since its last is: a hold brings no other.
+func (c *Corrections) owesRound(id uint32) {
+	c.publishMu.Lock()
+	if p := c.peers[id]; p != nil {
+		p.nextTick = 0
+	}
+	c.publishMu.Unlock()
+	c.signal()
+}
+
 // dueLocked returns the peers to serve, in priority order: highest demand first,
 // then whoever has waited longest, so priority is a preference and never a
 // starvation. A keyframe's round is every peer's whatever their cadence — a guest that

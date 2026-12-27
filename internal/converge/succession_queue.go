@@ -140,11 +140,15 @@ func (c *Corrections) BecomeAuthority(rec network.HandoffRecord) {
 // answer any more and the keyframe wait is answered by the successor's first
 // manifest; the installed capture stays, because that index is compared against it.
 func (c *Corrections) FollowAuthority(rec network.HandoffRecord) {
+	source := c.selectiveSource()
+	if !c.inst.WayUp(source) {
+		source = 0 // else an index of the successor's came with its record, and is answered there
+	}
 	c.selectiveMu.Lock()
 	c.selective.awaiting = nil
 	c.selective.shards = link.SnapshotAssembly{} // a repair of a held tick goes by its name again
 	c.selective.wantKeyframe = false
-	c.selective.source = 0
+	c.selective.source = source
 	c.selectiveMu.Unlock()
 
 	c.publishMu.Lock()

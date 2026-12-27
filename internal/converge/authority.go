@@ -1572,6 +1572,9 @@ func (u *Authority) onReport(from uint32, body []byte) {
 		u.beginSuccession(rep.Lost)
 	}
 	u.takeBack(rep)
+	if rep.Term == held && holder == local {
+		u.corrections.owesRound(from) // which refused whatever came down it ahead of the record
+	}
 	u.flood(network.MsgAuthorityReport, from, body)
 	u.drive()
 }
