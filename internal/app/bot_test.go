@@ -705,7 +705,8 @@ func TestABotLearnsInASessionOnlyItsCursorHolds(t *testing.T) {
 
 // TestADrivenGuestDrainsItsLinkWhileItWaits: a driven guest that stands out the ticks
 // its pace owes, as one a stalled host fell behind does, takes what its link brings at
-// each, so that the wait fills none of its share.
+// each, so that the wait fills none of its share, and goes on with its own ticks once that
+// puts its clock on its host's.
 func TestADrivenGuestDrainsItsLinkWhileItWaits(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
@@ -724,6 +725,15 @@ func TestADrivenGuestDrainsItsLinkWhileItWaits(t *testing.T) {
 	waitUntil(t, func() bool { return pace.Load() <= 0 }, "the guest to take the step it owes")
 	had := statOf(guest, taken)
 	waitUntil(t, func() bool { return statOf(guest, taken) > had+2 }, "a guest standing its step out to take its host's corrections")
+	last, own := tickOf(guest), 0
+	waitUntil(t, func() bool {
+		at := tickOf(guest)
+		if at == last+1 { // a correction puts its clock further on
+			own++
+		}
+		last = at
+		return own > 10
+	}, "a guest its host passed to go on")
 }
 
 // driveBot plays graph on the run cfg describes, as vif -bot does, on its own

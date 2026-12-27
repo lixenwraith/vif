@@ -577,20 +577,18 @@ func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
 // TestWhoeverIsBehindARunStaysSoOverAReset: a new game that waits for its host's press runs
 // no tick, so one behind a guest says nothing there until its holder passes down the host's
 // first epoch. Its last word of the game before keeps it behind its holder, and it starts as
-// that does: heard within its window as that game ended, or between the reset's settle and
-// Init, where the clock is the new game's already. One whose window had closed is behind no more.
+// that does, heard within its window as that game ended. One whose window had closed is behind
+// no more.
 func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
 	const end = 100
-	port := &linkedPort{peers: []uint32{1, 3, 4, 5}}
+	port := &linkedPort{peers: []uint32{1, 3, 4}}
 	s := sessionSystem(t, 2, end-parameter.NetworkEpochWindow-1, port)
-	s.served[3], s.served[4], s.served[5] = true, true, true
-	for _, quiet := range []uint32{4, 5} {
-		s.scheduleCrossings(quiet, rawBatch(t, quiet, end-parameter.NetworkEpochWindow-1))
-	}
+	s.served[3], s.served[4] = true, true
+	s.scheduleCrossings(4, rawBatch(t, 4, end-parameter.NetworkEpochWindow-1))
 	s.world.Resources.Game.State.SetGameTicks(end)
 	s.Flush(end)
 	s.scheduleCrossings(3, rawBatch(t, 3, end))
-	passed := func(kind link.MessageType, body []byte) (to [3]int) {
+	passed := func(kind link.MessageType, body []byte) (to [2]int) {
 		port.sent = nil
 		s.dispatchMessage(1, &link.Message{Type: kind, Payload: body})
 		for _, f := range port.sent {
@@ -607,12 +605,11 @@ func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
 	before := passed(network.MsgStateCorrection, world[0]) // ahead of this run's own reset
 	s.world.Resources.Event.Queue.NextRun()
 	s.world.Resources.Game.State.SetGameTicks(0)
-	s.scheduleCrossings(5, rawBatch(t, 5, end)) // drained off tick, the reset settled and Init yet to run
 	s.Init()
 	after, epoch := passed(network.MsgStateCorrection, world[1]), passed(network.MsgEvent, inRun(t, rawBatch(t, 1, 1), 1))
-	if kept := [3]int{1, 0, 1}; before != [3]int{1, 0, 0} || after != kept || epoch != kept {
-		t.Fatalf("over a reset the one behind this run, the one no longer there and the one heard between its halves were passed %v and %v chunks of the opening world and %v of the epoch that starts it, want %v and then %v of each",
-			before, after, epoch, [3]int{1, 0, 0}, kept)
+	if once := [2]int{1, 0}; before != once || after != once || epoch != once {
+		t.Fatalf("over a reset the one behind this run and the one no longer there were passed %v and %v chunks of the opening world and %v of the epoch that starts it, want one each and none",
+			before, after, epoch)
 	}
 }
 
@@ -1044,6 +1041,42 @@ func TestAGuestStepsOnceForOneLateness(t *testing.T) {
 	window(60)
 	if got := r.PaceStep.Load(); got == first {
 		t.Fatal("a late window after the step was served ordered none")
+	}
+}
+
+// TestAStepIsScaledToItsAuthoritysRate: beside an authority at half its rate a guest stands
+// out twice the lateness its window closes at, whether each epoch came as it was made or a
+// spike of the link held some where the window's last quarter begins and where it closes.
+// One whose authority is catching up stands out no more than its earliest reading.
+func TestAStepIsScaledToItsAuthoritysRate(t *testing.T) {
+	t.Parallel()
+	const last, quarter = parameter.NetworkPaceWindow - 1, parameter.NetworkPaceWindow * 3 / 4
+	stoodOut := func(late func(i int) int) int64 {
+		guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+		for i := range parameter.NetworkPaceWindow {
+			guest.world.Resources.Game.State.SetGameTicks(uint64(1000 + i + late(i)))
+			guest.observeAuthorityEpoch(uint64(1000 + i))
+		}
+		return guest.world.Resources.Network.PaceStep.Load()
+	}
+	const closes = parameter.NetworkPaceStepTicks + last
+	for spike := range 3 {
+		got := stoodOut(func(i int) int {
+			due := i
+			if i >= quarter && i < quarter+spike {
+				due = quarter + spike
+			}
+			if i == last {
+				due += spike
+			}
+			return parameter.NetworkPaceStepTicks + 2*due - i
+		})
+		if got < 2*closes || got > 2*closes+3 {
+			t.Errorf("a guest %d ticks late of an authority at half its rate, %d epochs held, stands out %d", closes, spike, got)
+		}
+	}
+	if got := stoodOut(func(i int) int { return 10 + 2*(last-i) }); got != 10 {
+		t.Errorf("a guest 10 ticks late of an authority catching up stands out %d", got)
 	}
 }
 

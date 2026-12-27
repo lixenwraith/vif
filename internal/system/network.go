@@ -3019,16 +3019,10 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 }
 
 // noteDown records that a raw artifact was taken on from, or a participant joined
-// through it: it is behind this instance until the epoch window passes in silence. Between
-// a reset's settle and Init the clock is the new game's and the epoch the last one's, which
-// Init judges by: one heard there is heard as that game ended.
+// through it: it is behind this instance until the epoch window passes in silence.
 func (s *NetworkSystem) noteDown(from uint32) {
 	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
-		at := max(1, s.localTick())
-		if s.productionEpoch > at+1 {
-			at = s.productionEpoch - 1
-		}
-		s.downAt[from] = at
+		s.downAt[from] = max(1, s.localTick())
 	}
 }
 
@@ -3458,11 +3452,35 @@ func (s *NetworkSystem) observeAuthorityEpoch(produced uint64) {
 	s.statPaceLate.Store(latest)
 	s.statPaceTrim.Store(int64(trim))
 	r.Pace.Store(trim)
+	if step > 0 {
+		step = s.standOut(step)
+	}
 	if step != 0 {
 		r.PaceStep.Add(step)
 		s.statPaceSteps.Add(1)
 		s.paceCount, s.paceSettled = 0, tick+parameter.NetworkPaceServedTicks
 	}
+}
+
+// standOut is how many of its own ticks a guest waits out for a step of so many: more where
+// the window's readings rose, its authority under its rate and good for only that share of
+// them. It is then the lateness the window closes at times the ticks this instance took over
+// an epoch, both off the earliest arrivals in the window's first and last quarters, which a
+// spike of the link does not move.
+func (s *NetworkSystem) standOut(step int64) int64 {
+	const end = parameter.NetworkPaceWindow / 4
+	const across = int64(parameter.NetworkPaceWindow - end)
+	at := s.paceCount % len(s.paceSamples)
+	window := slices.Concat(s.paceSamples[at:], s.paceSamples[:at])
+	gained := slices.Min(window[across:]) - slices.Min(window[:end])
+	if gained <= 0 {
+		return step
+	}
+	late := window[len(window)-1]
+	for i, v := range window[across:] {
+		late = min(late, v+gained*int64(end-1-i)/across)
+	}
+	return late * (across + gained) / across
 }
 
 // paceDecision turns a window's arrival offsets into a trim of the tick interval,

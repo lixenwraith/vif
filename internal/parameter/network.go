@@ -58,8 +58,9 @@ const (
 	NetworkPaceStepBackTicks = 2
 
 	// NetworkPaceServedTicks is how many local ticks a step takes to be served: the
-	// scheduler adds it after the next tick and waits it out before the one after.
-	NetworkPaceServedTicks = 2
+	// scheduler takes it up at the next tick and waits it out before the one after, whose
+	// drain still reads by the tick before it what came meanwhile.
+	NetworkPaceServedTicks = 3
 
 	// NetworkCommitLateTicks is how late a guest's crossing may reach the authority
 	// and still be committed, at the authority's next tick. Past it the crossing is

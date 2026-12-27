@@ -741,7 +741,54 @@ retries its refused spawn every 12 ticks while the storm the harness raised live
 its own spawn and ends through `StormDecision` and `StormVictory` on its death,
 every transition at one tick on both ends over every shape, and how many
 manifests the guest answered in place, 248 of 261 on the default shape. What it
-cannot yet read: the pacing knobs other than their steady state.
+cannot yet read: the pacing knobs other than their steady state, but for a step.
+
+**A host under its rate.** `VIF_DIVERGENCE=1` with
+`-run TestAGuestOfASlowHostIsCorrected` fights 2,400 intervals beside a host at each of
+seven rates, over a steady link (`1,0,0`), one that spikes often (`2,3,7`) and one long and
+spiked (`4,3,41`), and reads how much of it the guest spent past `SnapshotProjectTicks`,
+where nothing sent it is installed. Before, a step was the window's earliest reading, given
+two ticks to be served; after, three, and scaled to its host's rate
+([Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)). The share
+of intervals past the reach, the furthest the guest stood ahead, and the corrections taken:
+
+```
+        steady, before      after               spiked, before      after
+100%     0.0%    0   600     0.0%    0   600     0.0%    0   589     0.0%    0   589
+ 80%     0.0%   31   512     0.0%   19   508     0.0%   29   338     0.0%   18   256
+ 60%     0.0%   80   398     0.0%   46   395     0.0%   79   215     0.0%   45   325
+ 50%    36.8%  119   210     0.0%   68   329    36.9%  119   176     0.0%   66   282
+ 45%    73.7%  146    74     0.2%   82   290    72.8%  147    39     0.0%   81   168
+ 40%    91.3%  177    25    14.0%  100   218    91.0%  177    22    14.6%  100   200
+ 30%    94.8%  285    11    49.7%  154    96    94.4%  285    10    49.5%  155    91
+```
+
+The long link reads as the steady one, and no fight committed a crossing late. Either way
+the guest stands out the share its host lacks, after in half as many stands of twice the
+length: at 50%, 10 of 116 ticks against 19 of 59. The limit is the window: over its 60
+epochs a guest gains 60 ticks at 50% and 90 at 40%, before a step is decided at all.
+Scaling off the window's first and last readings instead, where they are its extremes, did
+as well on the steady link and worse than before on the spiked one, 76% past the reach at
+50%. A step is ordered for the rate the window saw, so a host back at its rate would leave
+its guest standing past it: a stand ends where a correction puts the guest's clock on. The
+ticks one stood out past a host that came back as a step was ordered, 438 at most before:
+
+```
+host was at   50%   40%   30%   20%   10%
+before         17    78   168   159   438
+scaled         66   149   347   994  1902
+and ended      15    22     9    21    27
+```
+
+The four shapes take a step at most, and hold (after the storm, 1,200 ticks):
+
+```
+shape      before                                    after
+fieldlike  pg 40   kf 4   lc 1  lcp 1   lead 8 (9)    the same
+rare       pg 5    kf 5   lc 1  lcp 19  lead 10 (13)  pg 0  kf 5  lc 1  lcp 16  lead 11 (13)
+sparse     pg 5    kf 1   lc 4  lcp 7   lead 9 (10)   the same
+heavy      pg 109  kf 13  lc 1  lcp 8   lead 13 (15)  the same
+```
 
 ### 3.6 Phase 2 in measurements
 

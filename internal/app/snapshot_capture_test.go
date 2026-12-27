@@ -720,9 +720,9 @@ func TestACapturePastWhatRetentionHoldsIsRefused(t *testing.T) {
 }
 
 // TestACaptureOfAGameThatEndedIsRefused: a capture is staged off the live lock, so a reset
-// may land before its commit, whole or by the half that clears the world and counts the run
-// on, the session's name to follow. The game it describes is over either way: the new one's
-// world and clock stand as they were, and so do its fences under a header of the old one's.
+// may land before its commit, whole or as the half its commit waits out. The game it describes
+// is over either way: the new one's world and clock stand as they were, and so do its fences
+// under a header of the old one's.
 func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
 	t.Parallel()
 	for what, reset := range map[string]func(*App){
@@ -732,15 +732,7 @@ func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
 			}
 			a.Tick(4)
 		},
-		"half a reset": func(a *App) {
-			for _, sys := range a.World().Systems() {
-				if h, ok := sys.(event.Handler); ok && sys.Name() == "meta" {
-					a.World().RunSafe(func() {
-						h.HandleEvent(event.GameEvent{Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{}})
-					})
-				}
-			}
-		},
+		"half a reset": func(a *App) { halfReset(a, false) },
 	} {
 		a := mustHeadless(t, 0x5EEDBEEF, 120, 40)
 		defer a.Close()

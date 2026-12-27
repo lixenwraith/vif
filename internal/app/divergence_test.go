@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/input"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -76,6 +77,14 @@ func shapedFight(t *testing.T, seed uint64, shape link.LinkShape) (host, guest *
 // skipping or adding a guest tick). leadMax is the highest lead any guest held.
 func shapedFightOf(t *testing.T, apps []*App, shape link.LinkShape) (fight func(ticks int), leadMax *int64) {
 	t.Helper()
+	paced, leadMax := pacedFightOf(t, apps, shape)
+	return func(ticks int) { paced(100, ticks) }, leadMax
+}
+
+// pacedFightOf is shapedFightOf for a host that carries rate percent of its rate, over so
+// many intervals of its guests' clocks: one it misses it only drains its links in.
+func pacedFightOf(t *testing.T, apps []*App, shape link.LinkShape) (fight func(rate, ticks int), leadMax *int64) {
+	t.Helper()
 	leadMax = new(int64)
 	host, guests := apps[0], apps[1:]
 	// A port shapes what it receives, so the shape on every port is each link both ways.
@@ -92,8 +101,8 @@ func shapedFightOf(t *testing.T, apps []*App, shape link.LinkShape) (fight func(
 	}
 	rng := vmath.NewFastRand(7)
 	motions := []input.MotionOp{input.MotionLeft, input.MotionRight, input.MotionUp, input.MotionDown}
-	owed := make([]float64, len(guests))
-	return func(ticks int) {
+	owed, carried := make([]float64, len(guests)), 0
+	return func(rate, ticks int) {
 		for range ticks {
 			for _, g := range guests {
 				*leadMax = max(*leadMax, statOf(g, "network.barrier_delay_ticks"))
@@ -106,12 +115,19 @@ func shapedFightOf(t *testing.T, apps []*App, shape link.LinkShape) (fight func(
 					inject(t, a, &input.Intent{Type: input.IntentFireMain, Count: 1})
 				}
 			}
-			host.Tick(1)
-			_ = host.corrections.PublishDue()
+			if carried += rate; carried >= 100 {
+				carried -= 100
+				host.Tick(1)
+				_ = host.corrections.PublishDue()
+			} else {
+				transportOf(t, host).Drain(nil)
+				host.ApplyPendingCorrections()
+			}
 			for i, g := range guests {
 				for n := 1; n > 0 || owed[i] <= -1; n-- {
 					if owed[i] >= 1 {
 						owed[i]--
+						transportOf(t, g).Drain(nil)
 						break
 					}
 					if n <= 0 {
@@ -121,10 +137,95 @@ func shapedFightOf(t *testing.T, apps []*App, shape link.LinkShape) (fight func(
 					trim, step := g.scheduler.TakePace()
 					owed[i] += float64(trim)/1000 + float64(step)
 				}
-				g.ApplyPendingCorrections()
+				at := tickOf(g)
+				if g.ApplyPendingCorrections(); owed[i] >= 1 && tickOf(g) != at {
+					owed[i] = 0
+				}
 			}
 		}
 	}, leadMax
+}
+
+// reachReading is how a paced fight kept its guest inside what a correction reaches.
+type reachReading struct {
+	ticks, past, longest int   // intervals fought, those past the reach, and the longest run of them
+	stood                int   // intervals the guest waited out
+	ahead                int64 // the furthest it stood past its host
+	applied, steps, late int64 // corrections and pace steps taken, and the guest's late commits
+}
+
+// fightInReach fights ticks intervals beside a host at rate percent of its rate and reads
+// how far past it the guest stood at each.
+func fightInReach(host, guest *App, fight func(rate, ticks int), rate, ticks int) (r reachReading) {
+	r = reachReading{ticks: ticks, applied: -statOf(guest, "snapshot.corrections_applied"), steps: -statOf(guest, "network.pace_steps"),
+		late: -statOf(host, "network.commit_late")}
+	run := 0
+	for range ticks {
+		at := tickOf(guest)
+		fight(rate, 1)
+		if tickOf(guest) == at {
+			r.stood++
+		}
+		ahead := int64(tickOf(guest)) - int64(tickOf(host))
+		r.ahead = max(r.ahead, ahead)
+		if run++; ahead <= parameter.SnapshotProjectTicks {
+			run = 0
+		} else {
+			r.past++
+		}
+		r.longest = max(r.longest, run)
+	}
+	r.applied += statOf(guest, "snapshot.corrections_applied")
+	r.steps += statOf(guest, "network.pace_steps")
+	r.late += statOf(host, "network.commit_late")
+	return r
+}
+
+// TestAGuestOfASlowHostIsCorrected: beside a host at half its rate a guest stays as near it
+// as a correction reaches, over a steady link and one that spikes, so its world is
+// corrected throughout, and goes on with it once it is back at its rate, whatever it had
+// yet to stand out; and one stop of a host at its rate is stood out in one step. With
+// VIF_DIVERGENCE=1 it reads every rate and link of netcode design §3.5 instead.
+func TestAGuestOfASlowHostIsCorrected(t *testing.T) {
+	t.Parallel()
+	steady, spiked := link.LinkShape{LatencyTicks: 1}, link.LinkShape{LatencyTicks: 2, JitterTicks: 3, JitterEvery: 7}
+	fightOver := func(t *testing.T, shape link.LinkShape) (host, guest *App, fight func(rate, ticks int)) {
+		apps := meshSession(t, stormWorldSeed, 2, [][2]int{{1, 2}})
+		fight, _ = pacedFightOf(t, apps, shape)
+		fight(100, 2*parameter.NetworkPaceWindow)
+		return apps[0], apps[1], fight
+	}
+	if os.Getenv("VIF_DIVERGENCE") != "" {
+		for _, shape := range []link.LinkShape{steady, spiked, {LatencyTicks: 4, JitterTicks: 3, JitterEvery: 41}} {
+			for _, rate := range []int{100, 80, 60, 50, 45, 40, 30} {
+				host, guest, fight := fightOver(t, shape)
+				r := fightInReach(host, guest, fight, rate, 2400)
+				t.Logf("link %d,%d,%d  host at %3d%%: past the reach %4.1f%%, %3d at a stretch, ahead %3d at most, stood out %4.1f%%, %2d steps, %3d corrections, %3d late commits",
+					shape.LatencyTicks, shape.JitterTicks, shape.JitterEvery, rate, 100*float64(r.past)/float64(r.ticks), r.longest, r.ahead,
+					100*float64(r.stood)/float64(r.ticks), r.steps, r.applied, r.late)
+			}
+		}
+		return
+	}
+	for what, shape := range map[string]link.LinkShape{"a steady link": steady, "a link that spikes": spiked} {
+		host, guest, fight := fightOver(t, shape)
+		if r := fightInReach(host, guest, fight, 50, 900); r.past != 0 || r.applied < 90 {
+			t.Errorf("over %s the guest stood past a correction's reach in %d of %d intervals, %d ahead at most, and took %d corrections",
+				what, r.past, r.ticks, r.ahead, r.applied)
+		}
+		for steps := statOf(guest, "network.pace_steps"); statOf(guest, "network.pace_steps") == steps; {
+			fight(50, 1)
+		}
+		ahead := int(tickOf(guest) - tickOf(host))
+		if r := fightInReach(host, guest, fight, 100, 3*ahead); r.stood < ahead-5 || r.stood > ahead+30 {
+			t.Errorf("over %s a guest %d ahead stood out %d ticks of a host back at its rate", what, ahead, r.stood)
+		}
+	}
+	host, guest, fight := fightOver(t, steady)
+	fight(0, 90)
+	if r := fightInReach(host, guest, fight, 100, 4*parameter.NetworkPaceWindow); r.steps != 1 || r.stood < 85 || r.stood > 95 {
+		t.Errorf("a host's one stop of 90 ticks was stood out over %d intervals in %d steps, want as many in one", r.stood, r.steps)
+	}
 }
 
 // raiseStormTogether raises the storm at one simulation tick on both ends: on the

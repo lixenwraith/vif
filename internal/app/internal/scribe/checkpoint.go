@@ -126,12 +126,6 @@ func (sc *Scribe) restoreLocked(c *Checkpoint, d *journal.ReplayDriver) error {
 	if err := sc.scheduler.CopyIn(c.scheduler); err != nil {
 		return err
 	}
-	if c.scheduler.ResetPending() {
-		select {
-		case sc.ctx.ResetChan <- struct{}{}:
-		default:
-		}
-	}
 	// After the FSM import, whose re-derived toggles are queued and dropped here
 	sc.world.Resources.Event.Queue.CopyIn(c.queue)
 	for _, sys := range sc.world.Systems() {

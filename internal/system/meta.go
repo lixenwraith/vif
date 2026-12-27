@@ -547,13 +547,9 @@ func (s *MetaSystem) handleGameReset(purge, wait bool) {
 		s.ctx.HoldAs(engine.HoldStart)
 	}
 
-	// 9. Signal FSM reset - Non-blocking
-
-	// On return from this function main releases the world lock and scheduler acquires it for reset
-	select {
-	case s.ctx.ResetChan <- struct{}{}:
-	default:
-	}
+	// 9. Leave the rest to the scheduler, which runs it once this settle lets the world
+	//    lock go; whoever else takes that lock waits for it
+	s.world.BeginReset()
 
 	// 10. Purge operator session state; last, so it wins over anything reset restored
 	if purge {

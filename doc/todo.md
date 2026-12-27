@@ -2124,25 +2124,6 @@ last frame and never takes the trim or the step its clock owes its host
 by `advance` taking both as `drive` does, with a test that a watched guest owing 50
 ticks stands them out.
 
-### Order one step of a guest's pace for one lateness
-
-- Priority: P2
-- Status: on hold
-- Affected files: `internal/parameter/network.go` (`NetworkPaceServedTicks`),
-  `internal/system/network_commit_test.go`
-- Guide: [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
-
-An epoch read while a step is served orders none, since it measures the lateness the
-step answers (`observeAuthorityEpoch`). One a tick receives is read before that tick
-counts, so the two ticks the step is given end with the one that waits it out, and past
-some 63 ticks of it a second step answers the same gap: a guest 90 ticks ahead stood out
-89 and was owed 30 more. Alone it takes the guest of a host at 60% of its rate, corrected
-now, past what a correction reaches two ticks in three, so it lands with
-[the slow host's](#keep-a-guest-inside-a-corrections-reach-of-a-slow-host). Closed by
-giving it three, read over the divergence harness's four shapes before and after, and by
-a test whose epochs arrive inside a tick, since `TestAGuestStepsOnceForOneLateness` holds
-the clock still.
-
 ### Settle a replay's placements as its run's install did
 
 - Priority: P3
@@ -2268,49 +2249,6 @@ cadence long and a guest apart everywhere, that never ended; left to the next in
 took four installs. What leaves one has to spare an index ahead of the clock, which is
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
-
-### Keep a guest inside a correction's reach of a slow host
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `internal/system/network.go` (`observeAuthorityEpoch`, `paceDecision`)
-- Guide: [Multiplayer §3.3](multi-player.md#33-projection),
-  [§3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
-
-A guest's pace steps by the earliest of a window's readings and stands it out in its own
-ticks, which stands out the stop of a host that goes on at its rate and not the loss of one
-that keeps under it. Beside a host at 40% of its rate the guest stays some 90 to 140 ticks
-ahead, past `SnapshotProjectTicks`, so nothing sent it is installed until that host is back
-at its rate or sheds it; at 50% its floor is breached a third of the time. A trial that
-gives a step three ticks to be served, as
-[the item on one lateness](#order-one-step-of-a-guests-pace-for-one-lateness) asks, and,
-where a window's readings only rose, steps by the latest of them times the ticks the guest
-took over its epochs, breached none at 50% and 15% at 40%, and left the four shapes as they
-were, which take a step at most. Owed: that pair, read on a link that jitters beside a slow
-host, or the rate stated as what a session needs of its host.
-
-### Give a reset's two halves one mark
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `internal/engine/scheduler.go` (`executeReset`, `ResetPending`),
-  `internal/system/meta.go` (`handleGameReset`), `internal/system/network.go`
-  (`DrainOffTick`, `takeAhead`), `internal/converge/correction.go` (`publishRound`)
-- Guide: [Multiplayer §5.4](multi-player.md#54-wraiths)
-
-Between a reset's settle and `Init` the world lock is free, the clock and the run are the
-new game's and the barrier is the last one's. An off-tick drain there takes what was kept
-for the next run against that barrier, which refuses the host's first epoch as one it has
-passed, so the guest's new game waits for its first whole world. A world the host reads
-there names the new run at its first tick, with no entity and the last session's number,
-which every guest and joiner refuses. In a game that waits for its press it is the one
-round and what every join is handed, until the press; a spectators' starting point read
-there turns new ones away for 600 ticks. None was read in 188 resets of a host that had
-its cores. `ResetPending` is false from the channel's receive to the lock. Owed: one mark
-the settle sets and `Init` clears, which whoever reads the world waits on, `KeyframeAt`,
-`syncAudience` and a staged commit beside the drain and the round, or the second half run
-under the first's hold of the lock, which covers them all from the scheduler alone; the
-choice is the maintainer's.
 
 ### Pin the netcode rules only examples hold
 

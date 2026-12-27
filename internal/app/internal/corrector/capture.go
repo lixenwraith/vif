@@ -426,7 +426,15 @@ func (c *Corrector) VerifyCaptureIdentity(h snapshot.CaptureHeader) error {
 	if h.Schema != snapshot.Schema {
 		return fmt.Errorf("capture schema %d, this build reads %d", h.Schema, snapshot.Schema)
 	}
-	return FirstAnchorMismatch("manifest", c.run.SessionAnchorFields(snapshot.Anchor(h)))
+	return c.anchorMismatch("manifest", h)
+}
+
+// anchorMismatch holds h to the session this instance is in, read under the lock: between
+// a reset's halves the run is the new game's and the session the last one's. Caller MUST
+// NOT hold updateMutex.
+func (c *Corrector) anchorMismatch(what string, h snapshot.CaptureHeader) (err error) {
+	c.world.RunSafe(func() { err = FirstAnchorMismatch(what, c.run.SessionAnchorFields(snapshot.Anchor(h))) })
+	return err
 }
 
 // VerifyCapture reports whether this instance can install a capture: whether it is
@@ -442,5 +450,5 @@ func (c *Corrector) VerifyCapture(cap snapshot.SharedCapture) error {
 		return errors.New("capture integrity hash does not match its body")
 	}
 
-	return FirstAnchorMismatch("capture", c.run.SessionAnchorFields(snapshot.Anchor(cap.Header)))
+	return c.anchorMismatch("capture", cap.Header)
 }

@@ -643,14 +643,12 @@ func (a *App) processInputTick() bool {
 // systems that handle events
 func (a *App) initScheduler() error {
 	a.frameReady = make(chan struct{}, 1)
-	var resetChan chan<- struct{}
-	a.scheduler, a.gameUpdateDone, resetChan = engine.NewScheduler(
+	a.scheduler, a.gameUpdateDone = engine.NewScheduler(
 		a.world,
 		a.ctx.TimeCtl,
 		a.world.TickInterval(),
 		a.frameReady,
 	)
-	a.ctx.ResetChan = resetChan
 	a.glue.SetScheduler(a.scheduler)
 	a.membership.SetScheduler(a.scheduler)
 	a.scribe.SetScheduler(a.scheduler)
