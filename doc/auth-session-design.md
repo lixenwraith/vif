@@ -70,7 +70,7 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   their revocation, and one loopback question for the router, which account does
   this token name. Generic, so chess can adopt it as its account service in a
   session of its own, and the game binary never names a database driver. The router
-  forwards `/vif/api/auth/` to it byte for byte, as it forwards the log stream.
+  forwards `/vif/api/auth/` to it, path and body as sent, as it forwards the log stream.
 - **D9. The store is PostgreSQL 18 in a FreeBSD jail**, reached from the guest the
   router runs in over the host's internal network, by a role that may reach the
   service's database alone, with SCRAM-SHA-256 and TLS on the hop, backed up by
@@ -158,7 +158,7 @@ What each surface checks, and what it trusts:
   carries a sign-in, per account (`-account-creates`): a bearer a native run sends
   to an https site alone, or the page's cookie. `GET /vif/api/keys` is public, the
   key the router's tickets verify under. `/vif/api/auth/*` is the identity service's,
-  forwarded byte for byte with the player's address. `network.RequestSession` shows
+  forwarded as sent, with the headers it reads and the player's address. `network.RequestSession` shows
   a refusal's message.
 - **The browser route**, `wss://<site>/vif/ws/<session-id>` (`handleSessionSocket`):
   the method, the id's syntax, the upgrade and an `Origin` that `-web-origin`
@@ -343,7 +343,7 @@ step it replaced, so an open door pays no round trip it did not pay before:
 ```
 dialer                                   door
 MsgSessionRoute                          -->
-                                         <--  MsgAuthResponse{methods, nonce, leaf}
+                                         <--  MsgAuthResponse{methods, nonce, leaves}
 MsgAuthRequest{keys, bound}              -->  an open door: done
 MsgAuthRequest{keys, bound, pass}        -->  a returning participant: done
 MsgAuthRequest{keys, bound, ticket}      -->  a fleet join: done
@@ -369,34 +369,46 @@ join handshake's two fuzz targets script them.
 Over TLS both ends bind what a dial proves, its keys and its passphrase exchange
 (§3.5), to the leaf certificate it was shown, wherever the door's question names one,
 so what a stranger who ends the dial's TLS carries on is refused there. The question
-names the door's leaf (`AuthResponse.Leaf`): the one it serves where it ends TLS
-itself (`LeafBinding`), and where its stream is a tunnel it dialed under TLS, a
-relay's or a routed game's door, the one the tunnel was shown (`leafOf`), the front
-door's, which a dial over that TLS is shown too, the site's edge serving one
-certificate on 7777 and 443. A dial shown another stops there, before it proves
-anything, and says so and what to do: join by the link the host shares, or have the
-host reopen its door (`errOtherLeaf`). A route that serves a certificate of its own
-stops every one, and so does an edge that renewed its own under a standing tunnel,
-until that tunnel is dialed anew
-([todo](todo.md#have-each-door-behind-the-router-name-the-certificate-its-dials-are-shown)).
+names the leaves its dials are shown (`AuthResponse.Leaves`, `leavesOf`), one or, at an
+edge that serves two kinds, on two routes or through a renewal, up to `MaxLeaves`:
+
+- the one the door serves where it ends TLS itself (`LeafBinding`);
+- at a door published through a router, those the router says the dial's own route shows,
+  which come with the stream it opens for that dial (`MsgTunnelOpen`), and where it says
+  none the one the door's tunnel was shown;
+- at a pod, which the router dials in the clear, those the router writes into the
+  question on its way (`RelayQuestion`) and signs into the dial's ticket
+  (`TicketBody.Leaves`), by which the pod checks the proofs (`TicketGate.Leaves`).
+
+The router knows a route's leaves by the certificate it ends TLS with there
+(`-route-cert`, `-route-selfsign`), or by the file that names an edge's (`-route-leaves`,
+§4), so two routes may show two certificates and a renewal leaves a standing tunnel as
+it is. A dial shown a leaf the question does not name stops there, before it proves
+anything, and says so and what to do: join by the link it was given, or tell the site,
+whose file lacks the certificate, or the host, whose door bound to its tunnel's leaf
+takes the new one as it reopens (`errOtherLeaf`). A dial that only watches through the
+router proves nothing that admits it, and is asked over no leaf.
+
 The dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag
-does: `leaf`, to the leaf it was shown; `declined`, shown one where the question
-names none; nothing, shown none, over tcp and ws and from a page, which reads no
-leaf. Both ends take the digest of the claim and the leaf (`exchangeBinding`): the
-door refuses `leaf` where it has none and `declined` where it has one
-(`DoorBinding`), and a claim flipped or stripped on the way fails the proof, so a
-machine in the middle cannot have both ends skip binding where the dial can bind. A
-door that sees no TLS, as a pod behind a front door that ends it, takes a dial shown
-a leaf as declined, its proofs unbound: that dial goes by the certificate it takes, the
-one `-ca` or the site's pin names, else one the system trusts or a self-signed one as
-it is (`dialTLS`). A page's dial is unbound too, its browser's check of the
+does: `leaf`, to the leaf it was shown, which it names (`AuthRequest.Leaf`); `declined`,
+shown one where the question names none; nothing, shown none, over tcp and ws and from a
+page, which reads no leaf. Both ends take the digest of the claim and the leaf
+(`exchangeBinding`): the door refuses `leaf` where it names not that one and `declined`
+where it names any (`DoorBinding`), and a claim flipped or stripped on the way fails the
+proof, so a machine in the middle cannot have both ends skip binding where the dial can
+bind. A door that knows no leaf, as a pod whose router names none, takes a dial shown one
+as declined, its proofs unbound: that dial goes by the certificate it takes, the one `-ca`
+or the site's pin names, else one the system trusts or a self-signed one as it is
+(`dialTLS`). A page's dial is unbound too, its browser's check of the
 certificate standing in. The leaf is read from under a websocket (`tlsOf`), stopping
 at the `*tls.Conn`, which has a `NetConn` of its own.
 
 Through the router (D5) the same frames run end to end, the router placing itself
 between the question and the answer for one frame each way (`tcpRouter.exchange`): it
-reads the dialer's answer, checks its proofs over the leaf the question named, its
-own stream showing it none behind an edge, forwards a pass whole, and turns a sign-in
+names this route's leaves in a pod's question, reads the dialer's answer, checks its
+proofs over the leaves the question named, its own stream showing it none behind an
+edge, forwards a pass whole, with a ticket beside it only to say what the dial was shown,
+and turns a sign-in
 or nothing into a ticket (§3.6), every other field going on as the dial wrote it, one
 its build does not know among them (`RelayAnswer`); a passphrase door's later steps
 it splices. A stand-in pod in a test hands its connection to `HostAcceptor` whole,
@@ -529,15 +541,15 @@ passphrases against offline, at Argon2's cost a guess: a generated code is past
 guessing, a chosen phrase must be long. A door published through the router is
 reached over the front door, and holds its tunnel open over it, under TLS to the
 site's edge where TLS fronts it (`vifs://`) and plaintext where none does: it serves
-no certificate of its own there, and binds to the one its tunnel is shown, the
-edge's or the router's own, or, where no TLS fronts it, to none (§4). The KDF's cost
+no certificate of its own there, and binds to the one the dial was shown, the edge's or
+the router's own, as §3.3 has it, or, where no TLS fronts it, to none (§4). The KDF's cost
 on a page and a phone is a reading still to take (§9).
 
 ### 3.6 Admission tickets and accounts
 
 The router mints tickets in band (D5), signed by a key it alone holds, with
-`SignTicket`: the session, the door, the kind, the subject, the dialer's key and a
-minute. A pod verifies it with the public key its Job's arguments carry
+`SignTicket`: the session, the door, the kind, the subject, the dialer's key, what a pod's
+dial was shown (§3.3) and a minute. A pod verifies it with the public key its Job's arguments carry
 (`-admit ticket:<key>`), holds its session to the pod's own name, spends its id
 once (`SpentTickets`) and checks the dialer's proof over the key the ticket names. The
 name a door's run publishes under is that run's own word, so a ticket for a dial placed
@@ -611,7 +623,8 @@ The router asks introspection which account a sign-in names (`identityClient`),
 from a native dial's answer over TLS (`AuthRequest.SignIn`, `Config.SignIn`, shown to
 a door whose certificate proved it the host dialed alone: `Config.DoorVerified`) or a
 page's `vif_sign_in` cookie, and the ticket names the
-account (`acct:<id>`) and its name; the token is stripped before the pod, and an
+account (`acct:<id>`) and its name; the token is stripped before the pod, by a router that
+signs no ticket too, and an
 unknown token or a silent service mints an anonymous ticket. A request's sign-in is
 read by auth's `bearer.Token`, a Bearer credential never passed over for the cookie
 and neither taken twice, and the service is asked only about a token of the shape it
@@ -671,7 +684,10 @@ at the router, whose tables hold eight keys for each player its ceiling carries
   and the address's charge is given back, so a player behind a shared address is
   held to its own budget.
 - **Creates**: `-client-creates` per address and `-account-creates` per account, each
-  a `-first-join` window; a refused or full-fleet request spends none.
+  a `-first-join` window; a refused or full-fleet request spends none. An address's
+  attempts are budgeted apart and never given back, `NetworkAdmitBurst` a
+  `NetworkAdmitWindow`, before the identity service is asked whose the sign-in is, and a
+  full fleet is answered from the reading its list requests share.
 - **At a pod**: every dial arrives from the node's address, so a pod run with
   `-admit ticket` spends no address budget and charges the ticket's subject, the
   player the router named; a pass, a participant's own redial, spends none.
@@ -688,7 +704,9 @@ at the router, whose tables hold eight keys for each player its ceiling carries
   where these end their oldest row: the site's doors stay open, its sign-ins close.
 
 A refusal names what it budgeted, "this account" or "this address", with how long
-to wait.
+to wait. Its record, at a run's doors, at its peer port and, for an account's, at the
+router, is the first of a window an address and then a count as the window ends
+(`link.Tally`); the router records no dial past its address's budget.
 
 ## 4. The router and the deployment
 
@@ -696,11 +714,21 @@ to wait.
   node's 7777 with `proxy_protocol on`; the router reads one PROXY header before
   the route frame (`-route-proxy-protocol`, refusing a connection without one), the
   v1 text line nginx writes or the v2 binary header HAProxy does, and keys its
-  budgets on the address it names. Whoever writes that header names the address, so
-  `-route-proxy-from` names the edge and a dial from any other peer is closed. A deployment with no such edge gives the router
-  `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends TLS itself; the
+  budgets on the address it names. Whoever writes that header names the address, so the
+  router starts only with its edge named (`-route-proxy-from`), and closes a dial from any
+  other peer; `any` says that nothing but the edge reaches it. A deployment with no such
+  edge gives the router `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends
+  TLS itself; the
   game's `vifs://` dials TLS with the system's roots or what `-ca` names, as a wss door
   is dialed, or pins the fingerprint the sessions API carries.
+- A native dial binds what it proves to the certificate it was shown (§3.3), so the
+  router is told what an edge that ends TLS serves: `-route-leaves` names a file of
+  `sha256:<hex>` lines, one a certificate, read for each dial. Whatever renews the edge's
+  certificate adds the next one's line before the edge serves it and drops the last one's
+  after, each a new file moved into place. A line missing stops native dials; a file that
+  is not whole, malformed or naming none, leaves the last whole reading standing, with a
+  record; and with no file at all a pod's go unbound and a published door's bind to its
+  tunnel's leaf. The route it ends TLS on itself needs none.
 - The ticket key is a file in `/etc/vif-router`, `root:vif-router` 0640 as
   `router.env` is, made once on the node (`vif-router keygen`) by the first install
   ([Deploying §11](kube-docker-deploy.md#11-the-router)) and by
@@ -735,8 +763,8 @@ to wait.
   the SQL, the schema migrations and the backup script. A deployment too small for a
   jail gives it `-store-file` instead: one JSON file under its state directory, the
   same operator commands, the same routes to the router.
-- The router forwards `/vif/api/auth/` byte for byte (`log_proxy.go`'s shape) with
-  the player's address in `-client-address-header`, and asks introspection once per
+- The router forwards `/vif/api/auth/`, its path and body as sent and of its headers
+  those the service reads, with the player's address in `-client-address-header`, and asks introspection once per
   account ticket. A page's sign-in is a cookie scoped to `/vif/`, which the
   `/vif/ws/` upgrade carries, and the router mints from a cookie only on an upgrade
   whose `Origin` is the site's, the first `-web-origin` lists.
@@ -792,8 +820,9 @@ The threats, and the part that meets each:
 2. A machine in the middle of a self-signed door or of the router's TLS: key proofs
    and a passphrase exchange bound to the leaf both ends were shown, the dial's claim
    of how it bound under each (§3.3), so nothing it carries on admits it at a door that
-   sees its TLS; a pod sees none, and `-ca` or the site's pin is what a native dial
-   holds the certificate there to, a browser's check what a page's is held to. The
+   sees its TLS, or at a pod whose router says what its route shows; where the router names
+   none, `-ca` or the site's pin is what a native dial holds the certificate there to, a
+   browser's check what a page's is held to. The
    door itself is authenticated by the exchange alone, which a dial given its
    session's passphrase requires (§3.5).
 3. A stranger in a session whose link leaked, and a dropped player coming back:
@@ -907,8 +936,8 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   loopback request, 170 a second at that rate and nothing at steady state, since a
   sign-in lasts 30 days.
 - **Splices.** Each placed connection costs three goroutines and two 4 KiB copy
-  buffers (`spliceBuffer`), 21 KiB on the front door and 42 on the browser route as
-  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 210 to 420 MiB at
+  buffers (`spliceBuffer`), 25 KiB on the front door and 43 on the browser route as
+  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 240 to 420 MiB at
   10,000; through 32 KiB buffers it held 81 and 97. The `stallBounded` wrapper keeps
   Go from its kernel `splice(2)` path between two TCP sockets: moving the stall
   deadline off the writer would run a pod's copies in the kernel with no user buffer,
@@ -922,10 +951,13 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   bytes a key; the identity service's `ScramServer` holds 4096 handshakes of
   30 s and every credential (10,000 at about 150 bytes is 1.5 MiB); its PostgreSQL
   pool is ten connections. All in the tens of megabytes together.
-- **The budget**: the router under 1 GiB at 10,000 connections with the edge
-  terminating TLS, the identity service under 256 MiB, PostgreSQL in its jail, and
-  the pods what remains, about 6 GiB, twelve sessions at 480 MiB each; past them
-  the site offers a hosted session through a player's door.
+- **The budget**: the router holds under 1 GiB at 10,000 quiet connections with the edge
+  terminating TLS, and is charged more, since each on a door is charged the 64 KiB
+  window its stream may hold: 898 MiB of ceiling on the front door and 1,055 on the
+  browser route, which a unit limit of 1.6 to 1.9 GiB gives. The identity service takes
+  under 256 MiB, PostgreSQL is in its jail, and the pods have what remains, about 5 GiB,
+  ten sessions at 480 MiB each; past them the site offers a hosted session through a
+  player's door.
 
 A projection is not a result: the readings are [the todo's](todo.md#take-the-auth-readings).
 
@@ -976,7 +1008,7 @@ The session layer, `internal/network`:
 
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,
-  `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leafOf`, `exchangeBinding`,
+  `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leavesOf`, `exchangeBinding`,
   `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
 - `protocol.go`: the kinds, `MsgAuthRequest`, `MsgAuthResponse`, `MsgSessionRoute`,
   `MsgConnect`/`MsgAck`, the tunnel's kinds.

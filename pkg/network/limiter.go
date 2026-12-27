@@ -295,3 +295,43 @@ func (l *Limiter) grow() {
 	}
 	l.ring, l.head = ring, 0
 }
+
+// Tally holds a repeated record to one a key in each window: the first is written, and a
+// window that held others back ends by telling how many. It keeps rows windows open at
+// most, the last shared by every key past the others and by the zero key.
+type Tally struct {
+	window time.Duration
+	rows   int
+
+	mu   sync.Mutex
+	held map[BudgetKey]int // by open window, the records held back in it
+}
+
+func NewTally(window time.Duration, rows int) *Tally {
+	return &Tally{window: window, rows: rows, held: make(map[BudgetKey]int)}
+}
+
+// First reports whether this record opens k's window, and is its caller's to write. If
+// others follow it there, more is told how many, once, as the window ends.
+func (t *Tally) First(k BudgetKey, more func(n int)) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, open := t.held[k]; !open && len(t.held) >= t.rows-1 {
+		k = BudgetKey{}
+	}
+	if _, open := t.held[k]; open {
+		t.held[k]++
+		return false
+	}
+	t.held[k] = 0
+	time.AfterFunc(t.window, func() {
+		t.mu.Lock()
+		n := t.held[k]
+		delete(t.held, k)
+		t.mu.Unlock()
+		if n > 0 {
+			more(n)
+		}
+	})
+	return true
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,46 +11,63 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
 type fakeSessionAllocator struct {
 	created   session
 	sessions  []session
 	requested sessionRequest
+	given     fleetLimits // what the last create was held to
+	creates   int
 	bounds    fleetLimits
+	limitsAsk int // walks of the scenario volume, which limits is
 	podIP     string
 	createErr error
 	listErr   error
 	readyErr  error
 	routeErr  error
 	lists     int
-	room      int          // what a create is checked against
+	full      bool         // no room for a create
 	kept      string       // the session it keeps standing
 	starting  atomic.Int32 // lookups left that find the kept one being made anew
 }
 
-func (f *fakeSessionAllocator) createSession(_ context.Context, req sessionRequest) (session, error) {
-	f.requested = req
+func (f *fakeSessionAllocator) createSession(_ context.Context, req sessionRequest, bounds fleetLimits) (session, error) {
+	f.creates++
+	f.requested, f.given = req, bounds
 	return f.created, f.createErr
 }
 
-func (f *fakeSessionAllocator) limits() fleetLimits { return f.bounds }
+func (f *fakeSessionAllocator) limits() fleetLimits {
+	f.limitsAsk++
+	return f.bounds
+}
 
 func (f *fakeSessionAllocator) listSessions(context.Context) ([]session, error) {
 	f.lists++
 	return slices.Clone(f.sessions), f.listErr // each reading its own, as the allocator's is
 }
 
-func (f *fakeSessionAllocator) sessionsRoom(context.Context) (int, error) { return f.room, nil }
+func (f *fakeSessionAllocator) sessionsRoom(context.Context) (int, error) {
+	if f.full {
+		return 0, nil
+	}
+	return 1, nil
+}
 
 func (f *fakeSessionAllocator) ready(context.Context) error { return f.readyErr }
 
@@ -90,15 +108,30 @@ func TestPostSession(t *testing.T) {
 	}
 }
 
-func TestPostSessionRejectsFields(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", strings.NewReader(`{"image":"arbitrary"}`))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-
-	testServer(&fakeSessionAllocator{}).ServeHTTP(response, request)
-
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+// TestARequestsBodyIsOneObjectOfItsOwnFields: every route that takes a body refuses one
+// that is no object, names a field the route has none of, or holds anything after it.
+func TestARequestsBodyIsOneObjectOfItsOwnFields(t *testing.T) {
+	const session = `"session":"0123456789abcdef"`
+	for path, fields := range map[string]string{"/vif/api/sessions": `"players":2`, "/admin/sessions": `"hold":true`,
+		"/admin/announce": `"text":"Hello",` + session, "/admin/drop": session} {
+		ask := func(body string) int {
+			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			request.RemoteAddr = "127.0.0.1:4000"
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			testServer(&fakeSessionAllocator{}).ServeHTTP(response, request)
+			return response.Code
+		}
+		whole := "{" + fields + "}"
+		if got := ask(" " + whole + "\n"); got == http.StatusBadRequest {
+			t.Errorf("%s refused %s", path, whole)
+		}
+		for _, body := range []string{whole + "}", whole + "]", whole + whole, "[" + whole + "]", "null",
+			"{" + fields + `,"image":"arbitrary"}`, whole + strings.Repeat(" ", maxCreateBody) + "x"} {
+			if got := ask(body); got != http.StatusBadRequest && got != http.StatusRequestEntityTooLarge {
+				t.Errorf("%s answered %d to %.80s", path, got, body)
+			}
+		}
 	}
 }
 
@@ -140,7 +173,7 @@ func TestGetSessionsAlwaysReturnsArray(t *testing.T) {
 
 	want := `{"sessions":[],"limits":{"players_max":4,"players_default":4,"bots_max":0,` +
 		`"log_levels":["info"],"log_level_default":"info","size_default":"first","scenarios":["fighter"],` +
-		`"sessions_max":0,"sessions_room":0,"doors":0,"doors_max":0,"spectators_max":0,` +
+		`"sessions_max":0,"sessions_room":1,"doors":0,"doors_max":0,"spectators_max":0,"spectators_per_address":0,"client_joins":0,` +
 		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0},"create_wait_s":0}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
@@ -251,8 +284,8 @@ func TestATerminalIsOfferedTheScenariosTheFleetHolds(t *testing.T) {
 
 // TestSessionCreationIsBudgetedPerAddress: a create spends its address's budget,
 // one that started nothing (a full fleet) gives it back, another address is
-// unaffected, a request the edge did not attribute is bounded by the edge alone,
-// and a refusal names the seconds left in the window.
+// unaffected, a request naming no address spends its peer's, and a refusal names the
+// seconds left in the window.
 func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 	backend := &fakeSessionAllocator{created: session{ID: "abc"}}
 	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
@@ -263,11 +296,12 @@ func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 		full   bool
 		want   int
 	}{
-		{"192.0.2.1", true, http.StatusServiceUnavailable},
-		{"192.0.2.1", false, http.StatusCreated},
-		{"192.0.2.1", false, http.StatusTooManyRequests},
-		{"192.0.2.2", false, http.StatusCreated},
+		{"198.51.100.1", true, http.StatusServiceUnavailable},
+		{"198.51.100.1", false, http.StatusCreated},
+		{"198.51.100.1", false, http.StatusTooManyRequests},
+		{"198.51.100.2", false, http.StatusCreated},
 		{"", false, http.StatusCreated},
+		{"", false, http.StatusTooManyRequests},
 	} {
 		backend.createErr = nil
 		if tc.full {
@@ -284,6 +318,157 @@ func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 		}
 		if after, _ := strconv.Atoi(response.Header().Get("Retry-After")); tc.want == http.StatusTooManyRequests && (after < 1 || after > 90) {
 			t.Errorf("request %d was told to wait %q, want the window's seconds left", i+1, response.Header().Get("Retry-After"))
+		}
+	}
+}
+
+// TestACreatesAttemptsAreCountedPerAddress: an address asks for so many creates a
+// minute whatever came of them, and one past it is refused as a spent create is,
+// before the identity service is asked whose its sign-in is; another address's are its
+// own, and a deployment with no client address counts none.
+func TestACreatesAttemptsAreCountedPerAddress(t *testing.T) {
+	var asked atomic.Int32
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte(`{"account":null}`))
+	}))
+	t.Cleanup(service.Close)
+	accounts, err := newIdentityClient(service.URL, service.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := func(header string) *apiServer {
+		api := newAPIServer(&fakeSessionAllocator{createErr: errFleetFull}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+			allocatorConfig{Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: header, ClientCreates: 1, AccountCreates: 1}, nil, nil)
+		api.accounts = accounts
+		return api
+	}
+	create := func(api *apiServer, player string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
+		request.Header.Set("X-Real-IP", player)
+		request.Header.Set("Authorization", "Bearer "+signIn())
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	named, unnamed := server("X-Real-IP"), server("")
+	for i := range parameter.NetworkAdmitBurst {
+		if got := create(named, "192.0.2.1"); got.Code != http.StatusServiceUnavailable {
+			t.Fatalf("attempt %d answered %d, want the full fleet's", i+1, got.Code)
+		}
+	}
+	before := asked.Load()
+	past := create(named, "192.0.2.1")
+	after, _ := strconv.Atoi(past.Header().Get("Retry-After"))
+	if past.Code != http.StatusTooManyRequests || !strings.Contains(past.Body.String(), `"code":"create_budget"`) || after < 1 || after > 60 {
+		t.Fatalf("an attempt past the address's answered %d, Retry-After %d: %s", past.Code, after, past.Body)
+	}
+	if asked.Load() != before {
+		t.Fatal("the identity service was asked about an attempt past the address's")
+	}
+	list, listed := httptest.NewRequest(http.MethodGet, "/vif/api/sessions", nil), httptest.NewRecorder()
+	list.Header.Set("X-Real-IP", "192.0.2.1")
+	named.ServeHTTP(listed, list)
+	var said sessionsResponse
+	if err := json.Unmarshal(listed.Body.Bytes(), &said); err != nil || said.CreateWait < 1 || said.CreateWait > 60 {
+		t.Fatalf("the list tells an address past its attempts to wait %d s, %v", said.CreateWait, err)
+	}
+	if other := create(named, "192.0.2.2"); other.Code != http.StatusServiceUnavailable {
+		t.Fatalf("another address's first attempt answered %d", other.Code)
+	}
+	for range parameter.NetworkAdmitBurst + 1 {
+		if got := create(unnamed, "192.0.2.1"); got.Code != http.StatusServiceUnavailable {
+			t.Fatalf("an attempt where no client address is named answered %d", got.Code)
+		}
+	}
+}
+
+// TestAFullFleetIsAnsweredFromItsReading: a create the last reading of the fleet has no
+// room for is refused by it, no create begun and no budget spent.
+func TestAFullFleetIsAnsweredFromItsReading(t *testing.T) {
+	backend := &fakeSessionAllocator{created: session{ID: "abc"}, full: true}
+	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
+		Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: "X-Real-IP", ClientCreates: 1,
+	}, nil, nil)
+	create := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
+		request.Header.Set("X-Real-IP", "192.0.2.1")
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	for range 2 {
+		if got := create(); got.Code != http.StatusServiceUnavailable || !strings.Contains(got.Body.String(), `"code":"fleet_full"`) {
+			t.Fatalf("a create in a full fleet answered %d %s", got.Code, got.Body)
+		}
+	}
+	if backend.creates != 0 || backend.lists != 1 {
+		t.Fatalf("two creates in a full fleet began %d and read the fleet %d times; want none begun and one reading", backend.creates, backend.lists)
+	}
+	backend.full = false
+	api.forgetFleet()
+	if got := create(); got.Code != http.StatusCreated {
+		t.Fatalf("the address's create once the fleet had room answered %d; want its budget unspent", got.Code)
+	}
+}
+
+// TestACreateIsHeldToTheReadingAListShows: a create, an operator's too, is held to the
+// limits the last reading of the fleet named, walking the scenario volume no second
+// time, and one whose reading failed is Kubernetes's to answer for, none begun.
+func TestACreateIsHeldToTheReadingAListShows(t *testing.T) {
+	for _, path := range []string{"/vif/api/sessions", "/admin/sessions"} {
+		backend := &fakeSessionAllocator{bounds: fleetLimits{PlayersMax: 7}}
+		api := testServer(backend)
+		ask := func(method, path string) *httptest.ResponseRecorder {
+			request := httptest.NewRequest(method, path, nil)
+			request.RemoteAddr = "127.0.0.1:4000"
+			response := httptest.NewRecorder()
+			api.ServeHTTP(response, request)
+			return response
+		}
+		ask(http.MethodGet, "/vif/api/sessions")
+		if got := ask(http.MethodPost, path); got.Code != http.StatusCreated || backend.given.PlayersMax != 7 || backend.limitsAsk != 1 {
+			t.Errorf("a create at %s answered %d, held to %d players after %d walks of the volume; want the list's 7 and its one walk",
+				path, got.Code, backend.given.PlayersMax, backend.limitsAsk)
+		}
+		backend.listErr = errors.New("list Jobs: refused")
+		if got := ask(http.MethodPost, path); got.Code != http.StatusBadGateway ||
+			!strings.Contains(got.Body.String(), `"code":"kubernetes_error"`) || backend.creates != 1 {
+			t.Errorf("a create at %s whose reading failed answered %d %s with %d begun", path, got.Code, got.Body, backend.creates)
+		}
+	}
+}
+
+// TestTheClientAddressIsBelievedFromTheEdgeAlone: a request's address is the header's
+// only where the edge, or the node's own loopback, sent it, any peer being the edge
+// where none is named; every other request is its peer's, but the node's own, which
+// is nobody's, as is any with no header configured.
+func TestTheClientAddressIsBelievedFromTheEdgeAlone(t *testing.T) {
+	edge := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
+	for name, tc := range map[string]struct {
+		edge   []netip.Prefix
+		header string
+		peer   string
+		named  []string
+		want   string
+	}{
+		"the edge's":                     {edge, "X-Real-IP", "203.0.113.7:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"the edge's, a dual-stack peer":  {edge, "X-Real-IP", "[::ffff:203.0.113.7]:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"the node's own":                 {edge, "X-Real-IP", "127.0.0.1:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"none from the node":             {edge, "X-Real-IP", "127.0.0.1:4000", nil, "<nil>"},
+		"another peer's":                 {edge, "X-Real-IP", "192.0.2.50:4000", []string{"198.51.100.1"}, "192.0.2.50:4000"},
+		"any peer's where none is named": {nil, "X-Real-IP", "192.0.2.50:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"none from the edge":             {edge, "X-Real-IP", "203.0.113.7:4000", nil, "203.0.113.7:4000"},
+		"two from the edge":              {edge, "X-Real-IP", "203.0.113.7:4000", []string{"198.51.100.1", "198.51.100.2"}, "203.0.113.7:4000"},
+		"one where no header is read":    {edge, "", "203.0.113.7:4000", []string{"198.51.100.1"}, "<nil>"},
+	} {
+		api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+			allocatorConfig{ClientAddressHeader: tc.header}, nil, nil)
+		api.edge = tc.edge
+		request := httptest.NewRequest(http.MethodGet, "/vif/api/sessions", nil)
+		request.RemoteAddr, request.Header["X-Real-Ip"] = tc.peer, tc.named
+		if got := fmt.Sprint(api.clientAddr(request)); got != tc.want {
+			t.Errorf("%s address reads as %s, want %s", name, got, tc.want)
 		}
 	}
 }
@@ -454,8 +639,8 @@ func introspecting(t *testing.T, accounts map[string]string) *identityClient {
 
 // TestAnAccountRequestCarriesThePlayersAddress: the identity service budgets by the
 // address the router names in the header the edge wrote, the player's, one value and a
-// valid one; a request the edge named no single address on carries none, never the
-// client's own.
+// valid one, whatever the request's Connection names; a request the edge named no
+// single address on carries its peer's, never the client's own.
 func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
 	seen := make(chan []string, 1)
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -469,9 +654,13 @@ func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
 	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
 		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
 	api.serveAccounts(client)
+	hopByHop := ""
 	ask := func(addresses ...string) []string {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodPost, authPrefix+"login", strings.NewReader("{}"))
+		if hopByHop != "" {
+			request.Header.Set("Connection", hopByHop)
+		}
 		for _, a := range addresses {
 			request.Header.Add("X-Real-IP", a)
 		}
@@ -481,8 +670,73 @@ func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
 	if got := ask("203.0.113.9"); !slices.Equal(got, []string{"203.0.113.9"}) {
 		t.Fatalf("the identity service was named %q as the player; want the address the edge wrote", got)
 	}
-	if got := ask("203.0.113.9", "198.51.100.7"); len(got) != 0 {
-		t.Fatalf("a request naming two addresses reached the identity service as %q; want none", got)
+	if got := ask("203.0.113.9", "198.51.100.7"); !slices.Equal(got, []string{"192.0.2.1"}) {
+		t.Fatalf("a request naming two addresses reached the identity service as %q; want its peer's", got)
+	}
+	hopByHop = "X-Real-IP"
+	if got := ask("203.0.113.9"); !slices.Equal(got, []string{"203.0.113.9"}) {
+		t.Fatalf("a request whose Connection names the header reached the identity service as %q; want the player's address", got)
+	}
+}
+
+// TestAnAccountRequestIsForwardedAsFarAsItIsRead: the identity service is sent the
+// headers it reads, a body no longer than it takes, and a path that means what it
+// spells, no other request reaching it.
+func TestAnAccountRequestIsForwardedAsFarAsItIsRead(t *testing.T) {
+	type request struct {
+		path, body string
+		header     http.Header
+	}
+	seen := make(chan request, 8) // more than are sent, so one let through is told of and not waited on
+	service := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // cut off as it was read
+		}
+		r.Header.Del("Content-Length")
+		seen <- request{r.URL.Path, string(body), r.Header}
+	}))
+	t.Cleanup(service.Close)
+	client, err := newIdentityClient(service.URL, service.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
+	api.serveAccounts(client)
+	ask := func(path string, body io.Reader, header http.Header) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, body)
+		for _, name := range playersHeaders {
+			r.Header.Set(name, "198.51.100.1")
+		}
+		for name, values := range header {
+			r.Header[name] = values
+		}
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, r)
+		return response
+	}
+	read := http.Header{"Content-Type": {"application/json"}, "Authorization": {"Bearer " + signIn()},
+		"Cookie": {signInCookie + "=" + signIn()}, "X-Real-Ip": {"198.51.100.1"}}
+	most := strings.Repeat("x", identityBodyMax)
+	if got := ask(authPrefix+"login", strings.NewReader(most), read); got.Code != http.StatusOK {
+		t.Fatalf("a request within the bounds answered %d %s", got.Code, got.Body)
+	}
+	if got := <-seen; got.path != authPrefix+"login" || got.body != most || !reflect.DeepEqual(got.header, read) {
+		t.Fatalf("the service was sent %s, %d bytes and %v; want what the player sent and %v", got.path, len(got.body), got.header, read)
+	}
+	for name, body := range map[string]io.Reader{"named": strings.NewReader(most + "x"), "unnamed": struct{ io.Reader }{strings.NewReader(most + "x")}} {
+		if got := ask(authPrefix+"login", body, read); got.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("a body past the bound, its length %s, answered %d", name, got.Code)
+		}
+	}
+	for _, path := range []string{authPrefix + "%2e%2e/%2e%2e/introspect", authPrefix + "log%69n", authPrefix + "sign-ins%2Fx"} {
+		if got := ask(path, nil, read); got.Code != http.StatusNotFound {
+			t.Errorf("%s answered %d, want no such route", path, got.Code)
+		}
+	}
+	if len(seen) != 0 {
+		t.Errorf("the service was sent %+v", <-seen)
 	}
 }
 
@@ -572,6 +826,62 @@ func TestTheBrowserRouteRefusesEverythingButAnUpgradeFromItsOrigin(t *testing.T)
 	}
 }
 
+// TestTheAPIsConnectionsAreCounted: a connection of the API's listener holds one of the
+// ceiling's descriptors from its opening to its close, one past them is closed, whatever
+// bytes are charged, and one the browser route takes over is given back, that route
+// charging it as a player's.
+func TestTheAPIsConnectionsAreCounted(t *testing.T) {
+	api := testWebServer(&fakeSessionAllocator{})
+	whole := newCeiling(1<<20, 2)
+	api.carryUnder(whole)
+	server := httptest.NewUnstartedServer(api)
+	server.Config.ConnState = api.countConn
+	api.ws.origin = "http://" + server.Listener.Addr().String()
+	server.Start()
+	t.Cleanup(server.Close)
+	open := func(want int64) { // waits until want are charged
+		t.Helper()
+		eventually(t, fmt.Sprintf("a count of %d connections", want), func() bool { return whole.open.Load() == want })
+	}
+	dial := func() net.Conn {
+		t.Helper()
+		conn, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		return conn
+	}
+	answers := func(conn net.Conn) bool {
+		_, _ = io.WriteString(conn, "GET /healthz HTTP/1.1\r\nHost: router\r\n\r\n")
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		return err == nil && response.StatusCode == http.StatusOK
+	}
+	_, _ = whole.charge(1, 0)
+	whole.bound(0, 2) // more carried than there is room for, as memory runs short
+	first := dial()
+	open(1)
+	second := dial()
+	open(2)
+	if past := dial(); answers(past) {
+		t.Fatal("a connection past the ceiling's descriptors was answered")
+	}
+	if !answers(first) || whole.open.Load() != 2 {
+		t.Fatalf("a connection within them was not answered, %d charged", whole.open.Load())
+	}
+	_ = second.Close()
+	open(1)
+	socket, err := websocket.Dial(t.Context(), "ws://"+server.Listener.Addr().String()+wsRoutePrefix+routedID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = socket.Close() })
+	open(1)
+	_ = first.Close()
+	open(0)
+}
+
 // TestTheListingSaysWhatRoomTheRouterHas: the listing's limits carry the fleet's
 // size, the doors, and what the router's ceiling has charged, a door's control
 // connection among it, and has room for, each kind counted at its dearest; with no
@@ -607,14 +917,14 @@ func TestTheListingSaysWhatRoomTheRouterHas(t *testing.T) {
 		t.Fatalf("an idle router lists %+v", got)
 	}
 
-	release, err := whole.take(carryPlayer, true, false)
+	release, err := whole.take(carryPlayer, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := publish(); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !strings.Contains(err.Error(), carryFull) {
 		t.Fatalf("a publication with no room for a guest was answered %v", err)
 	}
-	if got := limits(); got.Doors != 1 || got.DoorsMax != 1 || got.Carried != doorCost+player || got.PlayersRoom != 0 || got.SpectatorsRoom != 1 {
+	if got := limits(); got.Doors != 1 || got.DoorsMax != 1 || got.Carried != doorCost+player+carryKinds[carryPlayer].door || got.PlayersRoom != 0 || got.SpectatorsRoom != 1 {
 		t.Fatalf("a router with room for a spectator alone lists %+v", got)
 	}
 	release()

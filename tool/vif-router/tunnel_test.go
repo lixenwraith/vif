@@ -109,7 +109,7 @@ func TestTheFrontDoorPlacesADialOnAPublishedDoor(t *testing.T) {
 	if _, err := conn.Write([]byte("ping")); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	buf := make([]byte, 4)
 	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ping" {
 		t.Fatalf("read back %q, %v; want the door's echo", buf, err)
@@ -168,7 +168,7 @@ func TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces(t *testing.T) {
 		t.Cleanup(func() { _ = conn.Close() })
 		_ = link.NewMessage(network.MsgSessionRoute, []byte(id)).Encode(conn)
 		_, _ = conn.Write([]byte("ping"))
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		opened(t, conn)
 		if buf := make([]byte, 4); func() error { _, err := io.ReadFull(conn, buf); return err }() != nil {
 			t.Fatalf("dial %d on a routed game of three seats was not placed", n+1)
 		}
@@ -179,9 +179,9 @@ func TestARoutedGameCarriesAsManyConnectionsAsItsRosterHasPlaces(t *testing.T) {
 }
 
 // echoDoor runs tunnel, a door published at a front door, until the test ends, each
-// stream the router opens on it echoing what follows its route frame, as a game
-// carries a guest, the name it read sent to names where given; it returns once the
-// door is published.
+// stream the router opens on it speaking first (opening) and echoing what follows its
+// route frame, as a game carries a guest, the name it read sent to names where given;
+// it returns once the door is published.
 func echoDoor(t *testing.T, tunnel *network.DoorTunnel, names chan<- string) {
 	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
@@ -197,6 +197,7 @@ func echoDoor(t *testing.T, tunnel *network.DoorTunnel, names chan<- string) {
 			if names != nil {
 				names <- name
 			}
+			_ = opening().Encode(conn)
 			_, _ = io.Copy(conn, conn)
 		}, nil)
 	}()
@@ -576,8 +577,9 @@ func TestDoorsPerAddressCountAnIPv6SlashSixtyFourAsOne(t *testing.T) {
 }
 
 // TestTheRoutersCeilingChargesARoutedGamesDials: a dial on a routed game, a player's
-// or a spectator's, is charged to the router's ceiling as one on a pod is, and one
-// past it is refused as the router's own before the host is asked for a stream.
+// or a spectator's, is charged to the router's ceiling as one on a pod is, a player's
+// the window its door's stream may hold beside, and one past it is refused as the
+// router's own before the host is asked for a stream.
 func TestTheRoutersCeilingChargesARoutedGamesDials(t *testing.T) {
 	whole := newCeiling(doorCost+carryKinds[carryPlayer].browser+carryKinds[carryPlayer].door, 0)
 	addr, _ := startDoorFrontDoor(t, startPod(t), 4, whole, routesGames, func(r *tcpRouter) { r.audiences = newAudiences(8, 0) })
@@ -586,11 +588,14 @@ func TestTheRoutersCeilingChargesARoutedGamesDials(t *testing.T) {
 	if err := ans.Refused(); err != nil {
 		t.Fatal(err)
 	}
-	release, err := whole.take(carryPlayer, true, false)
+	release, err := whole.take(carryPlayer, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
+	if beside := whole.used.Load() - doorCost - carryKinds[carryPlayer].browser; beside < parameter.NetworkTunnelStreamWindow {
+		t.Fatalf("a player's stream on a door is charged %d bytes, and holds up to %d", beside, parameter.NetworkTunnelStreamWindow)
+	}
 	if err := join(addr, ans.ID); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !strings.Contains(err.Error(), carryFull) {
 		t.Fatalf("a player past the ceiling dialing a routed game: %v; want the router's own refusal", err)
 	}

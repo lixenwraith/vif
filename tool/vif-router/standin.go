@@ -168,7 +168,7 @@ func standServe(conn net.Conn, ticketed func()) error {
 	if answer.Type != network.MsgAuthRequest || json.Unmarshal(answer.Payload, &ans) != nil {
 		return fmt.Errorf("the dial answered with message %#x", answer.Type)
 	}
-	binding, err := network.DoorBinding(ans.Bound, nil)
+	binding, err := network.DoorBinding(ans.Bound, ans.Leaf)
 	if err == nil {
 		_, err = network.VerifyProofs(ans.Keys, nonce, binding)
 	}

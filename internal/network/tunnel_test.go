@@ -1,6 +1,7 @@
 package network
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -24,9 +25,10 @@ import (
 // publication becomes a control connection, and a route frame opens a stream on the
 // one of the door it names, which the dial is spliced to.
 type doorRouter struct {
-	addr string
-	hub  *TunnelHub
-	open time.Duration
+	addr   string
+	hub    *TunnelHub
+	open   time.Duration
+	leaves [][]byte // what it says a dial's route shows it
 }
 
 func startDoorRouter(t *testing.T, max int) *doorRouter {
@@ -64,7 +66,7 @@ func (r *doorRouter) place(conn net.Conn) {
 			r.hub.Serve(d)
 		}
 	case MsgSessionRoute:
-		upstream, session, err := r.hub.Open(string(first.Payload), r.open)
+		upstream, session, err := r.hub.Open(string(first.Payload), r.open, r.leaves...)
 		if err != nil {
 			RefuseJoin(conn, err, time.Second)
 			_ = conn.Close()
@@ -176,6 +178,41 @@ func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 	}
 }
 
+// TestADoorNamesTheLeavesItsRouterSaysADialWasShown: a door published over TLS asks a
+// dial placed on it to bind to what its router says that dial's route shows, and where the
+// router says nothing to the leaf its own tunnel was shown, one certificate then being
+// every route's.
+func TestADoorNamesTheLeavesItsRouterSaysADialWasShown(t *testing.T) {
+	t.Parallel()
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := ChannelBinding([]byte("one route's leaf")), ChannelBinding([]byte("the next of it"))
+	for name, tt := range map[string]struct{ said, named [][]byte }{
+		"a router that says none": {nil, [][]byte{LeafBinding(served)}},
+		"a router that says two":  {[][]byte{first, second}, [][]byte{first, second}},
+	} {
+		r := startDoorRouter(t, 1)
+		r.leaves = tt.said
+		tunnel := &DoorTunnel{Router: "vifs://" + tlsListen(t, served, r.place)}
+		published := make(chan string, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		go tunnel.Run(ctx, func(door string) { published <- door }, func(conn net.Conn) {
+			_, _ = HostAcceptor(Coordinator{}, 2*time.Second)(conn)
+		}, nil)
+		door, _ := link.ParseEndpoint(<-published)
+		dial, _ := dialDoor(t, r.addr, door.Name)
+		msg, err := link.Decode(dial)
+		var ask AuthResponse
+		if err != nil || json.Unmarshal(msg.Payload, &ask) != nil || !slices.EqualFunc(ask.Leaves, tt.named, bytes.Equal) {
+			t.Errorf("behind %s the door asked %+v, %v; want the leaves %x", name, ask, err, tt.named)
+		}
+		_ = dial.Close()
+		cancel()
+	}
+}
+
 // TestATunnelTrustsItsRouterByWhatTheRunTrusts: a tunnel to a front door under a
 // private authority publishes where the run's trust, a -ca file's, holds that authority,
 // others beside it or none, and without it is refused in the line that names -ca. The
@@ -186,7 +223,8 @@ func TestATunnelTrustsItsRouterByWhatTheRunTrusts(t *testing.T) {
 	certFile, itsCA, otherCA := filepath.Join(dir, "router.pem"), filepath.Join(dir, "ca.pem"), filepath.Join(dir, "other.pem")
 	writeIssued(t, filepath.Join(dir, "elsewhere.pem"), otherCA)
 	writeIssued(t, certFile, itsCA)
-	served, err := link.LoadTLS(certFile, "")
+	cert, _ := os.ReadFile(certFile)
+	served, err := link.LoadTLS(cert, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,6 +430,51 @@ func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 	conn, ans = publish(PublishRequest{ID: first.ID, Resume: first.Resume})
 	_ = conn.Close()
 	refused(ans, "a name lost longer ago than the window")
+}
+
+// TestAResumeTurnsNoRelaysDoorIntoAGame: a game that names a relay's door with its
+// token, live or lost, is told no door is kept for it, on which its run publishes anew
+// as a new game; the door and its name stay the relay's, a wrong token and a dropped
+// name are refused as they are for any run, and a game's own name is still resumed.
+func TestAResumeTurnsNoRelaysDoorIntoAGame(t *testing.T) {
+	t.Parallel()
+	hub := NewTunnelHub(func(id string) string { return id }, 8, 0)
+	game := &GameState{Phase: "occupied"}
+	publish := func(req PublishRequest) *PublishedDoor {
+		t.Helper()
+		d, err := publishTo(t, hub, "", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	refused := func(what string, d *PublishedDoor, token string, want error) {
+		t.Helper()
+		if _, err := publishTo(t, hub, "", PublishRequest{ID: d.id, Resume: token, Game: game}); !errors.Is(err, want) || err.Error() != want.Error() {
+			t.Fatalf("a game resuming %s was answered %v, want %v", what, err, want)
+		}
+	}
+	live, lost, dropped := publish(PublishRequest{}), publish(PublishRequest{}), publish(PublishRequest{})
+	hub.remove(lost)
+	hub.Drop(dropped.id, "")
+	refused("a relay's live door", live, live.resume, ErrNoDoorToResume)
+	refused("a relay's lost door", lost, lost.resume, ErrNoDoorToResume)
+	refused("a relay's live door with another token", live, "0000", ErrDoorTaken)
+	refused("a relay's dropped door", dropped, dropped.resume, ErrDoorDropped)
+	live.mux.mu.Lock()
+	ended := live.mux.err
+	live.mux.mu.Unlock()
+	if _, _, routed := hub.Game(live.id); !hub.Has(live.id) || ended != nil || routed {
+		t.Fatalf("the relay's live door is carried %t, ended by %v and a game %t; want it untouched", hub.Has(live.id), ended, routed)
+	}
+	if back := publish(PublishRequest{ID: lost.id, Resume: lost.resume}); back.id != lost.id {
+		t.Fatalf("the relay resumed its lost door as %q, want %q", back.id, lost.id)
+	}
+	hosted := publish(PublishRequest{Game: game})
+	hub.remove(hosted)
+	if back := publish(PublishRequest{ID: hosted.id, Resume: hosted.resume, Game: game}); back.id != hosted.id {
+		t.Fatalf("a game resumed its own name as %q, want %q", back.id, hosted.id)
+	}
 }
 
 // heldWrite is a connection whose first write waits for its gate.

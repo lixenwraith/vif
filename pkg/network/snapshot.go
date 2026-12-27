@@ -20,8 +20,8 @@ const SnapshotChunkHeader = 37
 const SnapshotChunkBody = MaxPayloadSize - SnapshotChunkHeader
 
 // MaxSnapshotBytes bounds a transfer either end handles at all, the bytes on the wire:
-// three times the 1.3 MiB of the largest world measured, a picture of noise walling
-// MaxMapCells, as headroom for a world that grows. The defense is snapshotReserve: a
+// past the 2.8 MiB of the largest world measured, MaxMapCells walled a cell at a time and
+// repaired, as headroom for a world that grows. The defense is snapshotReserve: a
 // receiver allocates for the bytes that arrived rather than the ones a sender names, so
 // what one peer can make a receiver hold is bounded by what it sends.
 const MaxSnapshotBytes = 4 << 20

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -15,14 +17,25 @@ const (
 	// audienceLinger is how long a session's feed is kept once its last spectator
 	// left: a page that reloads finds it, and its pod is not asked for a world again.
 	audienceLinger = 15 * time.Second
-	// audienceOpens bounds a dial's wait on the subscription another's is opening:
-	// the lookup, the pod's connect and its handshake, each at its worst.
+	// audienceOpens bounds the opening of a session's feed, however its far end spreads
+	// the connect, the handshake and the scenario, and a dial's wait on it.
 	audienceOpens = 3 * routeTimeout
-	// standingWait bounds the lookups of a standing session made anew, inside
-	// audienceOpens and the 15 s a spectator waits for its first answer.
+	// standingWait bounds when the last lookup of a standing session made anew begins,
+	// so it ends inside audienceOpens and the 15 s a spectator waits for its first answer.
 	standingWait = 2 * routeTimeout
 	// feedSubject is whom the router's own ticket names, which its pod budgets.
 	feedSubject = "router:feed"
+	// audienceCost is what an audience is charged of the ceiling beside what its feed
+	// makes it keep, as read (doc/kubernetes-fleet.md §6) and rounded up as carryKinds
+	// are: its reader, its hub, their stacks and the session as shown.
+	audienceCost = 48 << 10
+	// doorHead and doorTail are the largest starting point the router takes of a game a
+	// player hosts, the largest world a host may write and what the feed carried since,
+	// and the records it keeps after one, 5 times what 16 players' fight writes between two.
+	doorHead, doorTail = link.MaxSnapshotBytes + doorTail, 1 << 20
+	// openMost is the most a session sends before its feed: a scenario, which deflate
+	// makes no smaller at worst, and the handshake's frames.
+	openMost = parameter.ScenarioMaxBytes + 2*link.MaxPayloadSize
 )
 
 // errFeedOver refuses a dial whose session's feed ended while it was answered, or
@@ -40,6 +53,7 @@ type audiences struct {
 	perAddress int // of them from one address; 0 leaves it to max
 	linger     time.Duration
 	retry      time.Duration // between the lookups of a standing session made anew
+	opens      time.Duration // how long a feed may take to open
 
 	mu sync.Mutex
 	m  map[string]*audience
@@ -52,13 +66,14 @@ type audience struct {
 	ready chan struct{} // closed once the subscription is open, or failed with err
 	done  chan struct{} // closed once it has ended
 	err   error
+	after error // what a dial is told once it has ended, set before done closes
 
 	feed     net.Conn
 	hub      *link.FeedHub
 	door     bool   // a routed game's, whose spectators are sent no extra record
 	n        uint64 // the door's number, which records name it by
 	digest   string
-	scenario []byte
+	scenario []byte // charged to the ceiling, as what the hub keeps is
 
 	mu    sync.Mutex
 	shown network.SessionOffer
@@ -77,7 +92,7 @@ func newAudiences(max, perAddress int) *audiences {
 		return nil
 	}
 	return &audiences{max: max, perAddress: perAddress, linger: audienceLinger, retry: time.Second,
-		m: make(map[string]*audience)}
+		opens: audienceOpens, m: make(map[string]*audience)}
 }
 
 // most is how many spectators a session is shown to at once: a pod's as many as the
@@ -213,7 +228,7 @@ func (a *audience) close() {
 func (a *audience) session(network.Admission) (network.SessionOffer, error) {
 	select {
 	case <-a.done:
-		return network.SessionOffer{}, errFeedOver
+		return network.SessionOffer{}, a.after
 	default:
 	}
 	a.mu.Lock()
@@ -245,6 +260,39 @@ func (a *audience) scenarioBody(digest string) ([]byte, error) {
 	return a.scenario, nil
 }
 
+// keep charges the ceiling for n bytes more that a feed makes the router keep, false
+// past it, or gives them back where negative (link.FeedConfig.Charge). Nil bounds nothing.
+func (c *ceiling) keep(n int64) bool {
+	if c == nil {
+		return true
+	}
+	if n > 0 {
+		return reserve(&c.used, &c.max, n)
+	}
+	c.used.Add(n)
+	return true
+}
+
+// unfed is a session's connection until its feed begins: what is read of it is
+// charged to the ceiling as it comes, took so far and openMost at most.
+type unfed struct {
+	net.Conn
+	ceiling *ceiling
+	took    int64
+}
+
+func (o *unfed) Read(p []byte) (int, error) {
+	n, err := o.Conn.Read(p)
+	switch {
+	case o.took+int64(n) > openMost:
+		return 0, fmt.Errorf("the session sent more than %d bytes before its feed", openMost)
+	case !o.ceiling.keep(int64(n)):
+		return 0, carryKinds[carrySpectator].full
+	}
+	o.took += int64(n)
+	return n, err
+}
+
 // spectator is a watching dial's stream, which gives its place in the audience back
 // as it is closed: by the hub that feeds it, or by the handshake that failed.
 type spectator struct {
@@ -265,13 +313,8 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 	id := at.id
 	a, leave, err := r.audiences.enter(id, network.AdmissionKey(from), at.most, r.subscribe)
 	if err == nil {
-		select {
-		case <-a.ready:
-			err = a.err
-		case <-time.After(audienceOpens):
-			err = errSessionUnroutable
-		}
-		if err != nil {
+		<-a.ready // within audiences.opens, however the opening ends
+		if err = a.err; err != nil {
 			leave()
 		}
 	}
@@ -282,6 +325,7 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 		return
 	}
 	conn := &spectator{Conn: client, leave: func() { leave(); charged() }}
+	defer caught(r.log, conn)
 	// A pod's player domain is the site's own to show; a host's leaves through no door.
 	door := network.Coordinator{Name: id, Watch: a.session, Scenario: a.scenarioBody,
 		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, !a.door) }}
@@ -294,24 +338,45 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 }
 
 // subscribe opens a's subscription and repeats it to a's spectators until the session
-// ends the feed, the link to it is lost, or nobody has watched for the linger.
+// ends the feed, the link to it is lost, the ceiling has no room for what it makes the
+// router keep, or nobody has watched for the linger. A door's holds a stream's window
+// on the door's connection, a pod's a descriptor.
 func (r *tcpRouter) subscribe(a *audience) {
-	a.err = r.open(a)
+	a.door, a.after = r.tunnels != nil && r.tunnels.Has(a.id), errFeedOver
+	cost, files := int64(audienceCost), int64(1)
+	if a.door {
+		cost, files = cost+parameter.NetworkTunnelStreamWindow, 0
+	}
+	release, ok := r.ceiling.charge(cost, files)
+	if a.err = carryKinds[carrySpectator].full; ok {
+		defer release()
+		a.err = r.held(func() error { return r.open(a) })
+	}
 	close(a.ready)
 	if a.err != nil {
 		r.audiences.end(a)
 		close(a.done)
 		return
 	}
+	defer r.ceiling.keep(-int64(len(a.scenario)))
+	r.repeat(a)
+}
+
+// repeat copies a's open feed to a's spectators until it ends, and tells them why.
+func (r *tcpRouter) repeat(a *audience) {
 	r.log.Info("session feed opened", named(a.id, a.door, a.n)...)
 	started := time.Now()
-	err := a.hub.Repeat(a.feed, a.show)
+	err := r.held(func() error { return a.hub.Repeat(a.feed, a.show) })
 	_ = a.feed.Close()
 	r.audiences.end(a)
 	ended := link.FeedEnded{Reason: "The feed was lost", Again: true}
 	errors.As(err, &ended)
-	// One the router keeps is made anew under its name, so its spectators watch again.
-	if r.sessions.standing(a.id) {
+	switch {
+	case errors.Is(err, link.ErrFeedNoRoom):
+		a.after = carryKinds[carrySpectator].full
+		ended = link.FeedEnded{Reason: carryFull, Again: true}
+	case r.sessions.standing(a.id):
+		// One the router keeps is made anew under its name, so its spectators watch again.
 		ended = link.FeedEnded{Reason: "The session is starting again", Again: true}
 	}
 	a.hub.End(ended.Reason, ended.Again)
@@ -322,14 +387,22 @@ func (r *tcpRouter) subscribe(a *audience) {
 		"seconds", int64(time.Since(started)/time.Second))...)
 }
 
+// held does work on what a session sends, a panic in it ending as a session out of
+// reach does, so what follows it is done whatever the session sent.
+func (r *tcpRouter) held(work func() error) (err error) {
+	err = errSessionUnroutable
+	defer caught(r.log)
+	return work()
+}
+
 // open dials a's session as a dial that only watches, its pod or through its door,
 // under a ticket of the router's own where it signs them, and takes the session as
 // shown, its scenario and its feed. What fails is what a's dials are told: the
 // session's refusal, or no more than that its pod is out of reach or its host away,
 // a door watched being a routed game's.
 func (r *tcpRouter) open(a *audience) error {
-	door := r.tunnels != nil && r.tunnels.Has(a.id)
-	a.door = door
+	began, door := time.Now(), a.door
+	ends := began.Add(r.audiences.opens)
 	if door {
 		a.n = r.tunnels.Number(a.id)
 	}
@@ -343,29 +416,58 @@ func (r *tcpRouter) open(a *audience) error {
 		}
 		return errSessionUnroutable
 	}
+	// look finds a's pod and dials it, in a place among those being placed as a player's
+	// dial is; a stream of a door takes none, as a player's on one does.
+	look := func() (net.Conn, error) {
+		select {
+		case r.placing <- struct{}{}:
+			defer func() { <-r.placing }()
+		default:
+			return nil, errPlacing
+		}
+		podIP, err := r.lookup(a.id, network.AdmitWatch)
+		if err != nil {
+			return nil, err
+		}
+		dialer := net.Dialer{Timeout: podDialTimeout, Deadline: ends}
+		conn, err := dialer.Dial("tcp", net.JoinHostPort(podIP, r.game))
+		if err != nil {
+			return nil, fail("dial", err)
+		}
+		boundWrites(conn)
+		return conn, nil
+	}
 	var (
-		conn  net.Conn
-		podIP string
-		err   error
+		conn net.Conn
+		err  error
 	)
 	name := a.id
 	if door {
-		conn, name, err = r.tunnels.Open(a.id, r.opens)
+		if conn, name, err = r.tunnels.Open(a.id, r.opens); err != nil {
+			return fail("dial", err)
+		}
 	} else {
-		podIP, err = r.lookup(a.id, network.AdmitWatch)
-		// A standing session's dials wait for its pod rather than spend a budget asking.
-		for deadline := time.Now().Add(standingWait); errors.Is(err, errFeedOver) && time.Now().Before(deadline); {
+		conn, err = look()
+		// A standing session's dials wait for its pod rather than spend a budget asking,
+		// its places given back between the looks and one that finds none waited out.
+		waits := err == errFeedOver
+		for waits && time.Since(began)+r.audiences.retry <= standingWait {
 			time.Sleep(r.audiences.retry)
-			podIP, err = r.lookup(a.id, network.AdmitWatch)
+			conn, err = look()
+			waits = err == errFeedOver || err == errPlacing
 		}
 		if err != nil {
 			return err
 		}
-		conn, err = net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
 	}
-	if err != nil {
-		return fail("dial", err)
-	}
+	defer func() {
+		if a.hub == nil {
+			_ = conn.Close()
+		}
+	}()
+	// Each step renews its own deadline, a frame at a time where the scenario comes.
+	cut := time.AfterFunc(time.Until(ends), func() { _ = conn.Close() })
+	defer cut.Stop()
 	cfg := network.DefaultConfig()
 	cfg.SessionName, cfg.ConnectTimeout, cfg.Keys = name, routeTimeout, []network.Key{network.NewKey()}
 	if r.ticket.Valid() {
@@ -374,25 +476,39 @@ func (r *tcpRouter) open(a *audience) error {
 			body.Door = a.id
 		}
 		if cfg.Ticket, err = network.SignTicket(r.ticket, body, time.Now()); err != nil {
-			_ = conn.Close()
 			return fail("ticket", err)
 		}
 	}
-	pending, shown, err := network.WatchOver(conn, cfg)
+	heard := &unfed{Conn: conn, ceiling: r.ceiling}
+	defer func() { r.ceiling.keep(int64(len(a.scenario)) - heard.took) }() // it alone is kept
+	pending, shown, err := network.WatchOver(heard, cfg)
 	if err != nil {
 		return fail("watch", err)
 	}
-	if digest := shown.Anchor.Anchor.ScenarioDigest; digest != "" {
-		if a.scenario, err = pending.RequestScenario(digest); err != nil {
-			_ = pending.Close()
+	var scenario []byte
+	digest := shown.Anchor.Anchor.ScenarioDigest
+	if digest != "" {
+		if scenario, err = pending.RequestScenario(digest); err != nil {
 			return fail("scenario", err)
 		}
-		a.digest = digest
 	}
-	if a.feed, err = pending.Watch(); err != nil {
-		_ = pending.Close()
+	if _, err = pending.Watch(); err != nil {
 		return fail("feed", err)
 	}
-	a.shown, a.hub = shown, link.NewFeedHub(network.FeedConfig(r.audiences.max))
+	// Cloned, since the transfer's appends grew past it, and the feed read from conn
+	// itself, the handshake having read no byte past its own.
+	a.digest, a.scenario, a.feed = digest, bytes.Clone(scenario), conn
+	a.shown, a.hub = shown, link.NewFeedHub(r.feedOf(door))
 	return nil
+}
+
+// feedOf sizes the router's copy of a feed, charged to its ceiling: a pod's as the
+// pod's own, a player's host's to what a starting point needs.
+func (r *tcpRouter) feedOf(door bool) link.FeedConfig {
+	cfg := network.FeedConfig(r.audiences.max)
+	cfg.Charge = r.ceiling.keep
+	if door {
+		cfg.Head, cfg.Tail = doorHead, doorTail
+	}
+	return cfg
 }

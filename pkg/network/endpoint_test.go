@@ -1,7 +1,9 @@
 package network
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
@@ -215,4 +217,38 @@ func FuzzParseEndpoint(f *testing.F) {
 			t.Fatalf("%q dials %q, read as %+v (%v), want %+v", target, e.Dialable(), again, err, e)
 		}
 	})
+}
+
+// TestADoorsKeyIsTheOneItsCallerGives: a key given is the one served with, an empty
+// one refused, and the certificate's own PEM is read for a key only where none is.
+func TestADoorsKeyIsTheOneItsCallerGives(t *testing.T) {
+	block := func(kind string, der []byte) []byte { return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}) }
+	made := func() (cert, key []byte) {
+		cfg, err := SelfSignedTLS(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		der, err := x509.MarshalPKCS8PrivateKey(cfg.Certificates[0].PrivateKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return block("CERTIFICATE", cfg.Certificates[0].Certificate[0]), block("PRIVATE KEY", der)
+	}
+	cert, key := made()
+	_, other := made()
+	both := slices.Concat(cert, key)
+	for name, tt := range map[string]struct {
+		cert, key []byte
+		served    bool
+	}{
+		"its key apart":           {cert, key, true},
+		"its key beside it":       {both, nil, true},
+		"no key":                  {cert, nil, false},
+		"an empty key":            {both, []byte{}, false},
+		"another's, over its own": {both, other, false},
+	} {
+		if cfg, err := LoadTLS(tt.cert, tt.key); (err == nil) != tt.served || tt.served && Fingerprint(cfg) == "" {
+			t.Errorf("%s: served %t, %v", name, err == nil, err)
+		}
+	}
 }

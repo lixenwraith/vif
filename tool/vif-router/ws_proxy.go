@@ -126,6 +126,7 @@ func (s *apiServer) handleSessionSocket(w http.ResponseWriter, r *http.Request) 
 		s.log.Warn("session socket upgrade failed", append(namedByHub(s.ws.route.tunnels, id), "error", plain(err))...)
 		return
 	}
+	defer caught(s.log, client)
 	// The site's page signs in by the cookie the identity service set on the site's
 	// origin, which rides the upgrade. A listed origin's upgrade may carry it too, and
 	// is not that page: it is placed as a dial that shows no sign-in.

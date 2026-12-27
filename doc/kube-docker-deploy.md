@@ -437,8 +437,10 @@ the edge in front of 9080:
 - **Pass `/vif/api/logs` unbuffered, with an hour-long read timeout.** It is one
   long-lived SSE response; a buffer or a short timeout stalls or truncates it.
 - **Overwrite the header `VIF_ROUTER_CLIENT_ADDRESS_HEADER` names with the player's
-  address.** It keys the per-player join and creation budgets; with no header named,
-  the API and browser routes charge none.
+  address.** It keys the per-player join and creation budgets, and is believed from the
+  peers `VIF_ROUTER_ROUTE_PROXY_FROM` names; a request that names none is charged to the
+  edge's own address, one budget for all of them. With no header named, the API and
+  browser routes charge none.
 - **Keep any idle-connection bound on the TLS path above three seconds.** A browser
   session holds one connection for the whole match; the link probe crosses it every
   200 ms each way, and the game drops a link silent for five seconds. A spectator
@@ -450,8 +452,15 @@ the edge in front of 9080:
   router reads the edge's PROXY header (version 1, the one nginx writes) ahead of
   the route frame and budgets the player's address; without it the edge's address
   would be every player's. The links it hands out then read `vifs://`.
+  A native dial binds what it proves to the certificate it was shown, so whatever renews
+  the edge's writes the next one's `sha256:<hex>` line to the node file
+  `VIF_ROUTER_ROUTE_LEAVES` names before the edge serves it
+  ([Auth design §4](auth-session-design.md#4-the-router-and-the-deployment)).
   `VIF_ROUTER_ROUTE_PROXY_FROM` names the edge's address as the node sees it, so no
-  other peer that reaches 7777 names an address of its choosing.
+  other peer that reaches 7777 names an address of its choosing. The env file holds
+  `any`, which believes whoever reaches the port, and the node's own value is given once,
+  `./deploy/update.sh --proxy-from '<address>[,<address>...]' router`, which each later
+  update carries.
 - **`/vif/api/auth/*` with `Cookie` and `Authorization` passed through untouched,
   nothing cached.** The identity service's routes, forwarded by the router byte for
   byte: registration, the two-step sign-in, logout, the account's view. The sign-in

@@ -98,7 +98,8 @@ func (m *Membership) sessionAcceptor(admit func(net.Addr) error, door bool) func
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
-		c.Passphrase, c.Ticket, c.Gated, c.Pass = m.passphraseDoor, m.ticketHook(network.AdmitPlay), m.gated, m.checkPass
+		c.Passphrase, c.Gated, c.Pass = m.passphraseDoor, m.gated, m.checkPass
+		c.Ticket, c.Leaves = m.ticketHook(network.AdmitPlay), m.ticketLeaves()
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
 }
@@ -2161,18 +2162,40 @@ func (m *Membership) BarrierLocked() bool {
 	return false
 }
 
-// logSessionError is where a port reports a dial its run's doors refused or lost, a
-// door that failed or a link it closed for what it sent: that run's record, under
-// admit, since the error names the address the dial came from or the participant. The
-// port hands each to Errors too, which only shows it.
+// logSessionError is where a port reports a dial its run's doors refused or lost, a door
+// that failed or a link it closed for what it sent: that run's record, under admit, since
+// the error names an address or a participant. An address past its budget has a line and a
+// count a window. The port hands each error to Errors too, which only shows it.
 func logSessionError(log *vlog.Log) func(error) {
+	counted := budgetTally(log)
 	return func(err error) {
 		switch {
-		case err == nil:
+		case err == nil || counted(err):
 		case errors.Is(err, link.ErrPastShare):
 			log.Warn("admit", "msg", "link closed", "error", err.Error())
 		default:
 			log.Warn("admit", "msg", "dial not admitted", "error", err.Error())
 		}
+	}
+}
+
+// budgetTally reports a dial past its address's budget whose refusal this window has
+// written already, and counts it: the window's end logs how many it turned away.
+func budgetTally(log *vlog.Log) func(error) bool {
+	spent := link.NewTally(parameter.NetworkAdmitWindow, parameter.NetworkAdmitTracked)
+	return func(err error) bool {
+		var refused *network.Refusal
+		if !errors.As(err, &refused) || refused.Code != network.RefusalBudget {
+			return false
+		}
+		// A ticketed door charges whom the ticket names, which the error does not: its
+		// refusals are told apart by what was charged.
+		from := link.NameKey(refused.Reason)
+		if dial, ok := errors.AsType[*network.DialError](err); ok {
+			from = link.AddrKey(dial.Addr)
+		}
+		return !spent.First(from, func(n int) {
+			log.Warn("admit", "msg", "dials not admitted", "reason", refused.Reason, "more", n)
+		})
 	}
 }

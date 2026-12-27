@@ -8,13 +8,23 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/lixenwraith/vif/internal/lifecycle"
+	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/probe"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-const maxHealthResponse = 32 << 10
+const (
+	maxHealthResponse = 32 << 10
+	// probePort is where a session answers its health and takes the router's orders.
+	probePort = "7778"
+)
 
 type sessionHealth struct {
 	Live      bool   `json:"live"`
@@ -40,10 +50,15 @@ type podHealthProbe struct {
 	port   string
 }
 
+// noRedirect is every client of the router's own: each reaches the one address it was
+// given, and a redirect is reported as the status it is.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 func newPodHealthProbe(timeout time.Duration) *podHealthProbe {
 	return &podHealthProbe{
 		client: &http.Client{
-			Timeout: timeout,
+			Timeout:       timeout,
+			CheckRedirect: noRedirect,
 			Transport: &http.Transport{
 				Proxy:               nil,
 				DialContext:         (&net.Dialer{Timeout: timeout}).DialContext,
@@ -52,7 +67,7 @@ func newPodHealthProbe(timeout time.Duration) *podHealthProbe {
 				IdleConnTimeout:     30 * time.Second,
 			},
 		},
-		port: "7778",
+		port: probePort,
 	}
 }
 
@@ -180,5 +195,34 @@ func parseHealth(data []byte) (sessionHealth, error) {
 	if !seenLive || !seenReady {
 		return sessionHealth{}, fmt.Errorf("health response is missing live or ready")
 	}
-	return result, nil
+	return result.bounded(), nil
+}
+
+// bounded is a report as the listing may show it, whoever wrote it, a pod or a player's
+// own host: a word that is neither the lifetime's nor the probe's is dropped, as a map
+// not WxH and a countdown that is no duration are, a count is a roster's, a tick one a
+// page reads exactly, and a build and a reason are one printable line.
+func (h sessionHealth) bounded() sessionHealth {
+	phase := lifecycle.PhaseUnstarted
+	for phase < lifecycle.PhaseExpired && phase.String() != h.Phase {
+		phase++
+	}
+	if phase.String() != h.Phase {
+		h.Phase = ""
+	}
+	if !slices.Contains([]string{probe.ClockStopped, probe.ClockPaused, probe.ClockRunning, probe.ClockStalled}, h.Clock) {
+		h.Clock = ""
+	}
+	if !sizePattern.MatchString(h.Map) {
+		h.Map = ""
+	}
+	if _, err := time.ParseDuration(h.ExpiresIn); err != nil {
+		h.ExpiresIn = ""
+	}
+	h.Tick = min(h.Tick, maxListedTick)
+	h.Capacity = min(max(h.Capacity, 0), parameter.MaxPlayers)
+	h.Guests = min(max(h.Guests, 0), parameter.MaxPlayers)
+	h.Bots = min(max(h.Bots, 0), h.Guests)
+	h.Build, h.Reason = link.PlainLine(h.Build, link.PlainLineMax), link.PlainLine(h.Reason, link.PlainLineMax)
+	return h
 }

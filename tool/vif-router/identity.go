@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,13 +19,15 @@ import (
 	"github.com/lixenwraith/auth/token"
 )
 
-// authPrefix is the route the identity service answers through the router, byte
-// for byte; introspectTimeout bounds the router's one question per account ticket.
+// authPrefix is the route the identity service answers through the router, and
+// identityBodyMax the longest body it takes; introspectTimeout bounds the router's
+// one question per account ticket.
 const (
 	authPrefix        = "/vif/api/auth/"
 	signInCookie      = "vif_sign_in"
 	introspectTimeout = 2 * time.Second
 	introspectReply   = 4 << 10
+	identityBodyMax   = 4 << 10
 )
 
 // identityClient is the router's two uses of the identity service: the forward of
@@ -34,7 +37,13 @@ type identityClient struct {
 	introspect *url.URL
 	http       *http.Client
 	log        *slog.Logger
+	// clientHeader is the header the forward names the player's address in; empty
+	// where the deployment's edge names none.
+	clientHeader string
 }
+
+// forwardedFor keys the address a forwarded request names, in its context.
+type forwardedFor struct{}
 
 // account is what introspection names for a live sign-in: the ticket's subject
 // (acct:<id>) and the name the coordinator copies onto the roster.
@@ -59,14 +68,23 @@ func newIdentityClient(forwardURL, introspectURL string, logger *slog.Logger) (*
 	transport.DialContext = (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport.ResponseHeaderTimeout = 10 * time.Second
 	c := &identityClient{introspect: asked, log: logger,
-		http: &http.Client{Transport: transport, Timeout: introspectTimeout}}
+		http: &http.Client{Transport: transport, Timeout: introspectTimeout, CheckRedirect: noRedirect}}
 	c.forward = &httputil.ReverseProxy{
-		// The path stays as the player sent it; the service answers the prefix alone.
+		// The path stays as the player sent it; the service answers the prefix alone. The
+		// address is written here, past the headers the request's Connection removes.
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = target.Scheme, target.Host, target.Host
+			keepHeaders(r.Out.Header, "Content-Type", "Authorization", "Cookie")
+			if from, ok := r.In.Context().Value(forwardedFor{}).(string); ok {
+				r.Out.Header.Set(c.clientHeader, from)
+			}
 		},
 		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if errors.As(err, new(*http.MaxBytesError)) {
+				writeAPIError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request body is too large")
+				return
+			}
 			logger.Warn("identity service unavailable", "error", err)
 			w.Header().Set("Cache-Control", "no-store")
 			writeAPIError(w, http.StatusServiceUnavailable, "accounts_unavailable", "The account service is unavailable")
@@ -119,23 +137,26 @@ func (s *apiServer) serveAccounts(c *identityClient) {
 		return
 	}
 	s.accounts = c
+	c.clientHeader = s.clientHeader
 	s.mux.HandleFunc(authPrefix, s.handleAuth)
 	if s.ws != nil {
 		s.ws.route.accounts = c
 	}
 }
 
-// handleAuth forwards one request to the identity service byte for byte, with the
-// player's address in the header the service believes from the router alone, so
-// its budgets count the player and not the router.
+// handleAuth forwards one request to the identity service, its path and body as sent,
+// with the player's address in the header the service believes from the router alone,
+// so its budgets count the player and not the router. A path spelled in escapes names
+// none of the service's routes, and could name another once decoded.
 func (s *apiServer) handleAuth(w http.ResponseWriter, r *http.Request) {
-	if s.clientHeader != "" {
-		from := s.clientAddr(r) // read before the header goes: it is where the edge wrote it
-		r.Header.Del(s.clientHeader)
-		if from != nil {
-			if host, _, err := net.SplitHostPort(from.String()); err == nil {
-				r.Header.Set(s.clientHeader, host)
-			}
+	if r.URL.EscapedPath() != r.URL.Path {
+		writeAPIError(w, http.StatusNotFound, "not_found", "No such route")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, identityBodyMax)
+	if from := s.clientAddr(r); from != nil {
+		if host, _, err := net.SplitHostPort(from.String()); err == nil {
+			r = r.WithContext(context.WithValue(r.Context(), forwardedFor{}, host))
 		}
 	}
 	s.accounts.forward.ServeHTTP(w, r)

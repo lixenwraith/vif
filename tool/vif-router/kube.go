@@ -77,10 +77,7 @@ func newKubeClient(apiURL, namespace, caFile, tokenFile string, requestTimeout t
 	if err != nil {
 		return nil, fmt.Errorf("read Kubernetes CA file: %w", err)
 	}
-	rootCAs, err := x509.SystemCertPool()
-	if err != nil || rootCAs == nil {
-		rootCAs = x509.NewCertPool()
-	}
+	rootCAs := x509.NewCertPool() // -kube-ca alone: no public authority vouches for a cluster
 	if !rootCAs.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("Kubernetes CA file contains no certificates")
 	}
@@ -109,7 +106,7 @@ func newKubeClient(apiURL, namespace, caFile, tokenFile string, requestTimeout t
 		baseURL:   baseURL,
 		namespace: namespace,
 		tokenFile: tokenFile,
-		http:      &http.Client{Transport: transport, Timeout: requestTimeout},
+		http:      &http.Client{Transport: transport, Timeout: requestTimeout, CheckRedirect: noRedirect},
 	}, nil
 }
 

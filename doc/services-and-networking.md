@@ -536,9 +536,9 @@ door names `ticket` in place of `key`: the router between runs this exchange thr
 itself and puts the ticket it mints in the dial's answer (`AuthRequest.Ticket`), which
 the pod verifies under the router's key, spends and checks the proof against
 (`TicketGate`); a dial that reaches the pod by another way carries none and is
-refused. A door whose stream shows a TLS leaf names it (`leaf`): a dial shown the same
-binds its proofs to it, one shown another stops there, and the answer says how they
-were bound (`bound`,
+refused. A door that knows which TLS leaves its dials are shown names them (`leaves`):
+a dial shown one of them binds its proofs to it, one shown another stops there, and the
+answer says how they were bound and to which (`bound`, `leaf`,
 [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
 door with a passphrase names `scram` in place of `key`: the dial's answer opens the
 exchange, bound as its proofs are, a second 0x31 carries the challenge, a second 0x30
@@ -616,9 +616,9 @@ retirement and the door are answered with `MsgRelayAdmit` (0x2F), back down the
 links the question's `Path` names. A run publishes its door through the router with
 `MsgSessionPublish` (0x32) on the front door, answered with `MsgSessionPublished`
 (0x33) on the stream it then holds as its control connection; the router opens a
-stream on it for a dial with `MsgTunnelOpen` (0x34), which the run takes with
-`MsgTunnelAccept` (0x35), the stream's bytes ride `MsgTunnelData` (0x3A) within
-the credit `MsgTunnelWindow` (0x3B) grants and it ends with `MsgTunnelClose` (0x3C),
+stream on it for a dial with `MsgTunnelOpen` (0x34), naming the certificates that
+dial's route shows, which the run takes with `MsgTunnelAccept` (0x35), the stream's
+bytes ride `MsgTunnelData` (0x3A) within the credit `MsgTunnelWindow` (0x3B) grants and it ends with `MsgTunnelClose` (0x3C),
 and either end keeps the control connection alive with `MsgTunnelKeep` (0x36);
 `MsgTunnelSay` (0x3D) is the router's line for everyone in a host's game
 ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A dial that only watches

@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"net"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -557,7 +559,7 @@ func TestANewcomerIsSentTheLargestStartingPointAndTail(t *testing.T) {
 	cfg := feedConfig()
 	cfg.Head, cfg.Tail = 2<<10, 2<<10
 	hub, _ := feedOrigin(t, cfg)
-	hub.head, hub.tail = feedRecord(FeedSync, make([]byte, cfg.Head)), [][]byte{make([]byte, cfg.Tail)}
+	hub.head, hub.tail = &feedKept{rec: feedRecord(FeedSync, make([]byte, cfg.Head))}, []*feedKept{{rec: make([]byte, cfg.Tail)}}
 	stalled, server := net.Pipe()
 	defer stalled.Close()
 	if err := hub.Subscribe(server, false); err != nil {
@@ -565,6 +567,272 @@ func TestANewcomerIsSentTheLargestStartingPointAndTail(t *testing.T) {
 	}
 	if n, dropped := hub.Subscribers(), hub.Totals().Dropped; n != 1 || dropped != 0 {
 		t.Fatalf("%d subscribers remain and %d were let go, want the newcomer to stand", n, dropped)
+	}
+}
+
+// feedCharged is a hub's Charge over a room of most bytes, and what is charged now.
+func feedCharged(most int64) (func(int64) bool, *atomic.Int64) {
+	used := new(atomic.Int64)
+	return func(n int64) bool {
+		if n > 0 && used.Load()+n > most {
+			return false
+		}
+		used.Add(n)
+		return true
+	}, used
+}
+
+// feedLink repeats what a test writes on the link returned through a hub of cfg, and
+// gives how the feed ended.
+func feedLink(t *testing.T, cfg FeedConfig) (*FeedHub, net.Conn, chan error) {
+	t.Helper()
+	hub := NewFeedHub(cfg)
+	near, far := net.Pipe()
+	ended := make(chan error, 1)
+	go func() {
+		ended <- hub.Repeat(near, nil)
+		_ = near.Close()
+	}()
+	t.Cleanup(func() {
+		_ = far.Close()
+		hub.End("the test is over", false)
+	})
+	return hub, far, ended
+}
+
+// TestARepeatedFeedIsChargedForEachRecordWhileAnythingHoldsIt: a hub that charges for
+// what it repeats is charged each record once, however many queues hold it, from
+// before it is read to the last that lets go: the starting point, the records since and
+// those past a cut, and what a subscriber that does not read is still owed. All of it is
+// back once the feed is over, however it ended.
+func TestARepeatedFeedIsChargedForEachRecordWhileAnythingHoldsIt(t *testing.T) {
+	cfg := feedConfig()
+	cfg.Tail, cfg.Queue = 8<<10, 16
+	var used *atomic.Int64
+	cfg.Charge, used = feedCharged(math.MaxInt64)
+	hub, far, ended := feedLink(t, cfg)
+	kept := func(what string, sizes ...int) {
+		t.Helper()
+		want := int64(0)
+		for _, n := range sizes {
+			want += feedCharge(1 + binary.MaxVarintLen64 + n)
+		}
+		feedEventually(t, fmt.Sprintf("a charge of %d bytes for %s", want, what), func() bool { return used.Load() == want })
+	}
+	put := func(kind byte, size int) {
+		t.Helper()
+		if _, err := far.Write(feedRecord(kind, make([]byte, size))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(FeedCut, 1)
+	put(FeedData, 700)
+	kept("records whose starting point has not come", 1, 700)
+	const start = 2 * feedGather // written by itself, so what follows it stays queued
+	put(FeedSync, start)
+	kept("a starting point and its records", 1, 700, start)
+
+	stalled, reads := [3]net.Conn{}, make(chan int64, 1)
+	for i := range stalled {
+		near, server := net.Pipe()
+		if err := hub.Subscribe(server, false); err != nil {
+			t.Fatal(err)
+		}
+		stalled[i] = near
+	}
+	put(FeedData, 900)
+	kept("records three subscribers are owed too", 1, 700, start, 900)
+	put(FeedCut, 2)
+	put(FeedSync, 6000)
+	kept("what the subscribers alone hold beside the newer starting point", 1, 700, start, 900, 2, 6000)
+	go func() {
+		n, _ := io.Copy(io.Discard, stalled[0])
+		reads <- n
+	}()
+	_ = stalled[1].Close()
+	kept("what one slow subscriber still holds", 1, 700, start, 900, 2, 6000)
+	_ = stalled[2].Close()
+	kept("the newer starting point and its cut", 2, 6000)
+	put(FeedCut, 3)
+	put(FeedData, cfg.Tail)
+	kept("no record, a tail outgrown behind the starting point and past the cut")
+
+	const parted = feedGather/2 + 1 // two of which are not gathered together
+	for _, gone := range []string{"past its queue", "as its writer holds a record it has yet to write"} {
+		put(FeedCut, 2)
+		put(FeedSync, 6000)
+		near, server := net.Pipe()
+		if err := hub.Subscribe(server, false); err != nil {
+			t.Fatal(err)
+		}
+		switch gone {
+		case "past its queue":
+			for range 2 * cfg.Queue { // of which its writer gathers three at most
+				put(FeedData, feedGather/4)
+			}
+		default:
+			put(FeedData, parted)
+			put(FeedData, parted)
+			begun := int64(len(feedRecord(FeedSync, make([]byte, 6000))) + len(feedRecord(FeedCut, make([]byte, 2))))
+			feedEventually(t, "all it is owed queued", func() bool {
+				hub.mu.Lock()
+				defer hub.mu.Unlock()
+				for s := range hub.subs {
+					if s.conn == server && s.owed.Load() > begun+2*parted {
+						return true
+					}
+				}
+				return false
+			})
+			// What it began from, and a byte of the write that left the last record waiting.
+			_, _ = io.CopyN(io.Discard, near, begun+1)
+			_ = near.Close()
+		}
+		kept("no record of a subscriber gone " + gone)
+	}
+	put(FeedCut, 2)
+	put(FeedSync, 6000)
+
+	if _, err := far.Write(feedRecord(FeedData, make([]byte, 4000))[:100]); err != nil {
+		t.Fatal(err)
+	}
+	kept("a record on its way in", 2, 6000, 4000)
+	_ = far.Close()
+	if err := <-ended; !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("the link lost ended the feed as %v", err)
+	}
+	hub.End("The feed was lost", true)
+	hub.Settled()
+	if n := used.Load(); n != 0 || <-reads == 0 {
+		t.Fatalf("%d bytes stay charged for a feed that is over", n)
+	}
+}
+
+// TestARepeatedFeedEndsWhereItsChargeHasNoRoom: a record there is no room for is not
+// read, and ends the feed; its subscribers are told so, and what was charged is back.
+func TestARepeatedFeedEndsWhereItsChargeHasNoRoom(t *testing.T) {
+	cfg := feedConfig()
+	var used *atomic.Int64
+	cfg.Charge, used = feedCharged(4 << 10)
+	hub, far, ended := feedLink(t, cfg)
+	port := feedViewer(t, hub, cfg)
+	_, _ = far.Write(append(feedRecord(FeedCut, []byte{0}), feedRecord(FeedSync, []byte("world@0"))...))
+	feedHead(t, port)
+	_, _ = far.Write(feedRecord(FeedSync, make([]byte, 4<<10))[:3])
+	if err := <-ended; !errors.Is(err, ErrFeedNoRoom) {
+		t.Fatalf("a record past the room left ended the feed as %v", err)
+	}
+	hub.End("no room", true)
+	hub.Settled()
+	if n := used.Load(); n != 0 {
+		t.Fatalf("%d bytes stay charged for a feed that is over", n)
+	}
+}
+
+// TestARepeatedFeedsChargeIsBackAfterAPanic: a record being shown as the hub's caller
+// panics is given back with the rest.
+func TestARepeatedFeedsChargeIsBackAfterAPanic(t *testing.T) {
+	cfg := feedConfig()
+	var used *atomic.Int64
+	cfg.Charge, used = feedCharged(math.MaxInt64)
+	hub := NewFeedHub(cfg)
+	near, far := net.Pipe()
+	defer far.Close()
+	go func() { _, _ = far.Write(feedRecord(FeedData, make([]byte, 900))) }()
+	held := int64(0)
+	func() {
+		defer func() { _ = recover() }()
+		_ = hub.Repeat(near, func([]byte) { held = used.Load(); panic("a record it cannot show") })
+	}()
+	hub.End("the feed was lost", true)
+	hub.Settled()
+	if n := used.Load(); n != 0 || held == 0 {
+		t.Fatalf("%d of %d bytes stay charged after a panic", n, held)
+	}
+}
+
+// putOff is a link whose write deadline is set after before has run.
+type putOff struct {
+	net.Conn
+	before func()
+}
+
+func (c putOff) SetWriteDeadline(t time.Time) error {
+	c.before()
+	return c.Conn.SetWriteDeadline(t)
+}
+
+// TestASubscriberLetGoAsItIsWrittenToEndsAtOnce: one dropped as its writer sets a
+// write's deadline, which the drop's own came before, is not written to, so what it
+// holds is given back there and not a WriteTimeout later.
+func TestASubscriberLetGoAsItIsWrittenToEndsAtOnce(t *testing.T) {
+	hub := NewFeedHub(feedConfig())
+	hub.Publish(feedRecord(FeedSync, []byte("world@0")))
+	near, server := net.Pipe()
+	defer near.Close()
+	drop := func() {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		for s := range hub.subs {
+			hub.dropLocked(s)
+		}
+	}
+	if err := hub.Subscribe(putOff{server, drop}, false); err != nil {
+		t.Fatal(err)
+	}
+	settled := make(chan struct{})
+	go func() { hub.writers.Wait(); close(settled) }()
+	select {
+	case <-settled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a subscriber let go is written to until its write's deadline")
+	}
+	hub.End("the test is over", false)
+}
+
+// writeSizes is a link that keeps the size of each write to it.
+type writeSizes struct {
+	net.Conn
+	sizes chan int
+}
+
+func (c writeSizes) Write(p []byte) (int, error) {
+	c.sizes <- len(p)
+	return c.Conn.Write(p)
+}
+
+// TestASubscribersWriterCopiesNoMoreThanItGathers: a subscriber's writer gathers the
+// records that fit feedGather together, leaving one that does not for the next write,
+// and writes a larger record in parts of that, so a slow one holds no copy of its own of
+// a large record.
+func TestASubscribersWriterCopiesNoMoreThanItGathers(t *testing.T) {
+	hub, _ := feedOrigin(t, feedConfig())
+	near, server := net.Pipe()
+	sizes := make(chan int, 256)
+	if err := hub.Subscribe(writeSizes{server, sizes}, false); err != nil {
+		t.Fatal(err)
+	}
+	sent := 0
+	publish := func(kind byte, bodies ...int) (whole int) {
+		for _, n := range bodies {
+			rec := feedRecord(kind, make([]byte, n))
+			whole += len(rec)
+			hub.Publish(rec)
+		}
+		sent += whole
+		return whole
+	}
+	// The first is written part by part as it is read, the others queued meanwhile.
+	writes := []int{publish(FeedSync, 5*feedGather), publish(FeedData, 10, 20<<10, 200), publish(FeedData, feedDataMax), publish(FeedData, 10)}
+	if n, err := io.CopyN(io.Discard, near, int64(sent)); err != nil {
+		t.Fatalf("the subscriber read %d of %d bytes: %v", n, sent, err)
+	}
+	for i, whole := range writes {
+		for ; whole > 0; whole -= feedGather {
+			if n := <-sizes; n != min(whole, feedGather) {
+				t.Fatalf("write %d put %d bytes on the link, want %d", i, n, min(whole, feedGather))
+			}
+		}
 	}
 }
 

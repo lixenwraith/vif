@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -89,11 +90,11 @@ func loadedRouter() {
 	sessions := &fakeSessionAllocator{podIP: "127.0.0.1"}
 	held, joins := newHolds(1<<20), network.NewSiteLimiter(time.Minute, 1<<30, keysMin)
 	whole, room, watched := newCeiling(1<<50, 0), newWaiting(1<<20, 1<<20), newAudiences(parameter.FeedAudienceMax, 0)
-	front, err := net.Listen("tcp", "127.0.0.1:0")
+	front, err := listen("127.0.0.1:0")
 	if err != nil {
 		panic(err)
 	}
-	web, err := net.Listen("tcp", "127.0.0.1:0")
+	web, err := listen("127.0.0.1:0")
 	if err != nil {
 		panic(err)
 	}
@@ -400,6 +401,62 @@ func readKeys(v6 bool) int64 {
 	after := held()
 	runtime.KeepAlive(l)
 	return int64(after-before) / rows
+}
+
+// TestEachConnectionTheRouterHoldsHasItsOwnSendBuffer: a connection a listener of the
+// router's accepts, and one it dials a pod on, each have the send buffer the router asks
+// for, which the kernel then leaves as it is.
+func TestEachConnectionTheRouterHoldsHasItsOwnSendBuffer(t *testing.T) {
+	size := func(conn net.Conn) (size int) {
+		t.Helper()
+		t.Cleanup(func() { _ = conn.Close() })
+		raw, err := conn.(*net.TCPConn).SyscallConn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ctl := raw.Control(func(fd uintptr) { size, err = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_SNDBUF) }); ctl != nil || err != nil {
+			t.Fatal(ctl, err)
+		}
+		return size
+	}
+	pod := startPod(t)
+	plain, err := net.Dial("tcp", pod.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plain.(*net.TCPConn).SetWriteBuffer(socketBuffer); err != nil {
+		t.Fatal(err)
+	}
+	want := size(plain) // what this system makes of the size asked
+	listener, err := listen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	dialer, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dialer.Close() })
+	accepted, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := newTCPRouter(&fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(1), network.NewAdmissionLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	_, router.game, _ = net.SplitHostPort(pod.addr)
+	client, far := net.Pipe()
+	t.Cleanup(func() { _ = far.Close() })
+	go func() { _ = link.NewMessage(network.MsgSessionRoute, []byte(routedID)).Encode(far) }()
+	dialed, release, _ := router.place(client, dialer.LocalAddr(), func() {})
+	if dialed == nil {
+		t.Fatal("the dial was placed on no pod")
+	}
+	defer release()
+	for what, conn := range map[string]net.Conn{"accepted": accepted, "dialed": dialed} {
+		if got := size(conn); got != want {
+			t.Errorf("a connection the router %s has a send buffer of %d, want the %d it asks for", what, got, want)
+		}
+	}
 }
 
 // startSite serves a front door as a deployment's is: behind a PROXY header, signing
@@ -792,6 +849,7 @@ func TestTheLoadMeasuresTheRouterItsVariablesSet(t *testing.T) {
 	t.Setenv("VIF_ROUTER_ROUTE_LISTEN", ":7778")
 	for _, proxy := range []string{"", "true"} {
 		t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", proxy)
+		t.Setenv("VIF_ROUTER_ROUTE_PROXY_FROM", map[string]string{"true": anyPeer}[proxy])
 		cfg, err := parseLoad([]string{"-unit", ""}, io.Discard)
 		if err != nil || cfg.Door != "127.0.0.1:7778" || cfg.API != "http://127.0.0.1:9081" || cfg.Proxy != (proxy == "true") {
 			t.Errorf("under -route-proxy-protocol %q load dials %s, reads %s, writes a PROXY header %t (%v)",

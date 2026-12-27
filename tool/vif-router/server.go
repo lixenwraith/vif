@@ -21,7 +21,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -39,9 +38,10 @@ const (
 
 // logStreamCost is what one log stream is charged of the ceiling, its two
 // connections' buffers and the proxy's copy, as read (doc/kubernetes-fleet.md §6),
-// beside their two descriptors; logStreamsEach is how many one address, an IPv6
-// one's /64, holds.
-const logStreamCost, logStreamsEach = 88 << 10, 4
+// beside LogWisp's descriptor, the player's being its connection's (countConn);
+// logStreamsEach is how many one address, an IPv6 one's /64, holds, and
+// logStreamsShare the part of the ceiling, one in so many, all of them hold.
+const logStreamCost, logStreamsEach, logStreamsShare = 88 << 10, 4, 16
 
 // routedPage is how many routed games a list holds where it asks for no other
 // count (limit), and routedPageMax the most it may ask for: the rest are read a page
@@ -49,7 +49,7 @@ const logStreamCost, logStreamsEach = 88 << 10, 4
 const routedPage, routedPageMax = 100, 200
 
 type sessionAllocator interface {
-	createSession(context.Context, sessionRequest) (session, error)
+	createSession(context.Context, sessionRequest, fleetLimits) (session, error)
 	listSessions(context.Context) ([]session, error)
 	sessionsRoom(context.Context) (int, error)
 	routeSession(context.Context, string, network.AdmissionKind) (string, error)
@@ -70,19 +70,23 @@ type apiServer struct {
 	mux       *http.ServeMux
 
 	clientHeader string
+	edge         []netip.Prefix            // the peers whose client-address header is believed; none believes any
 	ticketKeys   []string                  // the public keys the router's tickets verify under, current first
 	accounts     *identityClient           // the identity service, forwarded to and asked; nil publishes no accounts
-	unattributed atomic.Bool               // warned once that the edge sent no address
+	unattributed atomic.Bool               // warned once that a request named no address
 	creates      *network.AdmissionLimiter // per address, and per account under its own burst
+	attempts     *network.AdmissionLimiter // per address, a create's asking, never given back
 	accountBurst int
 	held         *holds     // the connections each session carries, both routes'; nil counts none
 	announcer    *announcer // tells the sessions an operator's word; nil where no ticket key signs an order
 	list         fleetList
-	// logs counts the log streams each address holds open (handleLogs).
+	// logs counts the log streams open, and those each address holds (handleLogs).
 	logs struct {
 		mu   sync.Mutex
+		open int64
 		from map[string]int
 	}
+	conns sync.Map // the API's connections charged a descriptor (countConn)
 }
 
 // fleetList is the latest reading of the fleet and the one replacing it, which
@@ -131,7 +135,8 @@ type apiErrorResponse struct {
 func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL *url.URL, cfg allocatorConfig,
 	held *holds, joins *network.AdmissionLimiter) *apiServer {
 	server := &apiServer{cfg: cfg, allocator: allocator, log: logger, mux: http.NewServeMux(),
-		clientHeader: cfg.ClientAddressHeader, held: held}
+		clientHeader: cfg.ClientAddressHeader, held: held,
+		attempts: network.NewSiteLimiter(parameter.NetworkAdmitWindow, parameter.NetworkAdmitBurst, keysMin)}
 	server.logs.from = make(map[string]int)
 	if logStreamURL != nil {
 		server.logProxy = newLogStreamProxy(logStreamURL, logger)
@@ -203,6 +208,14 @@ func (s *apiServer) admitWith(key network.Key) {
 	s.ticketKeys = []string{key.ID()}
 	if s.ws != nil {
 		s.ws.route.ticket = key
+	}
+}
+
+// behindEdge has the browser route name what its edge shows a dial, as the front door
+// does what its own shows; nil names none.
+func (s *apiServer) behindEdge(leaves *edgeLeaves) {
+	if s.ws != nil {
+		s.ws.route.edge = leaves
 	}
 }
 
@@ -278,7 +291,8 @@ func (s *apiServer) handleSessions(w http.ResponseWriter, r *http.Request) {
 		// The address's budget alone: a list is read every few seconds, too often to
 		// ask the identity service whose a sign-in is, so an account's own budget is
 		// said by the create it refuses.
-		wait := seconds(s.creates.Wait(s.clientAddr(r)))
+		from := s.clientAddr(r)
+		wait := seconds(max(s.creates.Wait(from), s.attempts.Wait(from)))
 		w.Header().Set("Cache-Control", "private, no-store")
 		if !paged {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -310,14 +324,28 @@ func (s *apiServer) handleSessions(w http.ResponseWriter, r *http.Request) {
 				"Request body must be a JSON object naming only players, bots, log_level, scenario and size")
 			return
 		}
+		// Counted whatever comes of it, ahead of what an attempt costs: a question to the
+		// identity service, a reading of the fleet, a wait on createMu.
+		from := s.clientAddr(r)
+		if s.attempts.Admit(from) != nil {
+			refuseCreate(w, s.attempts.Wait(from), "This address has asked for as many sessions as it may for now; try again later")
+			return
+		}
+		read, _, err := s.fleet(r.Context())
+		if err == nil && read.limits.SessionsRoom == 0 {
+			err = errFleetFull
+		}
+		if err != nil {
+			s.writeCreateError(w, err)
+			return
+		}
 		key, holder := s.creator(r)
 		if err := s.admitCreate(key); err != nil {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, seconds(s.creates.WaitKey(key)))))
-			writeAPIError(w, http.StatusTooManyRequests, "create_budget",
+			refuseCreate(w, s.creates.WaitKey(key),
 				"This "+holder+" has created as many sessions as it may for now; join one or try again later")
 			return
 		}
-		created, err := s.allocator.createSession(r.Context(), request)
+		created, err := s.allocator.createSession(r.Context(), request, read.limits)
 		if err != nil {
 			// Charged first, so one creator has one create under way; a refused one
 			// started nothing and is given back, so a full fleet's retries cost none.
@@ -476,18 +504,8 @@ func (s *apiServer) routedGames(now time.Time, after uint64, limit int) (rows []
 	rows = make([]session, 0, len(games))
 	for _, g := range games {
 		live := g.Away.IsZero()
-		state := sessionHealth{Live: live, Ready: live && g.Game.Admits, Tick: min(g.Game.Tick, maxListedTick),
-			Capacity: min(max(g.Game.Capacity, 0), parameter.MaxPlayers),
-			Guests:   min(max(g.Game.Guests, 0), parameter.MaxPlayers)}
-		state.Bots = min(max(g.Game.Bots, 0), state.Guests)
-		for p := lifecycle.PhaseUnstarted; p <= lifecycle.PhaseExpired; p++ {
-			if g.Game.Phase == p.String() {
-				state.Phase = g.Game.Phase
-			}
-		}
-		if sizePattern.MatchString(g.Game.Map) {
-			state.Map = g.Game.Map
-		}
+		state := sessionHealth{Live: live, Ready: live && g.Game.Admits, Tick: g.Game.Tick, Capacity: g.Game.Capacity,
+			Guests: g.Game.Guests, Bots: g.Game.Bots, Phase: g.Game.Phase, Map: g.Game.Map}.bounded()
 		if !live {
 			state.Reason, state.ExpiresIn = "host away", max(g.Away.Sub(now), 0).Round(time.Second).String()
 		}
@@ -527,8 +545,8 @@ func aged(sessions []session, age time.Duration) []session {
 }
 
 // creator is what a create is charged to: the account the request's sign-in names,
-// a bearer a native run sent over the site's TLS or the page's cookie, else the
-// address the edge wrote; the holder is how a refusal names it.
+// a bearer a native run sent over the site's TLS or the page's cookie, else its
+// address (clientAddr); the holder is how a refusal names it.
 func (s *apiServer) creator(r *http.Request) (key link.BudgetKey, holder string) {
 	if who := s.accounts.whose(r.Context(), signInOf(r)); who != nil && s.accountBurst > 0 {
 		return link.NameKey("acct:" + who.ID), "account"
@@ -548,23 +566,47 @@ func (s *apiServer) admitCreate(key link.BudgetKey) error {
 	return s.creates.AdmitKey(key)
 }
 
-// clientAddr is the player's address as the edge wrote it, nil when no header is
-// configured or the request carries no single address. Nil charges no budget: keyed
-// on the edge's own address, it would be one budget for every player.
+// clientAddr is the address a request's budgets count: the player's, else its peer's
+// where the edge named nobody. It is nil, charging no budget, where no header is
+// configured, since the peer may then be every player's edge, and for the node itself.
 func (s *apiServer) clientAddr(r *http.Request) net.Addr {
 	if s.clientHeader == "" {
 		return nil
 	}
-	if values := r.Header.Values(s.clientHeader); len(values) == 1 {
+	if from := s.playerAddr(r); from != nil || s.operator(r) {
+		return from
+	}
+	if !s.unattributed.Swap(true) {
+		s.log.Warn("a request named no client address; its peer's budgets bound it", "header", s.clientHeader)
+	}
+	return peerAddr(r)
+}
+
+// playerAddr is the player's own address: what the edge wrote, or the peer itself where
+// it is not the edge. It is nil where the edge named no single one, and where no header
+// is configured.
+func (s *apiServer) playerAddr(r *http.Request) net.Addr {
+	peer := peerAddr(r)
+	switch values := r.Header.Values(s.clientHeader); {
+	case s.clientHeader == "":
+		return nil
+	case !fromEdge(peer, s.edge):
+		return peer
+	case len(values) == 1:
 		if ip, err := netip.ParseAddr(strings.TrimSpace(values[0])); err == nil {
 			return net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), 0))
 		}
 	}
-	if !s.unattributed.Swap(true) {
-		s.log.Warn("a request carried no client address; the edge's limits alone bound it",
-			"header", s.clientHeader)
-	}
 	return nil
+}
+
+// peerAddr is the address a request came from, nil for none.
+func peerAddr(r *http.Request) net.Addr {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return nil
+	}
+	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()))
 }
 
 func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -592,22 +634,30 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A stream is held for its whole life: an address holds its share of them, and
-	// each is charged to the ceiling the players' connections are.
-	from := network.AdmissionKey(s.clientAddr(r))
+	// A stream is held for its whole life: a player's address holds its share of them,
+	// and each is charged to the ceiling the players' connections are. One the edge named
+	// nobody on is no address's share, since the edge's own would be every player's.
+	from := network.AdmissionKey(s.playerAddr(r))
 	s.logs.mu.Lock()
 	if from != "" && s.logs.from[from] >= logStreamsEach {
 		s.logs.mu.Unlock()
 		writeAPIError(w, http.StatusTooManyRequests, "log_streams", "This address has as many log streams open as it may")
 		return
 	}
-	charged, ok := s.ceiling.charge(logStreamCost, 2)
+	charged, ok, held := func() {}, true, s.logs.open+1
+	if c := s.ceiling; c != nil { // a share of both its bounds, a stream's connection and LogWisp's
+		ok = held*logStreamCost <= c.max.Load()/logStreamsShare && 2*held <= c.files.Load()/logStreamsShare
+	}
+	if ok {
+		charged, ok = s.ceiling.charge(logStreamCost, 1)
+	}
 	if !ok {
 		s.logs.mu.Unlock()
 		w.Header().Set("Retry-After", "10")
 		writeAPIError(w, http.StatusServiceUnavailable, "router_full", "This router carries all it can; try again later")
 		return
 	}
+	s.logs.open++
 	if from != "" {
 		s.logs.from[from]++
 	}
@@ -616,6 +666,7 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		charged()
 		s.logs.mu.Lock()
 		defer s.logs.mu.Unlock()
+		s.logs.open--
 		if from == "" {
 			return
 		}
@@ -624,11 +675,38 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// The server keeps a finite WriteTimeout for create/list/health responses.
-	// Clear it only for this long-lived SSE response; request cancellation and
-	// router shutdown still cancel the upstream request.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
-	s.logProxy.ServeHTTP(w, r)
+	// The server's WriteTimeout bounds a response that ends, and this one is held as
+	// long as it is read: each write is given its own time.
+	stream := stallBoundedStream{w, http.NewResponseController(w)}
+	s.logProxy.ServeHTTP(stream, r)
+	stream.renew() // for the end the server writes
+}
+
+// countConn is the API server's ConnState: a connection holds one of the ceiling's
+// descriptors, and no bytes, until it closes or the browser route takes it over, which
+// charges it as a player's; one past them is closed.
+func (s *apiServer) countConn(conn net.Conn, state http.ConnState) {
+	if s.ceiling == nil {
+		return
+	}
+	switch state {
+	case http.StateNew:
+		if !reserve(&s.ceiling.open, &s.ceiling.files, 1) {
+			_ = conn.Close()
+			return
+		}
+		s.conns.Store(conn, struct{}{})
+	case http.StateClosed, http.StateHijacked:
+		if _, counted := s.conns.LoadAndDelete(conn); counted {
+			s.ceiling.open.Add(-1)
+		}
+	}
+}
+
+// refuseCreate turns away a create past a budget, which has wait left to run.
+func refuseCreate(w http.ResponseWriter, wait time.Duration, message string) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, seconds(wait))))
+	writeAPIError(w, http.StatusTooManyRequests, "create_budget", message)
 }
 
 func (s *apiServer) writeCreateError(w http.ResponseWriter, err error) {
@@ -660,36 +738,47 @@ type requestBodyError struct {
 
 func (e *requestBodyError) Error() string { return e.message }
 
-// parseCreateRequest reads the optional session choices. An empty body and `{}` are
-// both the deployment default, which is what every caller sent before there was
-// anything to choose; an unknown field is refused rather than ignored, so a caller
+// parseCreateRequest reads the optional session choices. An empty body and `{}` are both
+// the deployment default; an unknown field is refused rather than ignored, so a caller
 // misspelling one is told instead of silently served a default.
 func parseCreateRequest(r *http.Request) (sessionRequest, error) {
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBody+1))
-	if err != nil {
+	var request sessionRequest
+	err := decodeBody(r, &request)
+	switch {
+	case errors.Is(err, io.EOF):
+		return sessionRequest{}, nil
+	case errors.As(err, new(*requestBodyError)):
 		return sessionRequest{}, err
 	}
-	if len(data) > maxCreateBody {
-		return sessionRequest{}, &requestBodyError{status: http.StatusRequestEntityTooLarge, code: "request_too_large", message: "Request body is too large"}
-	}
-	data = bytes.TrimSpace(data)
-	if len(data) == 0 {
-		return sessionRequest{}, nil
-	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
+	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaErr != nil || mediaType != "application/json" {
 		return sessionRequest{}, &requestBodyError{status: http.StatusUnsupportedMediaType, code: "content_type", message: "Content-Type must be application/json"}
+	}
+	return request, err
+}
+
+// decodeBody reads r's body, maxCreateBody at most, into v as one JSON object naming
+// only v's fields and followed by nothing; one with nothing in it is io.EOF.
+func decodeBody(r *http.Request, v any) error {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBody+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxCreateBody {
+		return &requestBodyError{status: http.StatusRequestEntityTooLarge, code: "request_too_large", message: "Request body is too large"}
+	}
+	if data = bytes.TrimSpace(data); len(data) > 0 && data[0] != '{' {
+		return errors.New("body is not a JSON object")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	var request sessionRequest
-	if err := decoder.Decode(&request); err != nil {
-		return sessionRequest{}, fmt.Errorf("body is not a session request: %w", err)
+	if err := decoder.Decode(v); err != nil {
+		return err
 	}
-	if decoder.More() {
-		return sessionRequest{}, fmt.Errorf("body carries more than one JSON value")
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("body carries more than one JSON object")
 	}
-	return request, nil
+	return nil
 }
 
 // unwrapRefusal drops the sentinel prefix so the reason reaches the caller without

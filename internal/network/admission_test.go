@@ -302,6 +302,45 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	}
 }
 
+// TestATicketsLeavesAreTheRoutersWord: a pod reads what its router showed a dial off a
+// ticket good at its gate and off no other, before it admits by it and spending nothing;
+// a router signs digests alone, as many as a route may show.
+func TestATicketsLeavesAreTheRoutersWord(t *testing.T) {
+	router, stranger, participant := NewKey(), NewKey(), NewKey()
+	gate := &TicketGate{Keys: [][]byte{router.Public()}, Session: "0123456789abcdef"}
+	leaf := ChannelBinding([]byte("a leaf certificate"))
+	body := TicketBody{Session: gate.Session, Kind: AdmitPlay, Subject: "addr:192.0.2.1", Key: participant.Public(), Leaves: [][]byte{leaf}}
+	good, err := SignTicket(router, body, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaves, err := gate.Leaves(good); err != nil || len(leaves) != 1 || !bytes.Equal(leaves[0], leaf) {
+		t.Fatalf("the gate read %x, %v", leaves, err)
+	}
+	if _, err := gate.Admit(good, []string{participant.ID()}, AdmitPlay); err != nil {
+		t.Fatalf("a ticket its leaves were read off was answered %v", err)
+	}
+	forged, _ := SignTicket(stranger, body, time.Now())
+	elsewhere := body
+	elsewhere.Session = "fedcba9876543210"
+	others, _ := SignTicket(router, elsewhere, time.Now())
+	for name, shown := range map[string]*Signed{"another key's": forged, "another session's": others} {
+		if leaves, err := gate.Leaves(shown); !errors.Is(err, &Refusal{Code: RefusalCredential}) || leaves != nil {
+			t.Errorf("%s ticket read as leaves %x, %v", name, leaves, err)
+		}
+	}
+	longest := TicketBody{Session: strings.Repeat("n", MaxSessionName), Kind: AdmitCreate, Subject: strings.Repeat("s", maxSubject),
+		Name: strings.Repeat("n", parameter.ParticipantNameMax), Key: participant.Public(), Leaves: slices.Repeat([][]byte{leaf}, MaxLeaves)}
+	if err := second(SignTicket(router, longest, time.Now())); err != nil {
+		t.Errorf("a ticket of every field at its longest is not signed: %v", err)
+	}
+	for name, leaves := range map[string][][]byte{"no digest": {leaf[1:]}, "more than a route shows": slices.Repeat([][]byte{leaf}, MaxLeaves+1)} {
+		if body.Leaves = leaves; second(SignTicket(router, body, time.Now())) == nil {
+			t.Errorf("a ticket naming %s is signed", name)
+		}
+	}
+}
+
 // TestADoorTakesFourTicketKeysAtMost: -admit ticket names the router's current key
 // and what a rotation leaves; more than a door checks a token against are refused
 // at the flag, where a gate that held them would refuse every order.

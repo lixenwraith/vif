@@ -106,8 +106,9 @@ var ErrDoorTaken = &Refusal{Code: RefusalIdentity, Reason: "this door is publish
 // ErrNoDoor is a name no door is published under.
 var ErrNoDoor = errors.New("no door is published under this name")
 
-// ErrNoDoorToResume refuses a run resuming a name this router never issued, or one
-// it issued longer ago than NetworkTunnelResumeWindow: a pod's name, or anyone's.
+// ErrNoDoorToResume refuses a run resuming a name this router never issued, a pod's or
+// anyone's, one it issued longer ago than NetworkTunnelResumeWindow, or, for a game, a
+// relay's door: the run publishes anew.
 var ErrNoDoorToResume = &Refusal{Code: RefusalIdentity, Reason: "no door of this name was published here to resume"}
 
 // ErrDoorDropped refuses a run resuming a name the router's operator dropped
@@ -305,6 +306,11 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 			}
 			game, n = l.listing, l.n
 		}
+		// A new game costs its address a create and a resume a join, so a relay's door,
+		// published for a join, is none a game takes up.
+		if req.Game != nil && game == nil {
+			return nil, ErrNoDoorToResume
+		}
 		if game != nil {
 			since = game.since
 		}
@@ -450,6 +456,7 @@ func (h *TunnelHub) unlist(l *listing) {
 // NetworkTunnelKeepLost is gone. The door is removed with it, for good where its
 // run ended it, which it reports.
 func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
+	defer h.remove(d)
 	_ = d.mux.serve(func(msg *link.Message) error {
 		switch msg.Type {
 		case MsgTunnelKeep:
@@ -468,7 +475,6 @@ func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
 		}
 		return nil
 	}, nil)
-	h.remove(d)
 	return ended
 }
 
@@ -635,15 +641,16 @@ func (h *TunnelHub) Count() int {
 
 // Open opens a stream to the door's run and returns it with the name the run's door
 // answers to: ErrDoorUnanswered where the run took none within timeout, ErrDoorFull
-// past the streams a door carries at once.
-func (h *TunnelHub) Open(id string, timeout time.Duration) (net.Conn, string, error) {
+// past the streams a door carries at once. leaves are the certificates the route its dial
+// came by shows, MaxLeaves at most, which the door's question then names.
+func (h *TunnelHub) Open(id string, timeout time.Duration, leaves ...[]byte) (net.Conn, string, error) {
 	h.mu.Lock()
 	d := h.doors[id]
 	h.mu.Unlock()
 	if d == nil {
 		return nil, "", ErrNoDoor
 	}
-	s, err := d.mux.open(timeout)
+	s, err := d.mux.open(timeout, leaves...)
 	if err != nil {
 		return nil, "", err
 	}

@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"net"
 	"net/netip"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +23,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -38,13 +43,49 @@ const (
 	// spliceStall bounds one write, so a peer that stopped reading ends its splice
 	// rather than holding it, and its session's ceiling, while TCP retransmits.
 	spliceStall = 10 * time.Second
+	// spliceCrawl bounds what the writes toward one side wait past the time what they
+	// carry takes at spliceRate, bytes a second, for a peer that reads a little at a time and
+	// keeps every buffer full. That rate is the slowest a door sends a scenario at, a 64 KiB
+	// chunk within its handshake's timeout, so a joiner on a slow link takes one of any size.
+	spliceCrawl = 2 * spliceStall
+	spliceRate  = 64 << 10 / int64(routeTimeout/time.Second)
 	// podDialTimeout bounds the connect to a pod the lookup found ready.
 	podDialTimeout = 2 * time.Second
 	// spliceBuffer is what each direction of a splice copies through, held for the
 	// connection's life: a session's frames are small, and a joiner's world is a few
 	// dozen of these.
 	spliceBuffer = 4 << 10
+	// socketBuffer is the send buffer of each connection the router carries, which the
+	// kernel would otherwise grow to tcp_wmem's most while the far end does not read: a
+	// joiner's world crosses in a few round trips, and a game's frames never fill it.
+	socketBuffer = 64 << 10
 )
+
+// boundWrites holds conn, one the router accepted or dialed, to socketBuffer.
+func boundWrites(conn net.Conn) {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetWriteBuffer(socketBuffer)
+	}
+}
+
+// boundedListener holds each connection it accepts to socketBuffer.
+type boundedListener struct{ net.Listener }
+
+func (l boundedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	boundWrites(conn)
+	return conn, err
+}
+
+// listen opens one of the router's two listeners, the front door's or the API's, whose
+// connections the browser route takes over.
+func listen(addr string) (net.Listener, error) {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return boundedListener{listener}, nil
+}
 
 var errRouteBusy = &network.Refusal{Code: network.RefusalFull,
 	Reason: "this session is carrying as many connections as it accepts"}
@@ -71,22 +112,23 @@ const (
 // carryFull is the router's ceiling refusing, told from a session's own limits.
 const carryFull = "this router carries all the players and spectators it can"
 
-// carryKinds is what one of each holds of the router's memory, its buffers, stacks
-// and the runtime's share, by the route it came in on and more where it is carried
-// on a door's stream, as read (doc/kubernetes-fleet.md §6), and how a dial past the
-// ceiling is refused.
+// carryKinds is what one of each holds of the router's memory, its buffers, stacks and
+// the runtime's share, by the route it came in on, as read (doc/kubernetes-fleet.md §6),
+// the window more its door's stream may hold unread, and how a dial past the ceiling is
+// refused.
 var carryKinds = [...]struct {
 	frontDoor, browser, door int64
 	full                     *network.Refusal
 }{
-	carryPlayer:    {24 << 10, 44 << 10, 12 << 10, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
+	carryPlayer:    {28 << 10, 44 << 10, parameter.NetworkTunnelStreamWindow, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
 	carrySpectator: {16 << 10, 24 << 10, 0, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
 }
 
-// ceiling bounds the router's whole: every player's connection and spectator over
-// both routes, each charged its kind's cost, within the bytes the node's memory and
-// -carry give them, and the descriptors they, the doors and the log streams hold open
-// within the process's. Both bounds move as the router runs (resources.follow).
+// ceiling bounds the router's whole: every player's connection and spectator over both
+// routes, each charged its kind's cost, the doors, the log streams and each watched
+// session's feed theirs, within the bytes the node's memory and -carry give them, and the
+// descriptors those and the API's connections hold open within the process's. Both bounds
+// move as the router runs (resources.follow).
 type ceiling struct {
 	max, used   atomic.Int64 // bytes
 	files, open atomic.Int64 // descriptors
@@ -216,9 +258,9 @@ func plain(err error) string {
 
 // tcpRouter is the native front door: one port for every session, which places a
 // connection by the name its dialer sends before reading, on a pod or on a door a
-// run published through it (tunnels). It reads that one frame and nothing after
-// it, and the browser route places its streams with it too; see
-// doc/kubernetes-fleet.md §9.
+// run published through it (tunnels), relays the door's one question and the dial's
+// answer (exchange) and copies bytes from there. The browser route places its streams
+// with it too; see doc/kubernetes-fleet.md §9.
 type tcpRouter struct {
 	sessions  sessionAllocator
 	holds     *holds
@@ -230,16 +272,18 @@ type tcpRouter struct {
 	browser   bool               // places the browser route's streams, at its costs
 	opens     time.Duration      // how long a door's run has to take a stream
 	log       *slog.Logger
-	game      string // the pod port dialed; a test points it at a stand-in
+	turned    *link.Tally // the dials refused, by address, whose records it bounds
+	game      string      // the pod port dialed; a test points it at a stand-in
 	placing   chan struct{}
 
 	// ticket signs the admission tickets the router mints in band; an empty key
-	// mints none and splices from the first byte. proxyProtocol reads an edge's
-	// header before each dial, and tls ends TLS here, both off unless configured.
+	// mints none. proxyProtocol reads an edge's header before each dial, and tls
+	// ends TLS here, both off unless configured.
 	ticket        network.Key
 	proxyProtocol bool
 	proxyFrom     []netip.Prefix // the edge; none takes any peer's header
 	tls           *tls.Config
+	edge          *edgeLeaves // the certificates an edge shows this route's dials; nil names none
 	// accounts asks which account a sign-in names, so a ticket names the account
 	// in place of the address; nil mints anonymous tickets alone.
 	accounts *identityClient
@@ -251,7 +295,27 @@ type tcpRouter struct {
 
 func newTCPRouter(sessions sessionAllocator, held *holds, joins *network.AdmissionLimiter, logger *slog.Logger) *tcpRouter {
 	return &tcpRouter{sessions: sessions, holds: held, admit: joins, opens: parameter.NetworkTunnelOpenTimeout,
-		log: logger, game: gamePort, placing: make(chan struct{}, routePlacing)}
+		log: logger, turned: link.NewTally(parameter.NetworkAdmitWindow, parameter.NetworkAdmitTracked),
+		game: gamePort, placing: make(chan struct{}, routePlacing)}
+}
+
+// refused records a dial from an address turned away before it was anybody's, the first
+// of a window and, as it ends, how many more there were.
+func (r *tcpRouter) refused(from net.Addr, why string, args ...any) {
+	if r.turned.First(link.AddrKey(from), func(n int) { r.log.Info("dials turned away", "why", why, "more", n) }) {
+		r.log.Info(why, args...)
+	}
+}
+
+// caught ends by its panic one connection's work and not the router: deferred by each
+// goroutine that reads a stranger's bytes, it records the panic and closes conns.
+func caught(log *slog.Logger, conns ...io.Closer) {
+	if v := recover(); v != nil {
+		log.Error("a connection's work panicked", "panic", link.PlainLine(fmt.Sprint(v), link.PlainLineMax), "stack", string(debug.Stack()))
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}
 }
 
 // serve accepts until the listener is closed.
@@ -268,6 +332,7 @@ func (r *tcpRouter) serve(listener net.Listener) {
 			continue
 		}
 		go func() {
+			defer caught(r.log, conn)
 			if conn, from, said, ok := r.accept(conn); ok {
 				r.route(conn, from, "", said)
 			}
@@ -297,7 +362,7 @@ func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 	from := conn.RemoteAddr()
 	if r.proxyProtocol {
 		if !fromEdge(from, r.proxyFrom) {
-			r.log.Info("front door connection from a peer that is not the edge", "peer", from.String())
+			r.refused(from, "front door connection from a peer that is not the edge", "peer", from.String())
 			_ = conn.Close()
 			return nil, nil, nil, false
 		}
@@ -306,7 +371,7 @@ func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 		src, err := readProxyHeader(conn)
 		said()
 		if err != nil {
-			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", plain(err))
+			r.refused(from, "front door connection without a PROXY header", "peer", from.String(), "error", plain(err))
 			_ = conn.Close()
 			return nil, nil, nil, false
 		}
@@ -346,28 +411,105 @@ func fromEdge(peer net.Addr, edge []netip.Prefix) bool {
 	return slices.ContainsFunc(edge, func(p netip.Prefix) bool { return p.Contains(addr) })
 }
 
-// carry runs the admission through the router where it mints tickets, then splices
-// and accounts for the connection as it ends. signIn is the token a browser's
-// upgrade carried, which the exchange reads where the dial itself sent none.
-func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr, signIn string) {
-	started := time.Now()
-	if r.ticket.Valid() {
-		if err := r.exchange(client, upstream, at, from, signIn); err != nil {
-			r.log.Info("session route admission ended", append(named(at.id, at.door, at.n), "error", plain(err))...)
-			_ = client.Close()
-			_ = upstream.Close()
-			return
+// edgeLeaves is the file naming the certificates an edge that ends TLS shows a dial, a
+// sha256:<hex> line each: the one it serves and, ahead of a renewal, the next. It is read
+// for each dial, so a renewal restarts nothing. An absent one names none, and a dial
+// is then bound where its door alone knows its leaf, a tunnel's.
+type edgeLeaves struct {
+	path string
+	log  *slog.Logger
+
+	mu   sync.Mutex
+	last [][]byte // the last whole reading, which stands while the file is no whole one
+	said string   // the last fault recorded, once until it changes
+}
+
+func (e *edgeLeaves) read() [][]byte {
+	if e == nil || e.path == "" {
+		return nil
+	}
+	leaves, err := parseLeaves(e.path)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	fault := ""
+	if err != nil {
+		fault = plain(err)
+	}
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		e.last = leaves
+	}
+	switch {
+	case fault == e.said:
+	case fault == "":
+		e.log.Info("the edge's certificates are read", "named", len(e.last))
+	default:
+		e.log.Warn("the edge's certificates are not read", "standing", len(e.last), "error", fault)
+	}
+	e.said = fault
+	return e.last
+}
+
+// parseLeaves reads the digests a file of fingerprints names, blank lines, # ones and one
+// named again passed over: all of them, or an error where one is malformed, there are too
+// many or there is none.
+func parseLeaves(path string) ([][]byte, error) {
+	data, err := paths.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var leaves [][]byte
+	for line := range strings.Lines(string(data)) {
+		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
+			continue
+		}
+		leaf, err := link.ParseFingerprint(line)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if !slices.ContainsFunc(leaves, func(l []byte) bool { return bytes.Equal(l, leaf) }) {
+			leaves = append(leaves, leaf)
 		}
 	}
-	in, out := splice(client, upstream)
+	if n := len(leaves); n == 0 || n > network.MaxLeaves {
+		return nil, fmt.Errorf("%s names %d certificates, not 1 to %d", path, n, network.MaxLeaves)
+	}
+	return leaves, nil
+}
+
+// shows is what this route's dials are shown: the certificate the front door ends TLS
+// with, else those its edge does.
+func (r *tcpRouter) shows() [][]byte {
+	if leaf := network.LeafBinding(r.tls); leaf != nil {
+		return [][]byte{leaf}
+	}
+	return r.edge.read()
+}
+
+// carry runs the admission through the router, then splices and accounts for the
+// connection as it ends. signIn is the token a browser's upgrade carried, which the
+// exchange reads where the dial itself sent none.
+func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr, signIn string) {
+	started := time.Now()
+	defer upstream.Close()
+	if err := r.exchange(client, upstream, at, from, signIn); err != nil {
+		const why = "session route admission ended"
+		if args := append(named(at.id, at.door, at.n), "error", plain(err)); errors.Is(err, &network.Refusal{Code: network.RefusalBudget}) {
+			r.refused(from, why, args...)
+		} else {
+			r.log.Info(why, args...)
+		}
+		_ = client.Close()
+		return
+	}
+	in, out := splice(client, upstream, r.log)
 	r.closed(at, in, out, started)
 }
 
-// exchange runs the door's exchange through the router: the question goes to the dialer
-// and its answer comes back, its proofs checked as the door will check them (DoorBinding).
-// A dial showing no pass is given a ticket naming the first key it proved and the account
-// its sign-in names, else its address. The sign-in never reaches the door, the rest goes
-// on as the dial wrote it (RelayAnswer), and a door that asked nothing is passed on.
+// exchange runs the door's exchange through the router: the question goes to the dialer,
+// a pod's naming what this route shows it, and its answer comes back, its proofs checked as
+// the door will (DoorBinding). A router that signs tickets gives a dial showing no pass one
+// naming the first key it proved and the account its sign-in names, else its address. The
+// sign-in never reaches the door, the rest goes on as written (RelayAnswer).
 func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.Addr, signIn string) error {
 	deadline := time.Now().Add(routeTimeout)
 	_ = client.SetDeadline(deadline)
@@ -380,11 +522,25 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 	if err != nil {
 		return err
 	}
-	if err := question.Encode(client); err != nil || question.Type != network.MsgAuthResponse {
-		return err
+	if question.Type != network.MsgAuthResponse {
+		return question.Encode(client)
 	}
 	var ask network.AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {
+		return err
+	}
+	// A pod sees no TLS of the dial's, so its question names no leaf and its ticket does.
+	// A door's stream carried them, and one that takes no ticket would refuse a bound dial.
+	var shown [][]byte
+	if !at.door && len(ask.Leaves) == 0 && r.ticket.Valid() && slices.Contains(ask.Methods, network.MethodTicket) {
+		if shown = r.shows(); len(shown) != 0 {
+			ask.Leaves = shown
+			if question.Payload, err = network.RelayQuestion(question.Payload, shown); err != nil {
+				return err
+			}
+		}
+	}
+	if err := question.Encode(client); err != nil {
 		return err
 	}
 	answer, err := link.DecodeWithin(client, network.MaxAuthFrame)
@@ -398,7 +554,7 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 	if err := json.Unmarshal(answer.Payload, &ans); err != nil {
 		return err
 	}
-	binding, err := network.DoorBinding(ans.Bound, ask.Leaf)
+	binding, err := network.DoorBinding(ans.Bound, ans.Leaf, ask.Leaves...)
 	if err == nil {
 		_, err = network.VerifyProofs(ans.Keys, ask.Nonce, binding)
 	}
@@ -406,19 +562,24 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 		network.RefuseJoin(client, err, routeTimeout)
 		return err
 	}
+	// A pass admits its dial by itself, and comes with a ticket only to say what it was shown.
 	var ticket *network.Signed
-	if ans.Pass == nil {
+	if r.ticket.Valid() && (ans.Pass == nil || len(shown) != 0) {
 		// The subject names the player as the budgets key it, or the connection's
 		// peer where the edge named no player: the router can name no better.
 		subject := network.SubjectOf(from)
 		if subject == network.SubjectOf(nil) {
 			subject = network.SubjectOf(client.RemoteAddr())
 		}
-		body := network.TicketBody{Session: at.name, Kind: network.AdmitPlay, Subject: subject, Key: ans.Keys[0].Key}
+		body := network.TicketBody{Session: at.name, Kind: network.AdmitPlay, Subject: subject, Key: ans.Keys[0].Key, Leaves: shown}
 		if at.door {
 			body.Door = at.id
 		}
-		if who := r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn)); who != nil {
+		var who *account
+		if ans.Pass == nil {
+			who = r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn))
+		}
+		if who != nil {
 			// A signed-in player's dials count against the account, not the address
 			// it shares, so the address's charge at the route frame is given back.
 			if err := r.admit.AdmitKey(link.NameKey("acct:" + who.ID)); err != nil {
@@ -465,7 +626,12 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 		return nil, nil, placement{}
 	}
 	id := string(first.Payload)
-	charged := func() {}
+	charged, kept := func() {}, false
+	defer func() { // given back by a panic too, unless the placement holds it
+		if !kept {
+			charged()
+		}
+	}()
 	refuse := func(reason error) (net.Conn, func(), placement) {
 		charged()
 		network.RefuseJoin(client, reason, routeTimeout)
@@ -506,6 +672,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 	}
 	charged = release
 	if kind == carrySpectator {
+		kept = true
 		return nil, charged, placement{id: id, name: id, door: door, n: number, watch: true, most: most}
 	}
 	if door {
@@ -513,7 +680,8 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 		if upstream == nil {
 			return nil, nil, at
 		}
-		return upstream, func() { held(); charged() }, at
+		kept = true
+		return upstream, func() { held(); release() }, at
 	}
 	select {
 	case r.placing <- struct{}{}:
@@ -531,6 +699,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 	}
 	upstream, err := net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
 	if err == nil {
+		boundWrites(upstream)
 		// Re-encoded rather than copied: the pod reads the name, and nothing else a
 		// stranger put in that header reaches it.
 		_ = upstream.SetWriteDeadline(time.Now().Add(routeTimeout))
@@ -546,7 +715,8 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 	}
 	_ = client.SetDeadline(time.Time{})
 	r.log.Info("session route opened", "session", id)
-	return upstream, func() { held(); charged() }, placement{id: id, name: id}
+	kept = true
+	return upstream, func() { held(); release() }, placement{id: id, name: id}
 }
 
 // lookup is the pod a dial of kind is routed to, or what its dialer is told: a
@@ -578,7 +748,7 @@ func (r *tcpRouter) placeDoor(client net.Conn, id string, number uint64, most in
 	if !ok {
 		return refuse(errRouteBusy)
 	}
-	upstream, session, err := r.tunnels.Open(id, r.opens)
+	upstream, session, err := r.tunnels.Open(id, r.opens, r.shows()...)
 	if err == nil {
 		_ = upstream.SetWriteDeadline(time.Now().Add(routeTimeout))
 		if err = link.NewMessage(network.MsgSessionRoute, []byte(session)).Encode(upstream); err != nil {
@@ -642,6 +812,7 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			"game", req.Game != nil, "public", req.Public)
 		go func() {
 			defer release()
+			defer caught(r.log, client)
 			// ended tells a run that ended its door, and leaves no name to resume,
 			// from one lost, which is kept within the resume window.
 			ended := r.tunnels.Serve(door)
@@ -678,18 +849,19 @@ func (r *tcpRouter) chargePublication(req network.PublishRequest, from net.Addr)
 // splice copies both ways, passing each side's end on as a half-close, and closes
 // both once both directions are done; it reports the bytes the client sent and the
 // bytes it was sent.
-func splice(client, upstream net.Conn) (in, out int64) {
+func splice(client, upstream net.Conn, log *slog.Logger) (in, out int64) {
 	var sent, received atomic.Int64
 	done := make(chan struct{}, 2)
 	pipe := func(dst, src net.Conn, n *atomic.Int64) {
+		defer func() { done <- struct{}{} }()
+		defer caught(log, dst, src)
 		// A bare reader and stallBounded's writer: either end's own copy would take
 		// a buffer of its own, eight times this one.
-		copied, _ := io.CopyBuffer(stallBounded{dst}, struct{ io.Reader }{src}, make([]byte, spliceBuffer))
+		copied, _ := io.CopyBuffer(&stallBounded{Conn: dst}, struct{ io.Reader }{src}, make([]byte, spliceBuffer))
 		n.Store(copied)
 		if half, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = half.CloseWrite()
 		}
-		done <- struct{}{}
 	}
 	go pipe(upstream, client, &sent)
 	go pipe(client, upstream, &received)
@@ -703,10 +875,22 @@ func splice(client, upstream net.Conn) (in, out int64) {
 	return sent.Load(), received.Load()
 }
 
-// stallBounded renews the write deadline before each write; see spliceStall.
-type stallBounded struct{ net.Conn }
+// stallBounded bounds how long its writes wait for room: each by spliceStall, and all by
+// spliceCrawl. A wait lets the next few writes through at once however slowly the far
+// end reads, so what counts back from the waits is what they carried, at spliceRate, and
+// the time between writes, when the splice had nothing to send.
+type stallBounded struct {
+	net.Conn
+	waited time.Duration // what the writes waited, less what counts back
+	last   time.Time     // when the last write returned
+}
 
-func (s stallBounded) Write(p []byte) (int, error) {
-	_ = s.SetWriteDeadline(time.Now().Add(spliceStall))
-	return s.Conn.Write(p)
+func (s *stallBounded) Write(p []byte) (int, error) {
+	began := time.Now()
+	s.waited = max(s.waited-began.Sub(s.last), 0)
+	_ = s.SetWriteDeadline(began.Add(min(spliceStall, spliceCrawl-s.waited)))
+	n, err := s.Conn.Write(p)
+	s.last = time.Now()
+	s.waited = max(s.waited+s.last.Sub(began)-time.Duration(int64(n)*int64(time.Second)/spliceRate), 0)
+	return n, err
 }

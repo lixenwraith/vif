@@ -1172,7 +1172,11 @@ func TestAWssHostIsJoinedByADialerThatTrustsItsCertificate(t *testing.T) {
 	dir := t.TempDir()
 	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
 	writeIssued(t, certFile, caFile)
-	serverTLS, err := link.LoadTLS(certFile, "")
+	cert, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverTLS, err := link.LoadTLS(cert, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1440,7 +1444,11 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 	dir := t.TempDir()
 	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
 	writeIssued(t, certFile, caFile)
-	issued, err := link.LoadTLS(certFile, "")
+	cert, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := link.LoadTLS(cert, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1762,7 +1770,7 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 				if tt.ans != nil {
 					tt.ans(a)
 				}
-				if binding, err := DoorBinding(a.Bound, q.Leaf); err == nil {
+				if binding, err := DoorBinding(a.Bound, a.Leaf, q.Leaves...); err == nil {
 					a.Keys = []Proof{own.Prove(q.Nonce, binding)}
 				}
 			})
@@ -1886,8 +1894,8 @@ type unbinding struct {
 // unbindings is what a stranger between a dial and a door ending its own TLS may do to
 // how the two bind, relaying their frames under own, its leaf.
 func unbindings(own *tls.Config) map[string]unbinding {
-	unbind := func(ask *AuthResponse) { ask.Leaf = nil }
-	rename := func(ask *AuthResponse) { ask.Leaf = LeafBinding(own) }
+	unbind := func(ask *AuthResponse) { ask.Leaves = nil }
+	rename := func(ask *AuthResponse) { ask.Leaves = [][]byte{LeafBinding(own)} }
 	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
 	return map[string]unbinding{
 		"as they are":                                 {stops: true},
@@ -1904,7 +1912,7 @@ func unbindings(own *tls.Config) map[string]unbinding {
 // saying where to join.
 func unbound(err error, answered, stops bool) bool {
 	return errors.Is(err, &Refusal{Code: RefusalCredential}) && answered != stops &&
-		strings.Contains(err.Error(), "join by the link its host shares") == stops
+		strings.Contains(err.Error(), "join by the link you were given") == stops
 }
 
 const gatePhrase = "open sesame now"

@@ -2,6 +2,7 @@ package network
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -647,26 +648,51 @@ func TestAStreamIdIsNeverUsedTwice(t *testing.T) {
 	}
 }
 
+// TestAPanicInTheReaderEndsEveryStream: a control connection whose reader panics ends as
+// one that was lost does, no stream left waiting on frames nobody reads.
+func TestAPanicInTheReaderEndsEveryStream(t *testing.T) {
+	t.Parallel()
+	conn, wire := tcpPair(t)
+	peer, m := rawPeer{t, wire}, newMux(conn)
+	go func() {
+		defer func() { _ = recover() }()
+		_ = m.serve(func(*link.Message) error { panic("read past its end") }, nil)
+	}()
+	s := peer.take(m)
+	read := pending(func() error { _, err := s.Read(make([]byte, 1)); return err })
+	if err := link.NewMessage(MsgTunnelKeep, nil).Encode(wire); err != nil {
+		t.Fatal(err)
+	}
+	if err := within(t, "the stream's read", read); !errors.Is(err, errControlEnded) {
+		t.Fatalf("a stream whose connection's reader panicked reads %v", err)
+	}
+}
+
 // streamKinds are the frames that name a stream, which their payload opens with.
 var streamKinds = []link.MessageType{MsgTunnelOpen, MsgTunnelAccept, MsgTunnelData, MsgTunnelWindow, MsgTunnelClose}
 
 // TestAFrameNothingCanTakeEndsItsConnection: a stream's frame whose payload holds no
-// whole id is nobody's, and a door's own past MaxTunnelFrame is none it sends: each
-// ends the connection, the first rather than a read past its end.
+// whole id is nobody's, a door's own past MaxTunnelFrame is none it sends, and an open
+// names whole leaves, as many as a route may show: each other ends the connection, the
+// first rather than a read past its end.
 func TestAFrameNothingCanTakeEndsItsConnection(t *testing.T) {
 	t.Parallel()
-	frames := map[link.MessageType]int{MsgTunnelKeep: MaxTunnelFrame + 1, MsgTunnelState: MaxTunnelFrame + 1}
-	for _, kind := range streamKinds {
-		frames[kind] = muxID - 1
+	open := func(leaves int) *link.Message {
+		return link.NewMessage(MsgTunnelOpen, append([]byte{0, 0, 0, 1}, make([]byte, leaves)...))
 	}
-	for kind, size := range frames {
+	frames := []*link.Message{open(sha256.Size - 1), open((MaxLeaves + 1) * sha256.Size),
+		link.NewMessage(MsgTunnelKeep, make([]byte, MaxTunnelFrame+1)), link.NewMessage(MsgTunnelState, make([]byte, MaxTunnelFrame+1))}
+	for _, kind := range streamKinds {
+		frames = append(frames, link.NewMessage(kind, make([]byte, muxID-1)))
+	}
+	for _, msg := range frames {
 		conn, wire := tcpPair(t)
 		ended := pending(func() error { return newMux(conn).serve(nil, func(net.Conn) {}) })
-		if err := link.NewMessage(kind, make([]byte, size)).Encode(wire); err != nil {
+		if err := msg.Encode(wire); err != nil {
 			t.Fatal(err)
 		}
-		if err := within(t, fmt.Sprintf("the reader sent %d bytes of %#x", size, kind), ended); !errors.Is(err, errMuxFrame) {
-			t.Fatalf("%d bytes of %#x ended the reader with %v", size, kind, err)
+		if err := within(t, fmt.Sprintf("the reader sent %d bytes of %#x", len(msg.Payload), msg.Type), ended); !errors.Is(err, errMuxFrame) {
+			t.Fatalf("%d bytes of %#x ended the reader with %v", len(msg.Payload), msg.Type, err)
 		}
 	}
 }

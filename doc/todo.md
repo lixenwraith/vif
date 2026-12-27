@@ -1375,19 +1375,17 @@ A session's own bots are read here before a request may ask for them
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
 
-### Name in the listing what the lobby cannot count
+### Read in the lobby what the listing says of an address
 
 - Priority: P3
 - Status: backlog
-- Affected files: `tool/vif-router/allocator.go` (`fleetLimits`), `server.go`; the
-  Hugo site's `vif-lobby.js`
+- Affected files: the Hugo site's `vif-lobby.js`
 - Guide: [Router: the listing](../tool/vif-router/README.md)
 
-The site's lobby draws each row from the listing, and offers what the router then
-refuses where the listing has no figure: an address's share of a session's
-spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
-Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
-lobby.
+The site's lobby draws each row from the listing, and still offers a Watch or a Join
+past what one address is given: its share of a session's spectators and its joins a
+minute, which `limits` names (`spectators_per_address`, `client_joins`). Closes with
+the lobby reading both, as it reads `players_room` and `sessions_room`.
 
 ### Promote verified images to the node
 
@@ -1458,54 +1456,6 @@ every night, and a tag drafts a release with the same assets: fetching one and
 checking its sum would replace the clone and the build in LogWisp's install and
 update. The decision: follow the nightly, which moves daily, or pin a tagged
 release, which each deploy bumps.
-
-### Mend a router stopped on a refused setting one way
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `deploy/guest/vif-router.service`, `deploy/guest/update-vif-router.sh`,
-  `deploy/runbook.md`
-- The unit's comment says to mend `router.env` and run `update-vif-router.sh`,
-  which refuses a unit that is not active, as one stopped at 78 is; the runbook
-  says to edit the node's file and restart, which the deployment facts rule out.
-  One answer in all three: an update that takes a unit stopped at 78.
-
-### Read the route key once
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `tool/vif-router/main.go`, `pkg/network/endpoint.go` (`LoadTLS`)
-- The router checks its route key file private and bounded, drops the bytes,
-  and `LoadTLS` opens the same names again, unbounded and unchecked. `LoadTLS`
-  taking the bytes read (`tls.X509KeyPair`) makes the check the read.
-
-### Tighten the router's edges
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `tool/vif-router` (`server.go`, `identity.go`, `log_proxy.go`,
-  `health.go`, `kube.go`, `audience.go`, `announce.go`, `main.go`)
-- Guide: [Session fleet §4](kubernetes-fleet.md#4-security-posture)
-
-- The client-address header is believed from any peer of the API: hold it to the
-  edge's prefixes, and key a budget on the peer where a request carries none.
-- No goroutine of the router's own recovers: one helper that logs and closes the
-  connection, on the door's, a connection's and an audience's.
-- The log forward copies every request header, and the account forward caps no
-  body and cleans no encoded path: send each service what it needs.
-- A log stream has no write deadline and no share of the ceiling of its own.
-- A pod's `phase`, `map`, `build` and `reason` reach the listing as sent: the
-  bounds a routed game's report is held to.
-- The API server is verified against the system's roots beside the cluster's:
-  `-kube-ca` alone.
-- A host's reason for ending its feed is logged and passed on whole: one line.
-- A create's body may carry closing brackets after its object, and the operator
-  routes ignore unknown fields.
-- The API listener counts no connections against the descriptors kept.
-- Opening a feed has no overall deadline.
-- The announcer tells sessions in turn and marks one told before it was.
-- No test reaches the Kubernetes requests, the pod probe or the announcer's posts:
-  a table over a TLS stand-in holds the first.
 
 ### Write the fleet scripts' shared steps once
 
@@ -1903,9 +1853,9 @@ that leaves:
   `-spectators-per-address` (4): a
   classroom behind one NAT shares both. A viewer shows no sign-in, so no account's
   budget applies. Options: a wider budget for a dial that only watches, or an
-  account's share for a viewer that chooses to show one. The listing names neither
-  figure, so the site's lobby offers a Watch the router refuses the fifth of one
-  address ([above](#name-in-the-listing-what-the-lobby-cannot-count)).
+  account's share for a viewer that chooses to show one. The lobby reads neither
+  figure yet, so it offers a Watch the router refuses the fifth of one address
+  ([above](#read-in-the-lobby-what-the-listing-says-of-an-address)).
 - **The rest of a player's domain.** Under `-spectate-domain player` a viewer holds
   its player's entities, explosion centers and cursor view, and still reads the
   cursor's Visual-mode bounds (`PingComponent`) and its cell as a guest reads
@@ -2177,16 +2127,6 @@ they come. A mount and a wind are held to what one can be (`mountFault`,
 maze's rooms by its map, a route graph's header by its footprint and a particle's cell
 by the map: refused by the handler and, where the value is in the scenario, by `-check`.
 Fuzz each as `FuzzAPeersCrossingAppliesOrIsRefused` does a crossing.
-
-### Fuzz the router's PROXY header and route frame
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `tool/vif-router` (`proxy_protocol_test.go`)
-- Guide: [Development §5](development.md#5-validation-and-tests)
-
-No fuzz target reads either. Owed: a target each that takes its input whole or refuses
-it, seeded from the encoder its package's tests hold.
 
 ### Publish the succession chain as an entry goes with no departure
 
@@ -2563,25 +2503,6 @@ A scenario change tells the guests where the session reopens, and two notices mi
   a tcp door, a `wss` one and a router with a long name is dropped unread. An address's
   bound (`link.PlainLineMax`) holds it.
 
-### Have each door behind the router name the certificate its dials are shown
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/network/tunnel.go` (`DoorTunnel`),
-  `internal/network/admission.go` (`leafOf`), `tool/vif-router/tcp_proxy.go`
-  (`exchange`)
-- Guide: [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)
-
-A door published through the router names the leaf its tunnel was shown as it opened,
-and a native dial binds its proofs to the one it is shown itself. Where the two
-differ the dial stops, and says so (`errOtherLeaf`): on a `wss` route that serves a
-certificate of its own always, and once the edge renewed its own under a standing
-tunnel until the control connection is dialed anew. A page, which reads no leaf,
-joins. A pod, which the router dials in the clear, names none, so a dial's proofs
-there are bound to none. Owed: a question that names the certificate each route shows
-its dials now, which the door or the router learns, with a test over two leaves and
-over the route.
-
 ### Drop a participant and drain from the router
 
 - Priority: P3
@@ -2647,8 +2568,8 @@ has not read, the shares `derive` gives its ceiling of the node's memory (two th
 of the lesser of the runtime's budget, four fifths of the unit's limit where
 `GOMEMLIMIT` sets none, and half of what the machine could give it, with an eighth
 of the limit and a sixteenth of the machine kept free) with the ceiling carried in
-full under a unit's limits, the kernel's memory a socket, which the kept reading
-(`TestWhatTheRouterHoldsOfWhatItCarries`) does not see, and what the node's
+full under a unit's limits, the kernel's memory a socket on the node, read on loopback
+alone ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), and what the node's
 processors and its uplink carry past the first GiB, which no bound of the router's
 follows, each read on the node by `vif-router load`; the passphrase door's Argon2
 (64 MiB, three passes, one lane) timed on a page and a phone, since a dial pays it

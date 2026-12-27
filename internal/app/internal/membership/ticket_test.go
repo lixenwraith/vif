@@ -2,10 +2,16 @@ package membership
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"os"
+	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
@@ -109,6 +115,47 @@ func TestATicketedDoorTakesATicketForItsOwnDoorAlone(t *testing.T) {
 			if admitted := err == nil; admitted != (named == held) || !admitted && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
 				t.Errorf("a run holding door %q answered a ticket for door %q with %v", held, named, err)
 			}
+		}
+	}
+}
+
+// TestAPodBindsADialToWhatItsTicketSaysItWasShown: a pod's own doors, to play and to
+// watch, see no TLS and ask over no leaf, and take proofs bound to one the router's
+// ticket names, and to none it does not.
+func TestAPodBindsADialToWhatItsTicketSaysItWasShown(t *testing.T) {
+	router, leaf := network.NewKey(), network.ChannelBinding([]byte("the edge's certificate"))
+	pod, _, _ := relayedSession(t)
+	pod.cfg.TicketKeys, pod.admissions = [][]byte{router.Public()}, network.NewAdmissionLimiter()
+	play, watch := pod.sessionAcceptor(nil, true), pod.watchAcceptor(nil, false)
+	for name, door := range map[string]struct {
+		frame link.MessageType
+		kind  network.AdmissionKind
+		serve func(net.Conn) error
+	}{
+		"to play":  {network.MsgSessionRoute, network.AdmitPlay, func(conn net.Conn) error { _, err := play(conn); return err }},
+		"to watch": {network.MsgSessionWatch, network.AdmitWatch, watch},
+	} {
+		for _, leaves := range [][][]byte{{leaf}, nil} {
+			near, far := net.Pipe()
+			go func() { _ = door.serve(far); _ = far.Close() }()
+			_ = near.SetDeadline(time.Now().Add(5 * time.Second))
+			_ = link.NewMessage(door.frame, nil).Encode(near)
+			var ask network.AuthResponse
+			if msg, err := link.Decode(near); err != nil || json.Unmarshal(msg.Payload, &ask) != nil || len(ask.Leaves) != 0 {
+				t.Fatalf("a pod's door %s asked %+v, %v", name, ask, err)
+			}
+			key := network.NewKey()
+			ticket, err := network.SignTicket(router, network.TicketBody{Kind: door.kind, Subject: "addr:192.0.2.1", Key: key.Public(), Leaves: leaves}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding, _ := network.DoorBinding(network.BoundLeaf, leaf, leaf)
+			answer, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{key.Prove(ask.Nonce, binding)}, Ticket: ticket, Bound: network.BoundLeaf, Leaf: leaf})
+			_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(near)
+			if msg, err := link.Decode(near); err != nil || (msg.Type == network.MsgJoinPreview) != (leaves != nil) {
+				t.Errorf("a pod's door %s answered proofs bound to a leaf, %d named by the ticket, with %v, %v", name, len(leaves), msg, err)
+			}
+			_ = near.Close()
 		}
 	}
 }
@@ -346,5 +393,100 @@ func TestADoorTakesAPassToPlayAlone(t *testing.T) {
 		if want := kind == network.AdmitPlay; want && err != nil || !want && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
 			t.Errorf("a pass to %s was answered %v; want it taken %t", kind, err, want)
 		}
+	}
+}
+
+// dialedFrom is a stream whose far end dialed from an address of its own.
+type dialedFrom struct {
+	net.Conn
+	addr *net.TCPAddr
+}
+
+func (c dialedFrom) RemoteAddr() net.Addr { return c.addr }
+
+// TestADialerPastItsBudgetWritesOneLineAndOneCount: at a door, to play or to watch, and at
+// the peer port, an address's first refusal in a window is logged, naming it, and the
+// window's end logs how many followed. Another address has a line of its own, and any
+// other error one each time.
+func TestADialerPastItsBudgetWritesOneLineAndOneCount(t *testing.T) {
+	// Not parallel: it runs the process's one log sink.
+	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "info", Scope: "all"})
+	path, err := vlog.Start()
+	if err != nil {
+		t.Skip(err) // a build with no log
+	}
+	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
+	synctest.Test(t, func(t *testing.T) {
+		report := logSessionError(vlog.NewLog("budget"))
+		spent := func(net.Addr) error {
+			return &network.Refusal{Code: network.RefusalBudget, Reason: "this address has joined too often", Wait: time.Minute}
+		}
+		join := network.HostAcceptor(network.Coordinator{Admit: spent}, time.Second)
+		peer := network.PeerAcceptor(network.PeerGate{Charge: spent}, time.Second)
+		dial := func(accept func(net.Conn) (link.PeerID, error), kind link.MessageType, host string, port int) {
+			near, far := net.Pipe()
+			defer near.Close()
+			go func() {
+				defer far.Close()
+				_ = link.NewMessage(kind, nil).Encode(far)
+				_, _ = io.Copy(io.Discard, far)
+			}()
+			_, err := accept(dialedFrom{near, &net.TCPAddr{IP: net.ParseIP(host), Port: port}})
+			report(err)
+		}
+		dial(join, network.MsgSessionRoute, "192.0.2.1", 1001)
+		dial(join, network.MsgSessionRoute, "192.0.2.1", 1002)
+		dial(peer, network.MsgConnect, "192.0.2.1", 1003)
+		dial(join, network.MsgSessionRoute, "192.0.2.2", 1004)
+		host := &Membership{log: vlog.NewLog("budget"), cfg: new(config.Membership)}
+		watch := host.watchAcceptor(spent, false)
+		for port := range 3 {
+			dial(func(conn net.Conn) (link.PeerID, error) { _ = watch(conn); return 0, nil }, network.MsgSessionWatch, "192.0.2.3", 1005+port)
+		}
+		report(errNotHosting)
+		report(errNotHosting)
+		for range 2 { // as a door that charges a ticket's subject reports it
+			report(&network.Refusal{Code: network.RefusalBudget, Reason: "this account has joined too often"})
+			report(spent(nil))
+		}
+		time.Sleep(parameter.NetworkAdmitWindow)
+		synctest.Wait()
+	})
+	vlog.Shutdown(time.Second)
+
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for line := range strings.Lines(string(text)) {
+		var r struct {
+			Fields struct {
+				Instance, Msg, Error, Reason string
+				More                         int
+			}
+		}
+		if f := &r.Fields; json.Unmarshal([]byte(line), &r) == nil && f.Instance == "budget" {
+			got = append(got, fmt.Sprintf("%s: %s%s, more %d", f.Msg, f.Error, f.Reason, f.More))
+		}
+	}
+	const spent = "this address has joined too often"
+	want := []string{
+		"dial not admitted: 192.0.2.1:1001: " + spent + "; retry in 1m0s, more 0",
+		"dial not admitted: 192.0.2.2:1004: " + spent + "; retry in 1m0s, more 0",
+		"watch dial not served: 192.0.2.3:1005: " + spent + "; retry in 1m0s, more 0",
+		"dial not admitted: " + errNotHosting.Error() + ", more 0",
+		"dial not admitted: " + errNotHosting.Error() + ", more 0",
+		"dial not admitted: this account has joined too often; retry in a minute, more 0",
+		"dial not admitted: " + spent + "; retry in 1m0s, more 0",
+		"dials not admitted: " + spent + ", more 2",
+		"dials not admitted: " + spent + ", more 2",
+		"dials not admitted: this account has joined too often, more 1",
+		"dials not admitted: " + spent + ", more 1",
+	}
+	slices.Sort(got) // windows that end at once are told in no order
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the records are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

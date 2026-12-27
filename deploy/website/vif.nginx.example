@@ -35,7 +35,7 @@ limit_req_zone  $proxy_protocol_addr zone=vif_ws_req:10m rate=20r/m;
 # --- server context, inside the site's TLS server block ---
 
 # Create and list. A create holds its request until the session's pod is ready, the
-# router's bound on it being 115 s at its defaults, so the read timeout is past that.
+# router's bound on it being 125 s at its defaults, so the read timeout is past that.
 # X-Real-IP is overwritten with the player's address, which the router's
 # -client-address-header names and keys its per-address creation budget on; a
 # client's own is discarded.
@@ -46,7 +46,7 @@ location = /vif/api/sessions {
     proxy_set_header X-Real-IP $proxy_protocol_addr;
 
     proxy_connect_timeout 5s;
-    proxy_read_timeout 120s;
+    proxy_read_timeout 130s;
     proxy_send_timeout 30s;
 }
 
@@ -98,6 +98,7 @@ location = /vif/api/logs {
     proxy_pass http://vif_router;
     proxy_http_version 1.1;
     proxy_set_header Connection "";
+    proxy_set_header X-Real-IP $proxy_protocol_addr;
 
     proxy_buffering off;
     proxy_cache off;
@@ -158,7 +159,8 @@ location ~ "^/vif/ws/[0-9a-f]{16}$" {
 # certificate and forwards to the router's front door on the node under a PROXY
 # header, version 1 here, the one nginx writes, so the router budgets and tickets
 # the player's address rather than the edge's. The router then runs with
-# -route-proxy-protocol and -route-secure, and closes a dial without the header;
+# -route-proxy-protocol, this edge's address in -route-proxy-from, and -route-secure,
+# and closes a dial without the header;
 # the host's raw forward of 7777 to the node ends when this block takes the port.
 # The stream context inherits nothing from http, so the certificate and the
 # protocols are stated again. proxy_timeout bounds inactivity, not duration: a live

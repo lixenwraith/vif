@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 func TestParseConfigUsesFleetDefaults(t *testing.T) {
@@ -141,6 +145,8 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 		`-spectate-domain "guests"`:                                        {"-spectate-domain", "guests"},
 		`-wad "relative"`:                                                  {"-wad", "relative"},
 		`-ticket-key "ticket.key" must be an absolute path`:                {"-ticket-key", "ticket.key"},
+		`-route-leaves "leaves" must be an absolute path`:                  {"-route-leaves", "leaves"},
+		"-identity-url needs -ticket-key":                                  {"-identity-url", "http://127.0.0.1:9082", "-introspect-url", "http://127.0.0.1:9083/introspect"},
 		`-kube-api "http://127.0.0.1:6443" must be an absolute https URL`:  {"-kube-api", "http://127.0.0.1:6443"},
 		"Kubernetes CA and token files are required":                       {"-kube-ca", ""},
 		"-poll-interval must be a second or more":                          {"-poll-interval", "1ns"},
@@ -222,6 +228,7 @@ func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
 		t.Setenv(name, value)
 	}
 	t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", "1")
+	t.Setenv("VIF_ROUTER_ROUTE_PROXY_FROM", "any")
 	print := func() string {
 		cfg, err := parseConfig(nil, io.Discard)
 		if err != nil {
@@ -302,14 +309,14 @@ func TestTheSiteLeadsTheOriginsTheBrowserRouteAnswers(t *testing.T) {
 	}
 }
 
-// TestACreatesDeadlineOutlastsItsRequestsAndItsWait: a create's HTTP deadline holds
-// its four Kubernetes requests at their longest and its readiness wait, whatever
-// -kube-timeout is set to.
+// TestACreatesDeadlineOutlastsItsRequestsAndItsWait: a create's HTTP deadline holds the
+// reading of the fleet ahead of it, its four Kubernetes requests at their longest and
+// its readiness wait, whatever -kube-timeout is set to.
 func TestACreatesDeadlineOutlastsItsRequestsAndItsWait(t *testing.T) {
 	for _, request := range []time.Duration{10 * time.Second, 16 * time.Second, time.Minute} {
 		var cfg runtimeConfig
 		cfg.RequestTimeout, cfg.Allocator.ReadyTimeout = request, 75*time.Second
-		if got, least := createDeadline(cfg), 75*time.Second+4*request; got <= least {
+		if got, least := createDeadline(cfg), listTimeout+75*time.Second+4*request; got <= least {
 			t.Errorf("at -kube-timeout %s the deadline is %s, inside the %s a create may take", request, got, least)
 		}
 	}
@@ -317,7 +324,7 @@ func TestACreatesDeadlineOutlastsItsRequestsAndItsWait(t *testing.T) {
 
 // TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead: -route-proxy-from takes addresses and
 // prefixes, an address as itself alone, refuses what is neither, and names the edge
-// of no header where -route-proxy-protocol is off.
+// of no header where neither the front door nor the API reads one.
 func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	got, err := parsePrefixes(" 203.0.113.7,2001:db8::1/64 ,")
 	if err != nil || len(got) != 2 || got[0].String() != "203.0.113.7/32" || got[1].String() != "2001:db8::/64" {
@@ -337,8 +344,68 @@ func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	if _, err := parseConfig(required, io.Discard); err == nil || !strings.Contains(err.Error(), "-route-proxy-from") {
 		t.Fatalf("an edge named with no header read: %v", err)
 	}
-	cfg, err := parseConfig(append(required, "-route-proxy-protocol"), io.Discard)
-	if err != nil || len(cfg.RouteProxyFrom) != 1 {
-		t.Fatalf("an edge named beside its header: %v, %v", cfg.RouteProxyFrom, err)
+	for _, header := range [][]string{{"-route-proxy-protocol"}, {"-client-address-header", "X-Real-IP"}} {
+		cfg, err := parseConfig(append(slices.Clone(required), header...), io.Discard)
+		if err != nil || len(cfg.RouteProxyFrom) != 1 {
+			t.Fatalf("an edge named beside its header, %s: %v, %v", header[0], cfg.RouteProxyFrom, err)
+		}
+	}
+}
+
+// TestAProxyHeaderIsReadOnlyFromANamedEdge: -route-proxy-protocol starts with its edge
+// named in -route-proxy-from, or with any, given alone, which is every peer of either
+// family, and the refusal of none says both.
+func TestAProxyHeaderIsReadOnlyFromANamedEdge(t *testing.T) {
+	parse := func(from string) (runtimeConfig, error) {
+		return parseConfig([]string{"-image", "docker.io/library/vif:test", "-join-host", "play.example.com",
+			"-log-stream-url", "http://127.0.0.1:8081/stream", "-route-proxy-protocol", "-route-proxy-from", from}, io.Discard)
+	}
+	for _, none := range []string{"", " , "} {
+		if _, err := parse(none); err == nil || !strings.Contains(err.Error(), "-route-proxy-from") || !strings.Contains(err.Error(), "any") {
+			t.Errorf("an edge named %q started the router: %v", none, err)
+		}
+	}
+	cfg, err := parse("any")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, peer := range []string{"203.0.113.7", "::ffff:203.0.113.7", "2001:db8::1"} {
+		if !fromEdge(&net.TCPAddr{IP: net.ParseIP(peer)}, cfg.RouteProxyFrom) {
+			t.Errorf("any leaves out %s: %v", peer, cfg.RouteProxyFrom)
+		}
+	}
+	if _, err := parse("any,203.0.113.7"); err == nil {
+		t.Error("any was taken beside an address")
+	}
+}
+
+// TestTheRouteCertificateIsReadWithinABound: beside a private -route-key the
+// certificate's own file, which others may read, is taken as one, and one past the
+// bound a file is read to is refused.
+func TestTheRouteCertificateIsReadWithinABound(t *testing.T) {
+	for name, value := range requiredVariables {
+		t.Setenv(name, value)
+	}
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(own.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	key, cert, long := filepath.Join(dir, "key.pem"), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "long.pem")
+	chain := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: own.Certificates[0].Certificate[0]})
+	if err := errors.Join(os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600),
+		os.WriteFile(cert, chain, 0o644), os.WriteFile(long, chain, 0o644), os.Truncate(long, 1<<24)); err != nil {
+		t.Fatal(err)
+	}
+	for file, stop := range map[string]string{cert: "no-ca.crt", long: "exceeds maximum size"} {
+		var stdout strings.Builder
+		if status := exitStatus([]string{"-route-cert", file, "-route-key", key, "-kube-ca", filepath.Join(dir, "no-ca.crt")},
+			&stdout, io.Discard); status == 0 || !strings.Contains(stdout.String(), stop) {
+			t.Errorf("-route-cert %s exits %d, want a stop at %s: %s", file, status, stop, stdout.String())
+		}
 	}
 }

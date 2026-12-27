@@ -30,6 +30,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/probe"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 var (
@@ -161,6 +162,10 @@ type fleetLimits struct {
 	Doors         int `json:"doors"`
 	DoorsMax      int `json:"doors_max"`
 	SpectatorsMax int `json:"spectators_max"`
+	// SpectatorsPerAddress is how many of one session's spectators one address may be,
+	// and ClientJoins the joins it may make a minute, neither of which a page can count.
+	SpectatorsPerAddress int `json:"spectators_per_address"`
+	ClientJoins          int `json:"client_joins"`
 	// Carried is what the router's ceiling has charged, in bytes, and CarriedMax its
 	// bound (-carry); PlayersRoom and SpectatorsRoom how many more of each it takes
 	// now, each counted alone at the browser route's charge: a page tells the
@@ -240,7 +245,9 @@ func (a *allocator) limits() fleetLimits {
 	w := a.cfg.Workload
 	out := fleetLimits{PlayersMax: a.cfg.PlayersMax, PlayersDefault: w.Players, BotsMax: a.cfg.BotsMax,
 		LogLevels: a.cfg.LogLevels, LogLevelDefault: w.LogLevel, SizeDefault: w.Size,
-		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget,
+		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators,
+		SpectatorsPerAddress: cmp.Or(a.cfg.SpectatorsPerAddress, a.cfg.Spectators),
+		ClientJoins:          a.cfg.ClientJoins, HostTarget: a.cfg.HostTarget,
 		JoinPrefix: a.cfg.joinTarget(""), WSPrefix: a.cfg.webSocketURL("")}
 	var dirs map[string]string
 	out.Scenarios, dirs = a.scenarios()
@@ -410,10 +417,9 @@ func (a *allocator) botsRefused(most int, workload workloadConfig, scenarioMax i
 // choice keeps the default, moved into the scenario's player range; one outside what
 // the operator opened or the scenario plays is refused rather than clamped, because
 // a session quietly given a different roster than the one it asked for is worse than
-// a request the caller can correct.
-func (a *allocator) resolve(req sessionRequest) (workloadConfig, error) {
+// a request the caller can correct. limits are the ones a list named the caller.
+func (a *allocator) resolve(req sessionRequest, limits fleetLimits) (workloadConfig, error) {
 	workload := a.cfg.Workload
-	limits := a.limits()
 	if req.Scenario != "" {
 		if !slices.Contains(limits.Scenarios, req.Scenario) {
 			return workloadConfig{}, fmt.Errorf("%w: scenario must be one of %s",
@@ -476,8 +482,8 @@ func (a *allocator) resolve(req sessionRequest) (workloadConfig, error) {
 	return workload, nil
 }
 
-func (a *allocator) createSession(ctx context.Context, req sessionRequest) (session, error) {
-	workload, err := a.resolve(req)
+func (a *allocator) createSession(ctx context.Context, req sessionRequest, limits fleetLimits) (session, error) {
+	workload, err := a.resolve(req, limits)
 	if err != nil {
 		return session{}, err
 	}
@@ -767,7 +773,7 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 					state = observed
 					state.ExpiresIn = expiresIn(observed.ExpiresIn, item.job, now)
 				} else {
-					state.Reason = "health unavailable: " + probeErr.Error()
+					state.Reason = link.PlainLine("health unavailable: "+probeErr.Error(), link.PlainLineMax)
 				}
 				// A pod being deleted takes nobody new and drains until it exits, by the
 				// deadline its deletion set at the latest, whatever it said last.

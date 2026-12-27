@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,22 +14,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
 const routedID = "0123456789abcdef"
 
-// testPod stands in for a session's game port: it records the name it is sent,
-// then echoes the stream until the far side ends it.
+// testPod stands in for a session's game port: it records the name it is sent, speaks
+// first as a door does (opening), then echoes the stream until the far side ends it.
 type testPod struct {
 	addr     string
 	accepted atomic.Int32
@@ -57,11 +63,24 @@ func startPod(t *testing.T) *testPod {
 					return
 				}
 				pod.names <- name
+				_ = opening().Encode(conn)
 				_, _ = io.Copy(conn, conn)
 			}()
 		}
 	}()
 	return pod
+}
+
+// opening is the frame a stand-in door that asks a dial nothing opens with, in its
+// question's place, and opened reads it on a dial the router passed it on to.
+func opening() *link.Message { return link.NewMessage(network.MsgEvent, nil) }
+
+func opened(t *testing.T, conn net.Conn) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if msg, err := link.Decode(conn); err != nil || msg.Type != network.MsgEvent {
+		t.Fatalf("the dial read %v, %v; want the frame its door opened with", msg, err)
+	}
 }
 
 // startFrontDoor serves a front door whose every session resolves to pod, set up
@@ -253,7 +272,7 @@ func TestSilentConnectionsGiveTheirPlacesToADialThatSpeaks(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = io.WriteString(conn, "ping")
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	if echoed := make([]byte, 4); !readsFull(conn, echoed) || string(echoed) != "ping" {
 		t.Fatal("a dial that spoke was not placed past a full waiting room")
 	}
@@ -337,7 +356,7 @@ func TestTheFrontDoorReplaysTheNameAndSplicesBothWays(t *testing.T) {
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	if echoed, err := io.ReadAll(conn); err != nil || string(echoed) != "ping" {
 		t.Fatalf("read back %q, %v; want ping and the pod's end", echoed, err)
 	}
@@ -362,7 +381,7 @@ func TestTheBrowserRouteSplicesTheSocketToThePod(t *testing.T) {
 	if _, err := conn.Write([]byte("ping")); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	echoed := make([]byte, 4)
 	if _, err := io.ReadFull(conn, echoed); err != nil || string(echoed) != "ping" {
 		t.Fatalf("read back %q, %v", echoed, err)
@@ -440,7 +459,9 @@ func TestTheRoutersCeilingIsOneOverItsPlayersAndSpectators(t *testing.T) {
 	api := newAPIServer(sessions, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
 		allocatorConfig{WebOrigin: "http://" + server.Listener.Addr().String()}, newHolds(4), joins)
 	_, api.ws.route.game, _ = net.SplitHostPort(feeding.addr)
-	api.showSessions(newAudiences(8, 0))
+	watched := newAudiences(8, 0)
+	watched.linger = 20 * time.Millisecond
+	api.showSessions(watched)
 	api.carryUnder(whole)
 	server.Config.Handler = api
 	server.Start()
@@ -472,11 +493,13 @@ func TestTheRoutersCeilingIsOneOverItsPlayersAndSpectators(t *testing.T) {
 
 	_ = player.Close()
 	eventually(t, "the player's charge given back", func() bool { return whole.used.Load() == 0 })
+	// Room for a spectator and its session's feed, and a byte less than a player's beside.
+	whole.bound(carryKinds[carrySpectator].browser+audienceCost+carryKinds[carryPlayer].frontDoor-1, 0)
 	pending, _, err := spectate(addr, routedID, socket)
 	port, _ := fed(t, pending, err)
 	full("a player beside the spectator", join(addr, routedID), network.RefusalFull)
 	_ = port.Close()
-	eventually(t, "the spectator's charge given back", func() bool { return whole.used.Load() == 0 })
+	eventually(t, "the spectator's charge and its feed's given back", func() bool { return whole.used.Load() == 0 })
 }
 
 // TestAnAddressHasOneJoinBudgetOverBothRoutes holds the game's own budget against
@@ -559,7 +582,7 @@ func TestAPlacedConnectionIsAccountedForAsItCloses(t *testing.T) {
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	opened(t, conn)
 	if echoed, err := io.ReadAll(conn); err != nil || string(echoed) != "ping" {
 		t.Fatalf("read back %q, %v; want ping and the pod's end", echoed, err)
 	}
@@ -592,8 +615,13 @@ type askingPod struct {
 	addr    string
 	tickets chan network.TicketBody
 	keys    chan []string
+	bound   chan network.Admission
 	ended   chan error // how each handshake it answered ended
 	gate    *network.TicketGate
+
+	mu     sync.Mutex  // over what a test changes while dials are answered (takes)
+	passes network.Key // the session's authority, whose passes it takes; empty takes none
+	open   bool        // it takes any key and no ticket
 }
 
 func startAskingPod(t *testing.T, router network.Key) *askingPod {
@@ -604,7 +632,7 @@ func startAskingPod(t *testing.T, router network.Key) *askingPod {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	pod := &askingPod{addr: listener.Addr().String(), tickets: make(chan network.TicketBody, 8), keys: make(chan []string, 8),
-		ended: make(chan error, 32), gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
+		bound: make(chan network.Admission, 32), ended: make(chan error, 32), gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -617,9 +645,20 @@ func startAskingPod(t *testing.T, router network.Key) *askingPod {
 	return pod
 }
 
+// takes has the dials answered from here on admitted by passes of the authority given,
+// and, where open, by any key and no ticket.
+func (pod *askingPod) takes(passes network.Key, open bool) {
+	pod.mu.Lock()
+	defer pod.mu.Unlock()
+	pod.passes, pod.open = passes, open
+}
+
 // answer runs the pod's handshake on a dial, its own listener's or a tunnel's stream.
 func (pod *askingPod) answer(conn net.Conn) {
 	defer conn.Close()
+	pod.mu.Lock()
+	passes, open := pod.passes, pod.open
+	pod.mu.Unlock()
 	c := network.Coordinator{
 		Name: routedID,
 		Ticket: func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
@@ -630,9 +669,21 @@ func (pod *askingPod) answer(conn net.Conn) {
 			}
 			return body, err
 		},
-		Assign: func(network.Admission) (network.SessionOffer, error) {
+		Leaves: pod.gate.Leaves,
+		Assign: func(a network.Admission) (network.SessionOffer, error) {
+			pod.bound <- a
 			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
 		},
+	}
+	if open {
+		c.Ticket, c.Leaves = nil, nil
+	}
+	if passes.Valid() {
+		c.Authority = passes.ID
+		c.Pass = func(shown *network.Signed, _ []string) (*network.PassBody, error) {
+			body, err := network.VerifyPass(shown, func(network.AuthorityTerm) []byte { return passes.Public() }, time.Now())
+			return &body, err
+		}
 	}
 	_, err := network.HostAcceptor(c, 2*time.Second)(conn)
 	pod.ended <- err
@@ -749,44 +800,70 @@ func TestTheFrontDoorMintsATicketForTheKeyTheDialProves(t *testing.T) {
 // TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged: the answer the door receives
 // is the dial's own but for the ticket the router adds and the sign-in it keeps back,
 // however that is spelled: a field this build does not know goes on as it was written.
+// A router with no key keeps the sign-in back too, and there it adds no ticket, asks
+// about no account and moves no budget.
 func TestTheExchangeRelaysWhatTheRouterDoesNotOwnUnchanged(t *testing.T) {
-	door := newTCPRouter(nil, newHolds(2), network.NewAdmissionLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	door.ticket = network.NewKey()
-	client, dialer := net.Pipe()
-	upstream, pod := net.Pipe()
-	defer dialer.Close()
-	defer pod.Close()
-	done := make(chan error, 1)
-	go func() { done <- door.exchange(client, upstream, placement{id: routedID, name: routedID}, nil, "") }()
+	for what, key := range map[string]network.Key{"a router with a ticket key": network.NewKey(), "a router with none": {}} {
+		var asked atomic.Int32
+		identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			asked.Add(1)
+			_, _ = w.Write([]byte(`{"account":{"id":"7","name":"alice"}}`))
+		}))
+		t.Cleanup(identity.Close)
+		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+		door := newTCPRouter(nil, newHolds(2), network.NewAdmissionLimiterOf(time.Minute, 1), quiet)
+		var err error
+		if door.accounts, err = newIdentityClient(identity.URL+"/vif/api/auth/", identity.URL+"/introspect", quiet); err != nil {
+			t.Fatal(err)
+		}
+		door.ticket = key
+		from := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1}
+		if err := door.admit.Admit(from); err != nil { // as the route frame charged it
+			t.Fatal(err)
+		}
+		client, dialer := net.Pipe()
+		upstream, pod := net.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			door.carry(client, upstream, placement{id: routedID, name: routedID}, from, "")
+		}()
 
-	const nonce = "a nonce"
-	ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: nonce})
-	go func() { _ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod) }()
-	if _, err := link.Decode(dialer); err != nil {
-		t.Fatal(err)
-	}
-	unbound, _ := network.DoorBinding("", nil)
-	proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, unbound)})
-	const unknown = `{"account":"a <b> & c","terms":[1,2]}`
-	answer := `{"keys":` + string(proof) + `,"SIGN_IN":"secret","publish":` + unknown + `}`
-	go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
-	got, err := link.Decode(pod)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	var typed network.AuthRequest
-	if json.Unmarshal(got.Payload, &fields) != nil || json.Unmarshal(got.Payload, &typed) != nil {
-		t.Fatalf("the door received %q", got.Payload)
-	}
-	if string(fields["publish"]) != unknown || string(fields["keys"]) != string(proof) {
-		t.Errorf("the door received publish %s and keys %s; want both as the dial wrote them", fields["publish"], fields["keys"])
-	}
-	if typed.SignIn != "" || typed.Ticket == nil {
-		t.Errorf("the door received sign-in %q and ticket %v; want none and the router's", typed.SignIn, typed.Ticket)
+		const nonce = "a nonce"
+		ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: nonce})
+		go func() { _ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod) }()
+		if _, err := link.Decode(dialer); err != nil {
+			t.Fatal(err)
+		}
+		unbound, _ := network.DoorBinding("", nil)
+		proof, _ := json.Marshal([]network.Proof{network.NewKey().Prove(nonce, unbound)})
+		const unknown = `{"account":"a <b> & c","terms":[1,2]}`
+		answer := `{"keys":` + string(proof) + `,"SIGN_IN":"` + signIn() + `","publish":` + unknown + `}`
+		go func() { _ = link.NewMessage(network.MsgAuthRequest, []byte(answer)).Encode(dialer) }()
+		got, err := link.Decode(pod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = dialer.Close(), pod.Close()
+		<-done
+		var fields map[string]json.RawMessage
+		var typed network.AuthRequest
+		if json.Unmarshal(got.Payload, &fields) != nil || json.Unmarshal(got.Payload, &typed) != nil {
+			t.Fatalf("%s: the door received %q", what, got.Payload)
+		}
+		if string(fields["publish"]) != unknown || string(fields["keys"]) != string(proof) {
+			t.Errorf("%s: the door received publish %s and keys %s; want both as the dial wrote them", what, fields["publish"], fields["keys"])
+		}
+		if typed.SignIn != "" || (typed.Ticket != nil) != key.Valid() {
+			t.Errorf("%s: the door received sign-in %q and ticket %v; want no sign-in, and the router's ticket where it signs them",
+				what, typed.SignIn, typed.Ticket)
+		}
+		// A ticket for an account moves the charge to it from the address it shares.
+		moved, spent := door.admit.Admit(from) == nil, door.admit.AdmitKey(link.NameKey("acct:7")) != nil
+		if (asked.Load() != 0) != key.Valid() || moved != key.Valid() || spent != key.Valid() {
+			t.Errorf("%s: the account asked about %d time(s), the address's charge given back %t and the account's budget spent %t; want each %t",
+				what, asked.Load(), moved, spent, key.Valid())
+		}
 	}
 }
 
@@ -798,7 +875,7 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	router := network.NewKey()
 	run := startAskingPod(t, router)
 	addr, _ := startDoorFrontDoor(t, startPod(t), 2, nil, func(r *tcpRouter) { r.ticket, r.holds = router, newHolds(4) })
-	edge := edgeBefore(t, addr)
+	edge, _ := edgeBefore(t, addr)
 	id := run.publish(t, &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID})
 
 	if err := join("vifs://"+edge, id); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
@@ -819,8 +896,9 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	if err != nil || json.Unmarshal(question.Payload, &ask) != nil {
 		t.Fatalf("the door asked %+v, %v", question, err)
 	}
-	elsewhere, _ := network.DoorBinding(network.BoundLeaf, []byte("another leaf"))
-	answer, _ := json.Marshal(network.AuthRequest{Bound: network.BoundLeaf, Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, elsewhere)}})
+	other := []byte("another leaf")
+	elsewhere, _ := network.DoorBinding(network.BoundLeaf, other, other)
+	answer, _ := json.Marshal(network.AuthRequest{Bound: network.BoundLeaf, Leaf: ask.Leaves[0], Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, elsewhere)}})
 	_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(conn)
 	if reply, err := link.Decode(conn); err != nil || reply.Type != network.MsgJoinReply {
 		t.Fatalf("a proof over another leaf was answered %+v, %v; want it refused", reply, err)
@@ -830,9 +908,19 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	}
 }
 
+// boundTo reports a dial whose proofs were bound to leaf, or, for none, to none though it
+// was shown one.
+func boundTo(a network.Admission, leaf []byte) bool {
+	want, _ := network.DoorBinding(network.BoundLeaf, leaf, leaf)
+	if len(leaf) == 0 {
+		want, _ = network.DoorBinding(network.BoundDeclined, nil)
+	}
+	return bytes.Equal(a.Binding, want)
+}
+
 // edgeBefore ends TLS under a certificate of its own ahead of the front door at addr and
-// splices on in the clear, as a site's edge does; it returns its address.
-func edgeBefore(t *testing.T, addr string) string {
+// splices on in the clear, as a site's edge does; it returns its address and its leaf.
+func edgeBefore(t *testing.T, addr string) (edge string, leaf []byte) {
 	t.Helper()
 	own, err := link.SelfSignedTLS([]string{"127.0.0.1"})
 	if err != nil {
@@ -855,11 +943,208 @@ func edgeBefore(t *testing.T, addr string) string {
 					_ = conn.Close()
 					return
 				}
-				splice(conn, up)
+				splice(conn, up, slog.New(slog.DiscardHandler))
 			}()
 		}
 	}()
-	return listener.Addr().String()
+	return listener.Addr().String(), network.LeafBinding(own)
+}
+
+// TestADialIsBoundToTheCertificateItsRouteShowsIt: at a pod and at a published door alike,
+// a dial binds what it proves to the leaf its own route showed it: the front door's, a
+// browser route's with another, and one the edge renewed under a standing tunnel, once the
+// router's file names each. One the file does not name stops the dial, which proves
+// nothing; with no file a pod's dial is bound to none, and a door's to its tunnel's leaf.
+func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
+	router, named := network.NewKey(), &edgeLeaves{path: filepath.Join(t.TempDir(), "leaves"), log: slog.New(slog.DiscardHandler)}
+	pod, run := startAskingPod(t, router), startAskingPod(t, router)
+	sessions, joins := &fakeSessionAllocator{podIP: "127.0.0.1"}, network.NewSiteLimiter(time.Minute, 64, keysMin)
+	addr, hub := startDoorFrontDoor(t, &testPod{addr: pod.addr}, 2, nil, func(r *tcpRouter) {
+		r.ticket, r.holds, r.sessions, r.admit, r.edge = router, newHolds(4), sessions, joins, named
+	})
+	server := httptest.NewUnstartedServer(nil)
+	web, webLeaf := edgeBefore(t, server.Listener.Addr().String())
+	api := newAPIServer(sessions, slog.New(slog.DiscardHandler), nil, allocatorConfig{WebOrigin: "https://" + web}, newHolds(4), joins)
+	api.routeDoors(hub)
+	api.admitWith(router)
+	_, api.ws.route.game, _ = net.SplitHostPort(pod.addr)
+	api.behindEdge(named)
+	server.Config.Handler = api
+	server.Start()
+	t.Cleanup(server.Close)
+
+	front, frontLeaf := edgeBefore(t, addr)
+	renewed, renewedLeaf := edgeBefore(t, addr)
+	door := run.publish(t, &network.DoorTunnel{Router: "vifs://" + front, Session: routedID})
+	names := func(leaves ...[]byte) {
+		t.Helper()
+		text := "# the edge's\n\n"
+		for _, leaf := range leaves {
+			text += "sha256:" + hex.EncodeToString(leaf) + "\n"
+		}
+		if err := os.WriteFile(named.path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const stops = "join by the link you were given"
+	dials := func(when, route, base string, atPod, atDoor []byte) {
+		t.Helper()
+		for id, at := range map[string]struct {
+			far  *askingPod
+			leaf []byte
+		}{routedID: {pod, atPod}, door: {run, atDoor}} {
+			err := join(base+id, id)
+			if at.leaf == nil {
+				if !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) || !strings.Contains(err.Error(), stops) {
+					t.Errorf("%s, a dial on %s of %s ended %v; want it stopped", when, route, id, err)
+				}
+				<-at.far.ended
+				continue
+			}
+			if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+				t.Errorf("%s, a dial on %s of %s ended %v; want the stand-in's refusal past its proofs", when, route, id, err)
+				<-at.far.ended
+				continue
+			}
+			if !boundTo(<-at.far.bound, at.leaf) {
+				t.Errorf("%s, a dial on %s of %s was not bound to the leaf it was shown", when, route, id)
+			}
+			<-at.far.ended
+		}
+	}
+	unbound := []byte{}
+	dials("with no file", "the front door", "vifs://"+front+"/", unbound, frontLeaf)
+	names(frontLeaf, webLeaf)
+	dials("with both named", "the front door", "vifs://"+front+"/", frontLeaf, frontLeaf)
+	dials("with both named", "the browser route", "wss://"+web+wsRoutePrefix, webLeaf, webLeaf)
+	dials("before its next is named", "the front door", "vifs://"+renewed+"/", nil, nil)
+	names(frontLeaf, renewedLeaf, webLeaf)
+	dials("through its renewal", "the front door", "vifs://"+renewed+"/", renewedLeaf, renewedLeaf)
+	dials("through its renewal", "the front door", "vifs://"+front+"/", frontLeaf, frontLeaf)
+
+	// A redial shows its pass, which admits it with no ticket: the one it comes with says
+	// what it was shown and is spent by nobody.
+	authority, kept := network.NewKey(), network.NewKey()
+	pod.takes(authority, false)
+	pass, err := network.SignPass(authority, network.PassBody{Session: routedID, Authority: authority.Public(),
+		Key: kept.Public(), Kind: network.AdmitPlay, Term: network.FirstTerm}, time.Now(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Keys, cfg.Passes = routedID, []network.Key{kept}, []*network.Signed{pass}
+	if _, _, err := network.DialSession("vifs://"+front, cfg); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+		t.Fatalf("a redial by its pass ended %v; want the stand-in's refusal past its proofs", err)
+	}
+	if got := <-pod.bound; got.Pass == nil || got.Ticket != nil || !boundTo(got, frontLeaf) {
+		t.Errorf("a redial came admitted by pass %v and ticket %v, bound to its leaf %t", got.Pass, got.Ticket, boundTo(got, frontLeaf))
+	}
+
+	// What no ticket can tell a pod is not asked of the dial: through a router that signs
+	// none, and at a session made by hand, which takes none.
+	keyless, _ := startDoorFrontDoor(t, &testPod{addr: pod.addr}, 2, nil, func(r *tcpRouter) {
+		r.holds, r.sessions, r.edge = newHolds(4), sessions, named
+	})
+	edge, leaf := edgeBefore(t, keyless)
+	names(leaf, frontLeaf)
+	if _, _, err := network.DialSession("vifs://"+edge, cfg); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !boundTo(<-pod.bound, nil) {
+		t.Errorf("a redial through a router that signs no ticket ended %v; want it admitted unbound", err)
+	}
+	pod.takes(authority, true)
+	if err := join("vifs://"+front+"/"+routedID, routedID); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !boundTo(<-pod.bound, nil) {
+		t.Errorf("a dial on a session that takes no ticket ended %v; want it admitted unbound", err)
+	}
+}
+
+// TestTheEdgesCertificatesStandThroughAFileThatIsNotWhole: the last whole reading of the
+// file stands while it is cut short, malformed, too long or names none, each recorded once;
+// a line given twice is one certificate; and with the file gone none is named.
+func TestTheEdgesCertificatesStandThroughAFileThatIsNotWhole(t *testing.T) {
+	line := func(i int) string { return fmt.Sprintf("sha256:%064x\n", i) }
+	many := ""
+	for i := range network.MaxLeaves + 1 {
+		many += line(i)
+	}
+	logs := &accountingLog{}
+	edge := &edgeLeaves{path: filepath.Join(t.TempDir(), "leaves"), log: slog.New(slog.NewTextHandler(logs, nil))}
+	first := []byte(nil)
+	for _, step := range []struct {
+		text  string
+		named int
+		said  string
+	}{
+		{line(1) + line(2) + line(1), 2, ""},
+		{line(1) + line(3)[:30], 2, "64 hex digits"},
+		{line(1) + "expired\n", 2, "64 hex digits"},
+		{many, 2, "names 9 certificates, not 1 to 8"},
+		{"# renewing\n", 2, "names 0 certificates, not 1 to 8"},
+		{line(4), 1, "are read"},
+	} {
+		if err := os.WriteFile(edge.path, []byte(step.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := strings.Count(logs.String(), "\n")
+		got := edge.read()
+		edge.read()
+		said, _ := strings.CutPrefix(logs.String(), strings.Join(strings.SplitAfter(logs.String(), "\n")[:before], ""))
+		if len(got) != step.named || (step.said == "") != (said == "") || !strings.Contains(said, step.said) || strings.Count(said, "\n") > 1 {
+			t.Errorf("%.40q names %d certificates and records %q; want %d and one record of %q", step.text, len(got), said, step.named, step.said)
+		}
+		first = got[0]
+	}
+	if first[31] != 4 {
+		t.Errorf("the file read whole again names %x", first)
+	}
+	if err := os.Remove(edge.path); err != nil {
+		t.Fatal(err)
+	}
+	if got := edge.read(); got != nil {
+		t.Errorf("a file that is gone names %x", got)
+	}
+}
+
+// TestARedialByItsPassIsNobodysAccount: a pass admits its dial, so the router asks nobody
+// whose the sign-in beside it is and moves no budget; its ticket says what it was shown.
+func TestARedialByItsPassIsNobodysAccount(t *testing.T) {
+	edge := &edgeLeaves{path: filepath.Join(t.TempDir(), "leaves"), log: slog.New(slog.DiscardHandler)}
+	if err := os.WriteFile(edge.path, fmt.Appendf(nil, "sha256:%064x\n", 7), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiterOf(time.Hour, 0), slog.New(slog.DiscardHandler))
+	router.ticket, router.edge = network.NewKey(), edge
+	router.accounts = &identityClient{introspect: new(url.URL), log: router.log, http: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		asked++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"account":{"id":"7"}}`))}, nil
+	})}}
+	client, dialer := net.Pipe()
+	upstream, pod := net.Pipe()
+	for _, end := range []net.Conn{dialer, pod} {
+		_ = end.SetDeadline(time.Now().Add(2 * time.Second))
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- router.exchange(client, upstream, placement{id: routedID, name: routedID}, &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1}, "")
+	}()
+	go func() {
+		ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket, network.MethodPass}, Nonce: "a nonce"})
+		_ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod)
+	}()
+	var ask network.AuthResponse
+	if msg, err := link.Decode(dialer); err != nil || json.Unmarshal(msg.Payload, &ask) != nil || len(ask.Leaves) != 1 {
+		t.Fatalf("the dial was asked %+v, %v", ask, err)
+	}
+	unbound, _ := network.DoorBinding("", nil)
+	answer, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{network.NewKey().Prove("a nonce", unbound)}, SignIn: signIn(), Pass: new(network.Signed)})
+	go func() { _ = link.NewMessage(network.MsgAuthRequest, answer).Encode(dialer) }()
+	var got network.AuthRequest
+	if msg, err := link.Decode(pod); err != nil || json.Unmarshal(msg.Payload, &got) != nil || got.Pass == nil || got.Ticket == nil || got.SignIn != "" {
+		t.Fatalf("the pod was answered %+v, %v", got, err)
+	}
+	body, err := network.VerifyTicket(got.Ticket, time.Now(), router.ticket.Public())
+	if <-done != nil || err != nil || asked != 0 || body.Subject != "addr:192.0.2.1" || len(body.Leaves) != 1 {
+		t.Errorf("the redial's ticket reads %+v, %v, its sign-in asked about %d time(s)", body, err, asked)
+	}
 }
 
 // TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS: with -route-proxy-protocol the
@@ -869,6 +1154,7 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 	router := network.NewKey()
 	pod := startAskingPod(t, router)
 	sessions := &fakeSessionAllocator{podIP: "127.0.0.1"}
+	var own *tls.Config
 	serve := func(proxy bool, serverTLS bool) string {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -882,6 +1168,7 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 			if door.tls, err = link.SelfSignedTLS([]string{"127.0.0.1"}); err != nil {
 				t.Fatal(err)
 			}
+			own = door.tls
 		}
 		go door.serve(listener)
 		return listener.Addr().String()
@@ -916,9 +1203,62 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 		t.Fatalf("the TLS door's ticket names %q", ticket.Subject)
 	}
 	<-pod.keys
+	<-pod.bound // the edge's dial, which was shown nothing
+	if leaf := network.LeafBinding(own); !boundTo(<-pod.bound, leaf) {
+		t.Fatal("a dial at the TLS door was not bound to the certificate the router serves it")
+	}
 	if err := join(secure, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
 		t.Fatalf("a plain dial at the TLS door ended %v, want no vif answer", err)
 	}
+}
+
+// TestADialerRefusedAgainWritesOneRecordAndACount: a peer that is not the edge, one that
+// sends no header and an address whose account is past its budget each write one record a
+// window, and the window's end says how many more were turned away.
+func TestADialerRefusedAgainWritesOneRecordAndACount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := &accountingLog{}
+		router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiterOf(time.Hour, 0), slog.New(slog.NewTextHandler(logs, nil)))
+		router.ticket, router.proxyProtocol, router.proxyFrom = network.NewKey(), true, []netip.Prefix{netip.MustParsePrefix("203.0.113.7/32")}
+		router.accounts = &identityClient{introspect: new(url.URL), log: router.log, http: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"account":{"id":"7"}}`))}, nil
+		})}}
+		accept := func(peer string) {
+			client, server := net.Pipe()
+			go func() { _, _ = client.Write([]byte("no header at all")); _ = client.Close() }()
+			router.accept(peered{server, &net.TCPAddr{IP: net.ParseIP(peer), Port: 9}})
+		}
+		spent := func() {
+			client, dialer := net.Pipe()
+			upstream, pod := net.Pipe()
+			go func() {
+				ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: "a nonce"})
+				_ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod)
+			}()
+			go func() {
+				_, _ = link.Decode(dialer)
+				unbound, _ := network.DoorBinding("", nil)
+				answer, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{network.NewKey().Prove("a nonce", unbound)}, SignIn: signIn()})
+				_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(dialer)
+				_, _ = io.Copy(io.Discard, dialer)
+			}()
+			router.carry(client, upstream, placement{id: routedID, name: routedID}, &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1}, "")
+		}
+		for range 3 {
+			accept("198.51.100.9")
+			accept("203.0.113.7")
+			spent()
+		}
+		time.Sleep(parameter.NetworkAdmitWindow)
+		synctest.Wait()
+		text := logs.String()
+		for _, why := range []string{"front door connection from a peer that is not the edge",
+			"front door connection without a PROXY header", "session route admission ended"} {
+			if once, counted := strings.Count(text, `msg="`+why), strings.Count(text, `why="`+why+`" more=2`); once != 1 || counted != 1 {
+				t.Errorf("%q was recorded %d time(s) and counted %d, want each once in\n%s", why, once, counted, text)
+			}
+		}
+	})
 }
 
 // TestASignedInJoinIsChargedToTheAccountNotTheAddress: the route frame charges the
@@ -1343,6 +1683,213 @@ func TestAFarEndsWordsReachARecordAsOnePrintableLine(t *testing.T) {
 			t.Errorf("%q records %d bytes, %.200q; want what prints of %q within %d", message, len(text), text, quoted, link.PlainLineMax)
 		}
 	}
+}
+
+// TestASpliceEndsOnceItsFarEndReadsTooLittle: a far end that stops reading ends its
+// splice in spliceStall, and one that takes a batch at a time, the writes after each wait
+// at once as on a socket or a door's stream, once its waits come to spliceCrawl more than
+// spliceRate has them; one on a slow link, which takes the longest scenario, or a joiner's
+// worlds and the frames that follow, in its time, keeps its splice.
+func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
+	const linkRate = loadBurst / 10 // bytes a second: a joiner's world in ten
+	always := func(pod net.Conn) error {
+		for began := time.Now(); time.Since(began) < 2*time.Minute; {
+			if _, err := pod.Write(make([]byte, spliceBuffer)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	atLinkRate := func(client net.Conn) error {
+		for p := make([]byte, spliceBuffer); ; {
+			n, err := client.Read(p)
+			if err != nil {
+				return err
+			}
+			time.Sleep(time.Duration(n) * time.Second / linkRate)
+		}
+	}
+	for name, tc := range map[string]struct {
+		sends func(pod net.Conn) error
+		reads func(client net.Conn) error
+		ends  time.Duration // how long the splice may stand past its linger, 0 to its pod's own end
+	}{
+		"a far end that stops": {
+			sends: always,
+			reads: func(client net.Conn) error {
+				_, err := io.ReadFull(client, make([]byte, loadBurst))
+				return err
+			},
+			ends: spliceStall,
+		},
+		"a batch every five seconds": {
+			sends: always,
+			reads: func(client net.Conn) error {
+				for batch := make([]byte, 8*spliceBuffer); ; time.Sleep(spliceStall / 2) {
+					if _, err := io.ReadFull(client, batch); err != nil {
+						return err
+					}
+				}
+			},
+			ends: 2 * spliceCrawl, // half of spliceRate, so half of each wait counts
+		},
+		"a slow link that takes the longest scenario": {
+			sends: func(pod net.Conn) error { _, err := pod.Write(make([]byte, parameter.ScenarioMaxBytes)); return err },
+			reads: atLinkRate,
+		},
+		"a slow link that keeps up": {
+			sends: func(pod net.Conn) error {
+				for range 4 {
+					if _, err := pod.Write(make([]byte, loadBurst)); err != nil {
+						return err
+					}
+					for range 15 * time.Second / standBeat {
+						if _, err := pod.Write(make([]byte, loadBeat)); err != nil {
+							return err
+						}
+						time.Sleep(standBeat)
+					}
+				}
+				return nil
+			},
+			reads: atLinkRate,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, far := net.Pipe()
+				upstream, pod := net.Pipe()
+				sent := make(chan error, 1)
+				go func() {
+					sent <- tc.sends(pod)
+					_ = pod.Close()
+				}()
+				go func() { _ = tc.reads(far) }()
+				began := time.Now()
+				splice(client, upstream, slog.New(slog.DiscardHandler))
+				took, err := time.Since(began), <-sent
+				switch stands := tc.ends == 0; {
+				case stands && err != nil:
+					t.Errorf("the splice ended after %s with its pod still sending: %v", took, err)
+				case !stands && (err == nil || took > tc.ends+spliceLinger):
+					t.Errorf("the splice stood %s, its pod's sending ending %v; want it ended within %s", took, err, tc.ends+spliceLinger)
+				}
+			})
+		})
+	}
+}
+
+// bursts is a connection whose next read panics, as a decoder over its bytes might.
+type bursts struct{ net.Conn }
+
+func (c bursts) Read([]byte) (int, error) { panic("read past \nits end") }
+
+// brittleSessions panics as a session is looked up.
+type brittleSessions struct{ *fakeSessionAllocator }
+
+func (brittleSessions) routeSession(context.Context, string, network.AdmissionKind) (string, error) {
+	panic("no such row")
+}
+
+// TestAPanicEndsItsOwnConnectionAlone: a dial whose placing panics is closed, its charge
+// given back, and the front door takes the next; one whose admission does lets its pod go;
+// a splice one end of which panics ends both; a door whose control connection does is
+// lost as one that fell silent, its name kept for its run; and a watched session's ends
+// what panicked alone, its spectators told, and takes the next.
+func TestAPanicEndsItsOwnConnectionAlone(t *testing.T) {
+	logs := &accountingLog{}
+	log, whole := slog.New(slog.NewTextHandler(logs, nil)), newCeiling(1<<20, 0)
+	watched, front := newAudiences(8, 0), (*tcpRouter)(nil)
+	watched.linger = time.Hour
+	addr := startFrontDoor(t, brittleSessions{&fakeSessionAllocator{}}, newHolds(1), network.NewAdmissionLimiter(), startPod(t),
+		func(r *tcpRouter) { r.log, r.ceiling, r.audiences, front = log, whole, watched, r })
+	for i := range 2 {
+		if err := join(addr, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
+			t.Fatalf("dial %d, whose placing panics, ended %v; want it closed", i+1, err)
+		}
+	}
+	eventually(t, "what the dials were charged given back", func() bool { return whole.used.Load() == 0 && whole.open.Load() == 0 })
+
+	held := newHolds(1)
+	page, err := websocket.Dial(t.Context(), startBrowserRoute(t, brittleSessions{&fakeSessionAllocator{}}, held, startPod(t))+routedID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = link.NewMessage(network.MsgSessionRoute, []byte(routedID)).Encode(page)
+	_ = page.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := page.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("a page whose placing panicked reads %v; want its socket closed", err)
+	}
+
+	client, dialer := net.Pipe()
+	upstream, pod := net.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, dialer) }()
+	go func() {
+		defer caught(log, client)
+		newTCPRouter(nil, newHolds(1), nil, log).carry(bursts{client}, upstream, placement{id: routedID, name: routedID}, nil, "")
+	}()
+	ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: "a nonce"})
+	_ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod)
+	_ = pod.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := pod.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("the pod of a dial whose admission panicked reads %v", err)
+	}
+
+	near, far := net.Pipe()
+	other, end := net.Pipe()
+	splice(bursts{near}, other, log)
+	for what, conn := range map[string]net.Conn{"that panicked": far, "beside it": end} {
+		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("the end of a splice %s reads %v once it ended", what, err)
+		}
+	}
+
+	hub := network.NewTunnelHub(func(id string) string { return "vif://" + addr + "/" + id }, 1, 0)
+	router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiter(), log)
+	router.tunnels = hub
+	control, run := net.Pipe()
+	published := make(chan string, 1)
+	go func() {
+		msg, _ := link.Decode(run)
+		var ans network.Published
+		_ = json.Unmarshal(msg.Payload, &ans)
+		published <- ans.ID
+	}()
+	body := fmt.Appendf(nil, `{"protocol":%d,"game":{"phase":"occupied"}}`, network.ProtocolVersion)
+	router.hostTarget = hostTarget
+	router.tunnel(bursts{control}, nil, link.NewMessage(network.MsgSessionPublish, body))
+	id := <-published
+	eventually(t, "the door lost, its name kept", func() bool { return !hub.Has(id) && hub.Away(id) })
+
+	for i := range 2 {
+		if _, _, err := spectate(addr, routedID, nil); err == nil || !strings.HasSuffix(err.Error(), errSessionUnroutable.Error()) {
+			t.Fatalf("spectator %d of a session whose lookup panics was told %v", i+1, err)
+		}
+	}
+	near, far = net.Pipe()
+	a := &audience{id: routedID, feed: bursts{near}, hub: link.NewFeedHub(front.feedOf(true)), ready: make(chan struct{}),
+		done: make(chan struct{}), from: map[string]int{}}
+	close(a.ready)
+	watched.mu.Lock()
+	watched.m[routedID] = a
+	watched.mu.Unlock()
+	spectator, viewer := net.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, viewer) }()
+	given := false
+	front.watch(bursts{spectator}, nil, placement{id: routedID, name: routedID, most: 8}, func() { given = true })
+	if n := watched.watching(routedID); n != 0 || !given {
+		t.Errorf("a spectator whose dial panicked keeps %d place(s), its charge given back %v", n, given)
+	}
+	front.repeat(a)
+	_ = far.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := far.Read(make([]byte, 1)); err != io.EOF || !errors.Is(a.hub.Subscribe(near, false), link.ErrFeedEnded) {
+		t.Errorf("a feed whose reader panicked is not over: its session reads %v", err)
+	}
+	<-a.done
+	eventually(t, "what the audiences were charged given back", func() bool { return whole.used.Load() == 0 && whole.open.Load() == 0 })
+	eventually(t, "each panic recorded", func() bool {
+		return strings.Count(logs.String(), "a connection's work panicked") == 9 && strings.Contains(logs.String(), `panic="read past its end"`)
+	})
 }
 
 // peered is a connection whose peer a test names.

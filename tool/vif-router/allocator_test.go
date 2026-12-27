@@ -19,6 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/probe"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 type fakeKube struct {
@@ -251,7 +252,7 @@ func TestCreateSessionOwnsItsService(t *testing.T) {
 	}}, testAllocatorConfig(t))
 	controller.newID = func() (string, error) { return "abc123", nil }
 
-	created, err := controller.createSession(context.Background(), sessionRequest{})
+	created, err := controller.createSession(context.Background(), sessionRequest{}, controller.limits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +283,7 @@ func TestCreateSessionRefusesFullFleetBeforeCreatingJob(t *testing.T) {
 	}
 	kube.jobs[len(kube.jobs)-1].Status.Succeeded = 1
 
-	_, err := controller.createSession(context.Background(), sessionRequest{})
+	_, err := controller.createSession(context.Background(), sessionRequest{}, controller.limits())
 	if !errors.Is(err, errFleetFull) {
 		t.Fatalf("got %v, want fleet full", err)
 	}
@@ -304,7 +305,7 @@ func TestASessionIsRemovedOnceItsPodHasEnded(t *testing.T) {
 	ids := []string{"00000000000000e1", "00000000000000e2", "00000000000000e3"}
 	for _, id := range ids {
 		controller.newID = func() (string, error) { return id, nil }
-		if _, err := controller.createSession(ctx, sessionRequest{}); err != nil {
+		if _, err := controller.createSession(ctx, sessionRequest{}, controller.limits()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,7 +318,7 @@ func TestASessionIsRemovedOnceItsPodHasEnded(t *testing.T) {
 	controller.newID = func() (string, error) { return "00000000000000e4", nil }
 	for pass := range 2 {
 		listing := listed(t, server)
-		_, err := controller.createSession(ctx, sessionRequest{})
+		_, err := controller.createSession(ctx, sessionRequest{}, controller.limits())
 		if room := listing.Limits.SessionsRoom; len(listing.Sessions) != 2 || room != pass || errors.Is(err, errFleetFull) != (room == 0) {
 			t.Fatalf("pass %d: %d session(s) listed with room for %d, a create answered %v; want the two not ended, room as the create found",
 				pass, len(listing.Sessions), room, err)
@@ -339,7 +340,7 @@ func TestADrainingSessionIsListedEndingWithItsDeadline(t *testing.T) {
 	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}}, testAllocatorConfig(t))
 	for _, id := range []string{"00000000000000d1", "00000000000000d2"} {
 		controller.newID = func() (string, error) { return id, nil }
-		if _, err := controller.createSession(ctx, sessionRequest{}); err != nil {
+		if _, err := controller.createSession(ctx, sessionRequest{}, controller.limits()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -365,6 +366,24 @@ func TestADrainingSessionIsListedEndingWithItsDeadline(t *testing.T) {
 	}
 }
 
+// TestAReportNobodyCanReadIsListedInOneLine: why a pod's report could not be read quotes
+// it, and reaches the listing as one line within its bound.
+func TestAReportNobodyCanReadIsListedInOneLine(t *testing.T) {
+	controller := newAllocator(&fakeKube{}, fakeHealth{state: sessionHealth{Live: true, Ready: true}}, testAllocatorConfig(t))
+	if _, err := controller.createSession(t.Context(), sessionRequest{}, controller.limits()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := parseHealth([]byte(strings.Repeat("x", maxHealthResponse)))
+	controller.health = fakeHealth{err: err}
+	sessions, err := controller.listSessions(t.Context())
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("listed %+v, %v", sessions, err)
+	}
+	if why := sessions[0].State.Reason; len(why) > link.PlainLineMax || !strings.HasPrefix(why, "health unavailable: ") {
+		t.Errorf("a report nobody can read is listed by a reason of %d bytes, %.60q", len(why), why)
+	}
+}
+
 // TestASessionBeingDeletedIsListedDrainingUntilItsPodIsGone: a session whose Job is
 // being deleted, its Service gone ahead of it, stays listed while its pod drains:
 // draining, taking nobody, unroutable, ending by the pod's deadline and holding its
@@ -374,7 +393,7 @@ func TestASessionBeingDeletedIsListedDrainingUntilItsPodIsGone(t *testing.T) {
 	kube := &fakeKube{}
 	cfg := testAllocatorConfig(t)
 	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4, Phase: "occupied"}}, cfg)
-	created, err := controller.createSession(ctx, sessionRequest{})
+	created, err := controller.createSession(ctx, sessionRequest{}, controller.limits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +431,7 @@ func TestCreateSessionRollsBackJobWhenServiceFails(t *testing.T) {
 	controller := newAllocator(kube, fakeHealth{}, testAllocatorConfig(t))
 	controller.newID = func() (string, error) { return "rollback", nil }
 
-	if _, err := controller.createSession(context.Background(), sessionRequest{}); err == nil {
+	if _, err := controller.createSession(context.Background(), sessionRequest{}, controller.limits()); err == nil {
 		t.Fatal("expected Service failure")
 	}
 	if len(kube.deletedJobs) != 1 || kube.deletedJobs[0] != "vif-session-rollback" {
@@ -427,7 +446,7 @@ func TestCreateSessionCancellationRollsBackWithoutBecomingReadinessFailure(t *te
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := controller.createSession(ctx, sessionRequest{})
+	_, err := controller.createSession(ctx, sessionRequest{}, controller.limits())
 	if !errors.Is(err, context.Canceled) || errors.Is(err, errSessionNotReady) {
 		t.Fatalf("error = %v, want context cancellation only", err)
 	}
@@ -513,7 +532,7 @@ func TestReadyAddressesStayScopedToTheirService(t *testing.T) {
 func TestADialThatOnlyWatchesReachesAGameNotASeat(t *testing.T) {
 	controller := newAllocator(&fakeKube{}, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}},
 		testAllocatorConfig(t))
-	created, err := controller.createSession(context.Background(), sessionRequest{})
+	created, err := controller.createSession(context.Background(), sessionRequest{}, controller.limits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +656,7 @@ func TestARequestedRosterLevelAndScenarioReachTheJob(t *testing.T) {
 	controller.newID = func() (string, error) { return "chosen", nil }
 
 	created, err := controller.createSession(context.Background(),
-		sessionRequest{Players: 2, Bots: 1, LogLevel: "debug", Scenario: "td", Size: "120x40"})
+		sessionRequest{Players: 2, Bots: 1, LogLevel: "debug", Scenario: "td", Size: "120x40"}, controller.limits())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +699,7 @@ func TestASessionRequestOutsideTheOpenedBoundsIsRefused(t *testing.T) {
 		{Size: "400x400"}, // more cells than a map can hold
 		{Size: "0120x40"},
 	} {
-		if _, err := controller.createSession(context.Background(), request); !errors.Is(err, errRequestRefused) {
+		if _, err := controller.createSession(context.Background(), request, controller.limits()); !errors.Is(err, errRequestRefused) {
 			t.Fatalf("createSession(%+v) returned %v, want a refusal", request, err)
 		}
 	}
@@ -701,7 +720,7 @@ func TestTheFleetSeatsItsOwnBotsOnAMapTheySizeUpTo(t *testing.T) {
 		{Bots: 1}: false, {Bots: 1, Size: "120x40"}: false, {Bots: 1, Size: "121x40"}: true,
 		{Bots: 1, Scenario: "td"}: true, {Scenario: "td"}: false, {Size: "200x60"}: false,
 	} {
-		if _, err := controller.resolve(request); errors.Is(err, errRequestRefused) != refused {
+		if _, err := controller.resolve(request, controller.limits()); errors.Is(err, errRequestRefused) != refused {
 			t.Errorf("resolve(%+v) returned %v; want refused %t", request, err, refused)
 		}
 	}
@@ -716,13 +735,13 @@ func TestACreateTheQuotaHasNoRoomForIsRefusedAsFleetFull(t *testing.T) {
 	quota.Status.Used = map[string]string{"requests.cpu": "900m", "requests.memory": "864Mi", "limits.cpu": "4500m", "limits.memory": "4320Mi"}
 	kube := &fakeKube{quotas: []resourceQuota{quota}}
 	controller := newAllocator(kube, fakeHealth{state: sessionHealth{Live: true, Ready: true, Capacity: 4}}, testAllocatorConfig(t))
-	if _, err := controller.createSession(context.Background(), sessionRequest{Bots: 1}); !errors.Is(err, errFleetFull) {
+	if _, err := controller.createSession(context.Background(), sessionRequest{Bots: 1}, controller.limits()); !errors.Is(err, errFleetFull) {
 		t.Fatalf("a session of one bot past the quota returned %v; want the fleet full", err)
 	}
 	if len(kube.jobObjects) != 0 {
 		t.Fatalf("made %d Jobs the quota would not run", len(kube.jobObjects))
 	}
-	if _, err := controller.createSession(context.Background(), sessionRequest{}); err != nil {
+	if _, err := controller.createSession(context.Background(), sessionRequest{}, controller.limits()); err != nil {
 		t.Fatalf("the session the quota has room for: %v", err)
 	}
 }
@@ -742,17 +761,17 @@ func TestAScenarioPlayerRangeBoundsTheRequest(t *testing.T) {
 		{Scenario: "td", Players: 4},
 		{Scenario: "td", Players: 3, Bots: 3},
 	} {
-		if _, err := controller.resolve(request); !errors.Is(err, errRequestRefused) {
+		if _, err := controller.resolve(request, controller.limits()); !errors.Is(err, errRequestRefused) {
 			t.Errorf("resolve(%+v) returned %v, want a refusal", request, err)
 		}
 	}
-	if w, err := controller.resolve(sessionRequest{Scenario: "td", Bots: 2}); err != nil || w.Players != 3 {
+	if w, err := controller.resolve(sessionRequest{Scenario: "td", Bots: 2}, controller.limits()); err != nil || w.Players != 3 {
 		t.Errorf("an omitted roster on td resolved to %d players (%v); want the default 4 brought to 3", w.Players, err)
 	}
 	if err := os.WriteFile(entry, []byte("min_players = 9\n[regions]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := controller.resolve(sessionRequest{Scenario: "td"}); !errors.Is(err, errRequestRefused) {
+	if _, err := controller.resolve(sessionRequest{Scenario: "td"}, controller.limits()); !errors.Is(err, errRequestRefused) {
 		t.Errorf("a scenario needing more players than the fleet opens resolved: %v", err)
 	}
 }
@@ -766,7 +785,8 @@ func TestABotRefusalNamesWhatLeavesNoSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	refusal := func(cfg allocatorConfig, request sessionRequest) string {
-		_, err := newAllocator(&fakeKube{}, fakeHealth{}, cfg).resolve(request)
+		controller := newAllocator(&fakeKube{}, fakeHealth{}, cfg)
+		_, err := controller.resolve(request, controller.limits())
 		if !errors.Is(err, errRequestRefused) {
 			t.Fatalf("resolve(%+v) returned %v, want a refusal", request, err)
 		}
@@ -875,5 +895,18 @@ func TestScenariosFollowTheVolume(t *testing.T) {
 	controller.cfg.WadDir = filepath.Join(cfg.WadDir, "gone")
 	if got := controller.limits().Scenarios; !slices.Equal(got, []string{"fighter"}) {
 		t.Errorf("an unreadable volume gave %v; want the default alone", got)
+	}
+}
+
+// TestTheListingNamesWhatBoundsAnAddress: the limits name what a lobby cannot count,
+// the spectators one address may be in a session, the session's most where no share of
+// it is set, and the joins one address may make a minute.
+func TestTheListingNamesWhatBoundsAnAddress(t *testing.T) {
+	for each, want := range map[int]int{4: 4, 0: 256} {
+		cfg := testAllocatorConfig(t)
+		cfg.Spectators, cfg.SpectatorsPerAddress, cfg.ClientJoins = 256, each, 20
+		if got := newAllocator(&fakeKube{}, fakeHealth{}, cfg).limits(); got.SpectatorsPerAddress != want || got.ClientJoins != 20 {
+			t.Errorf("-spectators-per-address %d of 256 lists %d, and -client-joins 20 lists %d", each, got.SpectatorsPerAddress, got.ClientJoins)
+		}
 	}
 }

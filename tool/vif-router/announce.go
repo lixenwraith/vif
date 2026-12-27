@@ -26,6 +26,10 @@ var endLeads = []time.Duration{5 * time.Minute, time.Minute}
 
 const announcePoll = 5 * time.Second
 
+// announceAtOnce is how many sessions are told a line at once: a pass, announcePoll
+// long, reaches all of the largest fleet though half of it answers nothing.
+const announceAtOnce = 32
+
 // sessionPod is a session with a pod to tell, and when its Job's deadline ends it:
 // zero for a standing session, which has none.
 type sessionPod struct {
@@ -41,6 +45,7 @@ type announcer struct {
 	sessions func(context.Context) ([]sessionPod, error)
 	key      network.Key
 	post     func(ctx context.Context, podIP string, order []byte) error
+	port     string // the pods' probe port; a test points it at a stand-in
 	log      *slog.Logger
 
 	mu   sync.Mutex
@@ -48,20 +53,21 @@ type announcer struct {
 }
 
 func newAnnouncer(sessions func(context.Context) ([]sessionPod, error), key network.Key, log *slog.Logger) *announcer {
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	return &announcer{sessions: sessions, key: key, log: log, told: make(map[string]time.Duration),
-		post: func(ctx context.Context, podIP string, order []byte) error {
-			return postOrder(ctx, client, podIP, order)
-		}}
+	client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil}}
+	n := &announcer{sessions: sessions, key: key, port: probePort, log: log, told: make(map[string]time.Duration)}
+	n.post = func(ctx context.Context, podIP string, order []byte) error {
+		return postOrder(ctx, client, podIP, n.port, order)
+	}
+	return n
 }
 
 // postOrder hands a pod one order at its probe port, which answers 204 or why not.
-func postOrder(ctx context.Context, client *http.Client, podIP string, order []byte) error {
+func postOrder(ctx context.Context, client *http.Client, podIP, port string, order []byte) error {
 	if net.ParseIP(podIP) == nil {
 		return fmt.Errorf("invalid pod IP %q", podIP)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"http://"+net.JoinHostPort(podIP, "7778")+"/order", bytes.NewReader(order))
+		"http://"+net.JoinHostPort(podIP, port)+"/order", bytes.NewReader(order))
 	if err != nil {
 		return err
 	}
@@ -94,17 +100,21 @@ func (n *announcer) sayAll(ctx context.Context, text, only string) (heard int, f
 	if err != nil {
 		return 0, nil, err
 	}
+	if only != "" {
+		pods = slices.DeleteFunc(slices.Clone(pods), func(to sessionPod) bool { return to.ID != only })
+	}
 	failed = make(map[string]string)
-	for _, to := range pods {
-		if only != "" && to.ID != only {
-			continue
-		}
-		if err := n.say(ctx, to, text); err != nil {
-			failed[to.ID] = err.Error()
-			continue
+	var mu sync.Mutex
+	each(len(pods), announceAtOnce, func(i int) {
+		err := n.say(ctx, pods[i], text)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			failed[pods[i].ID] = err.Error()
+			return
 		}
 		heard++
-	}
+	})
 	return heard, failed, nil
 }
 
@@ -125,7 +135,8 @@ func (n *announcer) watch(ctx context.Context) {
 }
 
 // pass tells each session whose end is inside a lead it was not told at; one first
-// seen inside a lead is told what is left, once.
+// seen inside a lead is told what is left, once, and one that did not hear is told
+// again at the next pass.
 func (n *announcer) pass(ctx context.Context, now time.Time) {
 	pods, err := n.sessions(ctx)
 	if err != nil {
@@ -133,6 +144,12 @@ func (n *announcer) pass(ctx context.Context, now time.Time) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	type owed struct {
+		to         sessionPod
+		left, lead time.Duration
+		heard      bool
+	}
+	var due []owed
 	live := make(map[string]bool, len(pods))
 	for _, to := range pods {
 		live[to.ID] = true
@@ -149,9 +166,18 @@ func (n *announcer) pass(ctx context.Context, now time.Time) {
 		if told, ok := n.told[to.ID]; reached == 0 || ok && told <= reached {
 			continue
 		}
-		n.told[to.ID] = reached
-		if err := n.say(ctx, to, "This server closes in "+leftText(left)); err != nil {
-			n.log.Warn("session not told its end", "session", to.ID, "error", err)
+		due = append(due, owed{to: to, left: left, lead: reached})
+	}
+	each(len(due), announceAtOnce, func(i int) {
+		err := n.say(ctx, due[i].to, "This server closes in "+leftText(due[i].left))
+		if err != nil {
+			n.log.Warn("session not told its end", "session", due[i].to.ID, "error", err)
+		}
+		due[i].heard = err == nil
+	})
+	for _, d := range due {
+		if d.heard {
+			n.told[d.to.ID] = d.lead
 		}
 	}
 	for id := range n.told {
@@ -238,7 +264,7 @@ func (s *apiServer) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req announceRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody)).Decode(&req); err != nil ||
+	if err := decodeBody(r, &req); err != nil ||
 		req.Text == "" || len(req.Text) > parameter.SessionAnnounceMax || strings.ContainsFunc(req.Text, isNotPrint) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
 			fmt.Sprintf("Request body names text, one printable line of at most %d bytes", parameter.SessionAnnounceMax))
@@ -293,7 +319,7 @@ func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := dropRequest{Text: dropSaid} // an empty text drops the game unsaid
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody)).Decode(&req); err != nil ||
+	if err := decodeBody(r, &req); err != nil ||
 		!sessionIDPattern.MatchString(req.Session) || len(req.Text) > parameter.SessionAnnounceMax ||
 		strings.ContainsFunc(req.Text, isNotPrint) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
@@ -344,15 +370,18 @@ func (s *apiServer) handleOperatorSessions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req operatorRequest
-	decoder := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
 			"Request body must be a JSON object naming only players, bots, log_level, scenario, size and hold")
 		return
 	}
 	req.sessionRequest.held = req.Hold
-	created, err := s.allocator.createSession(r.Context(), req.sessionRequest)
+	read, _, err := s.fleet(r.Context())
+	if err != nil {
+		s.writeCreateError(w, err)
+		return
+	}
+	created, err := s.allocator.createSession(r.Context(), req.sessionRequest, read.limits)
 	if err != nil {
 		s.writeCreateError(w, err)
 		return

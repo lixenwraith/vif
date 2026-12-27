@@ -99,7 +99,7 @@ func TestAStoppingRouterRemovesItsStandingSessionsAlone(t *testing.T) {
 	controller := newAllocator(kube, fakeHealth{state: sessionHealth{
 		Live: true, Ready: true, Capacity: 4, Phase: "waiting"}}, cfg)
 	controller.newID = func() (string, error) { return "00000000000000aa", nil }
-	if _, err := controller.createSession(ctx, sessionRequest{}); err != nil {
+	if _, err := controller.createSession(ctx, sessionRequest{}, controller.limits()); err != nil {
 		t.Fatal(err)
 	}
 	controller.keepPass(ctx, map[string]time.Time{}, slog.New(slog.NewTextHandler(io.Discard, nil)))

@@ -72,10 +72,10 @@ Tests · Locks · Docs · Git and branches.
   command at a time, and run no fuzz target beside them.
 - Agents whose files share a Go package each take a worktree of their own (`git
   worktree add --detach`): one's half-written file stops every other's build and
-  tests. Each writes a patch an item through an index of its own (`GIT_INDEX_FILE`,
-  `git diff --cached`), which the parent applies. One that moves onto a later commit
-  carries its work there in a commit (`git cherry-pick -n`), never a stash, whose one
-  stack every worktree shares.
+  tests. Each commits an item there by path, which the parent takes with `git
+  cherry-pick -n` and commits with the docs the item owes. One that moves onto a later
+  commit carries its work there in a commit too, never a stash, whose one stack every
+  worktree shares.
 - A recipe that removes files is read with `make -n`
   (`make -n install-config purge VIF_CONFIG_DIR=<any path>`), but GNU make's `-n`
   still runs a line that holds `$(MAKE)`, as `WINDOW_PACKAGE`'s does (`steam-linux`,
@@ -328,6 +328,11 @@ Tests · Locks · Docs · Git and branches.
 - A loopback socket that reads nothing can stall what it sends itself, once it shuts
   its window for want of memory: a test's peer that reads nothing is a `net.Pipe`
   (`TestAPeerThatReadsNothingDoesNotHoldTheReader`).
+- Linux wakes a writer blocked on a full socket only once a third of its buffer is free,
+  so one wait is followed by a run of writes that return at once however slowly the far
+  end reads, and a door's stream grants credit back half a window at a time: what bounds a
+  slow reader counts the time its writes waited (`stallBounded` in `tool/vif-router`),
+  never whether the last one did, and its test reads a batch at a time, as they do.
 - A closed listener's port is no refusing address: under `go test ./...` another
   package's listener can be given it. Dial the near end of a held connection, which
   stays bound with nothing listening (`TestEitherRouteRefusesBeforeDialing`).
