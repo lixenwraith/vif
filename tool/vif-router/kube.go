@@ -109,7 +109,7 @@ func newKubeClient(apiURL, namespace, caFile, tokenFile string, requestTimeout t
 		baseURL:   baseURL,
 		namespace: namespace,
 		tokenFile: tokenFile,
-		http:      &http.Client{Transport: transport, Timeout: requestTimeout},
+		http:      &http.Client{Transport: transport, Timeout: requestTimeout, CheckRedirect: noRedirect},
 	}, nil
 }
 

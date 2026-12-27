@@ -45,7 +45,9 @@ make router
 
 The production service reads a short-lived ServiceAccount token from a file on
 every Kubernetes request, so the root-owned token timer can replace that file
-atomically without restarting the router. See
+atomically without restarting the router. It reaches the addresses it is given and no
+other: its clients of the Kubernetes API, the pods' probes and the identity service
+follow no redirect. See
 [`doc/kube-docker-deploy.md`](../../doc/kube-docker-deploy.md#11-the-router).
 
 ## HTTP API

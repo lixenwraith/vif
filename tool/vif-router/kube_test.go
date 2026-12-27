@@ -5,8 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,8 +17,81 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/lixenwraith/vif/internal/network"
 )
+
+// standInKube is the client the router runs with, over an API server answering with
+// serve, whose certificate its CA file holds.
+func standInKube(t *testing.T, serve http.HandlerFunc) *kubeClient {
+	t.Helper()
+	server := httptest.NewTLSServer(serve)
+	t.Cleanup(server.Close)
+	dir := t.TempDir()
+	ca, token := filepath.Join(dir, "ca.crt"), filepath.Join(dir, "token")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	for name, data := range map[string][]byte{ca: cert, token: []byte("shown\n")} {
+		if err := os.WriteFile(name, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client, err := newKubeClient(server.URL, "vif", ca, token, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+// TestNoClientOfTheRoutersFollowsARedirect: the probe, the announcer, the identity
+// client and the Kubernetes client each reach the one address they were given, and
+// report a redirect as the status it is, its target never asked.
+func TestNoClientOfTheRoutersFollowsARedirect(t *testing.T) {
+	var asked atomic.Int32
+	far := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
+	t.Cleanup(far.Close)
+	redirects := func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, far.URL, http.StatusTemporaryRedirect)
+	}
+	near := httptest.NewServer(http.HandlerFunc(redirects))
+	t.Cleanup(near.Close)
+	host, port, _ := net.SplitHostPort(near.Listener.Addr().String())
+	kube := standInKube(t, redirects)
+	for name, ask := range map[string]func() string{
+		"the health probe": func() string {
+			p := newPodHealthProbe(5 * time.Second)
+			p.port = port
+			_, err := p.probe(t.Context(), host)
+			return fmt.Sprint(err)
+		},
+		"the announcer": func() string {
+			n := newAnnouncer(nil, network.NewKey(), nil)
+			n.port = port
+			return fmt.Sprint(n.post(t.Context(), host, []byte("{}")))
+		},
+		"the identity client": func() string {
+			var said bytes.Buffer
+			c, err := newIdentityClient(near.URL, near.URL, slog.New(slog.NewTextHandler(&said, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if who := c.whose(t.Context(), signIn()); who != nil {
+				t.Errorf("a redirect named the account %+v", who)
+			}
+			return said.String()
+		},
+		"the Kubernetes client": func() string {
+			_, err := kube.listJobs(t.Context())
+			return fmt.Sprint(err)
+		},
+	} {
+		if got := ask(); !strings.Contains(got, "307") || asked.Load() != 0 {
+			t.Errorf("%s reported %q, the redirect's target asked %d time(s); want the 307 and no request", name, got, asked.Swap(0))
+		}
+	}
+}
 
 func TestKubeClientReloadsTokenForEveryRequest(t *testing.T) {
 	var mu sync.Mutex

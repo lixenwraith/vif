@@ -65,7 +65,7 @@ func newIdentityClient(forwardURL, introspectURL string, logger *slog.Logger) (*
 	transport.DialContext = (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport.ResponseHeaderTimeout = 10 * time.Second
 	c := &identityClient{introspect: asked, log: logger,
-		http: &http.Client{Transport: transport, Timeout: introspectTimeout}}
+		http: &http.Client{Transport: transport, Timeout: introspectTimeout, CheckRedirect: noRedirect}}
 	c.forward = &httputil.ReverseProxy{
 		// The path stays as the player sent it; the service answers the prefix alone. The
 		// address is written here, past the headers the request's Connection removes.

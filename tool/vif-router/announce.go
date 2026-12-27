@@ -41,6 +41,7 @@ type announcer struct {
 	sessions func(context.Context) ([]sessionPod, error)
 	key      network.Key
 	post     func(ctx context.Context, podIP string, order []byte) error
+	port     string // the pods' probe port; a test points it at a stand-in
 	log      *slog.Logger
 
 	mu   sync.Mutex
@@ -48,20 +49,21 @@ type announcer struct {
 }
 
 func newAnnouncer(sessions func(context.Context) ([]sessionPod, error), key network.Key, log *slog.Logger) *announcer {
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	return &announcer{sessions: sessions, key: key, log: log, told: make(map[string]time.Duration),
-		post: func(ctx context.Context, podIP string, order []byte) error {
-			return postOrder(ctx, client, podIP, order)
-		}}
+	client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: noRedirect, Transport: &http.Transport{Proxy: nil}}
+	n := &announcer{sessions: sessions, key: key, port: probePort, log: log, told: make(map[string]time.Duration)}
+	n.post = func(ctx context.Context, podIP string, order []byte) error {
+		return postOrder(ctx, client, podIP, n.port, order)
+	}
+	return n
 }
 
 // postOrder hands a pod one order at its probe port, which answers 204 or why not.
-func postOrder(ctx context.Context, client *http.Client, podIP string, order []byte) error {
+func postOrder(ctx context.Context, client *http.Client, podIP, port string, order []byte) error {
 	if net.ParseIP(podIP) == nil {
 		return fmt.Errorf("invalid pod IP %q", podIP)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"http://"+net.JoinHostPort(podIP, "7778")+"/order", bytes.NewReader(order))
+		"http://"+net.JoinHostPort(podIP, port)+"/order", bytes.NewReader(order))
 	if err != nil {
 		return err
 	}

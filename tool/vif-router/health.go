@@ -14,7 +14,11 @@ import (
 	"time"
 )
 
-const maxHealthResponse = 32 << 10
+const (
+	maxHealthResponse = 32 << 10
+	// probePort is where a session answers its health and takes the router's orders.
+	probePort = "7778"
+)
 
 type sessionHealth struct {
 	Live      bool   `json:"live"`
@@ -40,10 +44,15 @@ type podHealthProbe struct {
 	port   string
 }
 
+// noRedirect is every client of the router's own: each reaches the one address it was
+// given, and a redirect is reported as the status it is.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 func newPodHealthProbe(timeout time.Duration) *podHealthProbe {
 	return &podHealthProbe{
 		client: &http.Client{
-			Timeout: timeout,
+			Timeout:       timeout,
+			CheckRedirect: noRedirect,
 			Transport: &http.Transport{
 				Proxy:               nil,
 				DialContext:         (&net.Dialer{Timeout: timeout}).DialContext,
@@ -52,7 +61,7 @@ func newPodHealthProbe(timeout time.Duration) *podHealthProbe {
 				IdleConnTimeout:     30 * time.Second,
 			},
 		},
-		port: "7778",
+		port: probePort,
 	}
 }
 
