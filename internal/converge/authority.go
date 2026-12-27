@@ -481,23 +481,25 @@ type stallWatch struct {
 // breached and none of that one's epochs came for as long as a silent link is given, while
 // the link answered probes: a port answers off the tick and an echo overtakes no epoch, so
 // its loop stalled, where one only slow, or behind a full link, still sends some. One a
-// relay carries leaves that relay's own word a silence window to come first.
+// relay carries waits a silence window past its floor, for that relay's word to come first.
 func (u *Authority) watchStall(breached bool) {
 	port, ok := u.inst.Transport().(engine.LinkMeasuringPort)
 	holder := u.Holder()
-	if !ok || holder == 0 || holder == u.Local() || u.inst.Seated() {
+	if !ok || holder == 0 || u.inst.Seated() {
 		return // a seat shares its holder's fate, and stands still beside one that pauses
 	}
-	at, peers := u.inst.Position(), port.Peers()
+	at, peers, rate := u.inst.Position(), port.Peers(), u.inst.Rate()
 	on, bound := uint32(holder), parameter.NetworkLinkDeadAfter
 	if !slices.Contains(peers, on) {
-		bound = parameter.NetworkSilenceWindow
+		// The relay judges as its own floor breaches, which a low speed puts past any window
+		floor := (parameter.SnapshotFloorKeyframeTicks + parameter.SnapshotFloorGraceTicks) * u.inst.TickInterval()
+		bound = parameter.NetworkSilenceWindow + rate.Wall(floor)
 		if i := slices.IndexFunc(peers, u.inst.WayUp); i >= 0 {
 			on = peers[i]
 		}
 	}
 	now := stallWatch{
-		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: u.inst.Rate()},
+		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: rate},
 		holder:       holder, on: on, answers: port.LinkMetric(on).Samples,
 	}
 	w := u.stall

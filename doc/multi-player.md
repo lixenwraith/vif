@@ -1276,9 +1276,10 @@ not heard through it: it goes on alone as its walk ends, and its key takes the p
 back. Over a link of its own to the authority it has its place back at once: a departure
 closes its participant's link as it applies, so an epoch off one opened since is of a run
 that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
-The person watches its relay by the same window: one that takes none of its authority's
-epochs that long over a link that answers closes that relay's link and looks for another
-path (`Authority.watchStall`), its relay's own word on a host that stalled coming first.
+The person watches its relay by the same window past its floor's own wall time: one that
+takes none of its authority's epochs that long over a link that answers closes that
+relay's link and looks for another path (`Authority.watchStall`), its relay's own word on
+a host that stalled coming first at any speed.
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the
 participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose public

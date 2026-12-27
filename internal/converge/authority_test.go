@@ -2756,23 +2756,13 @@ func (p answering) LinkMetric(uint32) linkpace.Metrics { return linkpace.Metrics
 
 // TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn: a guest whose floor stands breached
 // closes the link to its authority, one still answering probes, once none of that one's
-// epochs came for as long as a silent link is given, or its relay's after a silence window.
-// The wait is wall time over its own ticks; an epoch, a new rate or a new run starts it
-// over, and a bot seat, a viewer and an authority judge nobody.
+// epochs came for as long as a silent link is given, wall time over its own ticks. An epoch,
+// a new run, rate, authority or link to hear it on starts the wait over, and a bot seat, a
+// viewer and an authority judge nobody.
 func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
 	t.Parallel()
 	const probeTicks = uint64(parameter.NetworkProbeInterval / parameter.GameUpdateInterval)
-	following := func(relay link.PeerID, links ...[2]link.PeerID) *run {
-		mesh := network.NewMesh()
-		for _, l := range links {
-			mesh.Link(l[0], l[1])
-		}
-		r := newRun(t, 3, answering{mesh.Node(3), new(int)}, roster(3))
-		r.openThrough(relay, 1, nil, true)
-		r.world.heard = map[uint32]uint64{1: 7}
-		r.c.SetBaseline(r.world.world, 0)
-		return r
-	}
+	wait := uint64(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
 	look := func(r *run, ticks uint64, when string, want ...uint32) {
 		t.Helper()
 		r.world.advance(ticks)
@@ -2781,45 +2771,112 @@ func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
 			t.Fatalf("%s: closed the links to %v, want %v", when, got, want)
 		}
 	}
-	answers := func(r *run, probes uint64) { *r.world.port.(answering).probes += int(probes) }
-	dead := uint64(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
-	silent := uint64(parameter.NetworkSilenceWindow / parameter.GameUpdateInterval)
 
-	guest := following(0, [2]link.PeerID{1, 3})
+	guest, _, probes := hearing(t, 0)
 	look(guest, 0, "first seen")
-	answers(guest, dead/probeTicks)
-	look(guest, dead, "a tick short of a breach")
+	*probes += int(wait / probeTicks)
+	look(guest, wait, "a tick short of a breach")
 	guest.world.heard[1]++
-	look(guest, dead, "breached, an epoch having come")
-	answers(guest, dead/probeTicks)
-	look(guest, dead-1, "a tick short of the bound")
-	guest.world.rate = engine.TimeScale{Num: 8, Den: 1}
-	look(guest, 1, "the rate changed as the bound ran out")
-	answers(guest, dead/probeTicks)
-	look(guest, 8*dead-1, "a tick short of the bound at 8x")
-	guest.world.mu.Lock()
-	guest.world.stamp.Run++
-	guest.world.mu.Unlock()
-	look(guest, 1, "a new run as the bound ran out")
-	look(guest, 8*dead, "past the bound over a link that answers nothing")
-	answers(guest, dead/probeTicks)
+	look(guest, 1, "breached, an epoch having come")
+	for _, c := range []struct {
+		when   string
+		change func()
+	}{
+		{"an epoch having come", func() { guest.world.heard[1]++ }},
+		{"a new run having begun", func() {
+			guest.world.mu.Lock()
+			guest.world.stamp.Run++
+			guest.world.mu.Unlock()
+		}},
+		{"the rate having changed", func() { guest.world.rate, wait = engine.TimeScale{Num: 8, Den: 1}, 8*wait }},
+		{"the link having opened again", func() { *probes = 0 }},
+	} {
+		*probes += int(wait / probeTicks)
+		look(guest, wait-1, "a tick short of the bound")
+		c.change()
+		look(guest, 1, c.when+" as the bound ran out")
+	}
+	look(guest, wait, "past the bound over a link that answers nothing")
+	*probes += int(parameter.NetworkProbeLostAfter / parameter.NetworkProbeInterval)
 	look(guest, 0, "that link answering again, and no epoch", 1)
+	look(guest, 1, "that link still to close", 1)
 
-	relayed := following(2, [2]link.PeerID{1, 2}, [2]link.PeerID{2, 3})
-	look(relayed, 0, "behind a relay")
-	answers(relayed, silent/probeTicks)
-	look(relayed, silent-1, "behind a relay, a tick short of its bound")
-	look(relayed, 1, "behind a relay, past it", 2)
+	for when, change := range map[string]func(*run, *link.Mesh){
+		"its relay having taken the term": func(r *run, _ *link.Mesh) {
+			r.u.mu.Lock()
+			r.u.holder = 2
+			r.u.mu.Unlock()
+		},
+		"a link of its own to its host having opened": func(_ *run, mesh *link.Mesh) { mesh.Link(1, 3) },
+	} {
+		r, mesh, probes := hearing(t, 2)
+		look(r, 0, "behind a relay")
+		*probes += int(wait / probeTicks)
+		look(r, uint64(parameter.NetworkSilenceWindow/parameter.GameUpdateInterval), "behind a relay, inside its bound")
+		change(r, mesh)
+		look(r, 1, when)
+	}
 
-	seat, viewer, host := following(0, [2]link.PeerID{1, 3}), following(0, [2]link.PeerID{1, 3}), following(0, [2]link.PeerID{1, 3})
+	seat, _, seatProbes := hearing(t, 0)
+	viewer, _, viewerProbes := hearing(t, 0)
+	host, _, hostProbes := hearing(t, 0)
 	seat.world.seated = true
 	viewer.u.Open(network.SessionOffer{Host: 1, Term: network.FirstTerm, Roster: roster(3)}, 0)
 	host.u.Open(network.SessionOffer{Host: 3, Assigned: 3, Term: network.FirstTerm, Roster: roster(3)}, 3)
-	for what, r := range map[string]*run{"a bot seat": seat, "a viewer": viewer, "an authority": host} {
-		look(r, 0, what)
-		answers(r, silent)
-		look(r, 2*silent, what)
+	for _, c := range []struct {
+		what   string
+		r      *run
+		probes *int
+	}{{"a bot seat", seat, seatProbes}, {"a viewer", viewer, viewerProbes}, {"an authority", host, hostProbes}} {
+		look(c.r, 0, c.what)
+		*c.probes += int(wait)
+		look(c.r, wait, c.what)
 	}
+}
+
+// TestARelaysWordOnAStalledHostComesFirst: beside a host that stalls, a person a relay
+// carries closes its relay's link only well after that relay, on a link of its own, closes
+// the host's and says so, whatever the speed: at a low one the relay's floor breaches long
+// past a silent link's bound.
+func TestARelaysWordOnAStalledHostComesFirst(t *testing.T) {
+	t.Parallel()
+	const margin = parameter.NetworkSilenceWindow - parameter.NetworkLinkDeadAfter
+	for _, rate := range engine.ScaleLadder {
+		closes := func(relay link.PeerID) time.Duration {
+			r, _, probes := hearing(t, relay)
+			r.world.rate = rate
+			tick := rate.Wall(parameter.GameUpdateInterval)
+			step := max(1, parameter.NetworkProbeInterval/tick)
+			for in := time.Duration(0); in < time.Hour; in += step * tick {
+				if r.c.observeFloor(); len(r.world.dropped) != 0 {
+					return in
+				}
+				r.world.advance(uint64(step))
+				*probes++
+			}
+			return 0
+		}
+		if relay, person := closes(0), closes(2); relay == 0 || person < relay+margin {
+			t.Errorf("at %s a relay closes its host's link %v into the stall and the person behind it the relay's at %v; want it %v later at least",
+				rate, relay, person, margin)
+		}
+	}
+}
+
+// hearing is participant 3 of three with a world of host 1's, one it is linked to or hears
+// through relay, both with one count of epochs here, over links that each answered so many
+// probes.
+func hearing(t *testing.T, relay link.PeerID) (r *run, mesh *link.Mesh, probes *int) {
+	mesh, probes = network.NewMesh(), new(int)
+	if relay != 0 {
+		mesh.Link(1, relay)
+	}
+	mesh.Link(max(relay, 1), 3)
+	r = newRun(t, 3, answering{mesh.Node(3), probes}, roster(3))
+	r.openThrough(relay, 1, nil, true)
+	r.world.heard = map[uint32]uint64{1: 7, 2: 7}
+	r.c.SetBaseline(r.world.world, 0)
+	return r, mesh, probes
 }
 
 // TestASuccessorCarriesEveryTermsKey: an instance holds the authority key of each
