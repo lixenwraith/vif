@@ -621,6 +621,59 @@ func TestAnOwnCrossingRefusedLeavesNoHoleInItsFence(t *testing.T) {
 	}
 }
 
+// TestACrossingReachesNoBodyItsTickMakes: a crossing naming a number nothing stands under
+// is one its producer may send, and reaches nothing where one ahead of it in its tick makes
+// a body there.
+func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
+	t.Parallel()
+	for name, naming := range map[string]func(core.Entity) (event.EventType, any){
+		"a death": func(e core.Entity) (event.EventType, any) {
+			return event.EventDeathBatch, &event.DeathRequestPayload{Entities: []core.Entity{e}, Effect: component.DeathFlash}
+		},
+		"a heal": func(e core.Entity) (event.EventType, any) {
+			return event.EventCombatHealRequest, &event.CombatHealRequestPayload{TargetEntity: e, Amount: 1}
+		},
+	} {
+		c := newCrossedWorld(t, 2)
+		at, next := c.localTick()+1, c.passed().ID()+1
+		hear := func(source uint32, frames ...event.ScheduledWireFrame) {
+			body, err := event.EncodeWireBatch(event.WireBatch{Source: source, Run: c.localRun(), ProducedTick: at, Committed: source != 1, Frames: frames})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.world.RunSafe(func() { c.scheduleCrossings(1, body) })
+		}
+		made := func(et event.EventType, payload any, seq uint64) event.ScheduledWireFrame {
+			frame, _ := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload})
+			frame.Domain, frame.Seq = tagOf(et), seq
+			return event.ScheduledWireFrame{Frame: frame, ApplyTick: at}
+		}
+		hear(1, made(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 20, Y: 25}, 1))
+		var frames []event.ScheduledWireFrame
+		for i := range uint64(24) {
+			et, payload := naming(core.MakeEntity(core.DomainShared, next+i))
+			frames = append(frames, made(et, payload, i+1))
+		}
+		hear(3, frames...)
+		c.tick(t, 1)
+		bodies := c.world.Components.Behavior.Entities()
+		if len(bodies) != 2 || bodies[1].ID() >= next+uint64(len(frames)) || c.statForged.Load() != 0 {
+			t.Fatalf("%s by a number yet to be issued: %d bodies stand and %d crossings refused, want the one made there and none", name, len(bodies), c.statForged.Load())
+		}
+		first, _ := c.world.Components.Combat.GetComponent(bodies[0])
+		second, _ := c.world.Components.Combat.GetComponent(bodies[1])
+		header, _ := c.world.Components.Header.GetComponent(bodies[1])
+		for _, m := range header.MemberEntries {
+			if !c.world.HasEntity(m.Entity) {
+				t.Errorf("%s ended a member of the body its tick made", name)
+			}
+		}
+		if second.HitPoints != first.HitPoints {
+			t.Errorf("%s left the body its tick made %d hit points, want %d", name, second.HitPoints, first.HitPoints)
+		}
+	}
+}
+
 // TestACrossedHitScalesNoHigherThanItsProducer: a hit's damage multiplies by no more than
 // a boost's tune may ask, and an area's by that on a ray of full charges.
 func TestACrossedHitScalesNoHigherThanItsProducer(t *testing.T) {

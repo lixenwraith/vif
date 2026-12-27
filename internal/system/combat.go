@@ -202,6 +202,10 @@ func (s *CombatSystem) HandleEvent(ev event.GameEvent) {
 		}
 		return
 	}
+	if !holdsYet(s.world, ev) {
+		s.statTarget.Add(1)
+		return
+	}
 
 	switch ev.Type {
 	case event.EventCombatAttackDirectRequest:
@@ -280,7 +284,8 @@ func ofBody(w *engine.World, owner, target core.Entity, hits ...core.Entity) boo
 }
 
 // gone reports a Shared number nothing stands under, as a crossing names what died
-// inside its lead: it reaches nothing, and is no claim to refuse
+// inside its lead, or what an instance behind its producer's has yet to make: it is no
+// claim to refuse, and reaches nothing, whatever its tick makes there (holdsYet)
 func gone(w *engine.World, e core.Entity) bool {
 	return e.Domain() == core.DomainShared && !w.HasEntity(e)
 }

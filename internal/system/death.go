@@ -136,6 +136,9 @@ func (s *DeathSystem) HandleEvent(ev event.GameEvent) {
 	case !s.enabled:
 		s.statDisabledRejects.Add(1)
 		event.ReleaseDeathRequest(p)
+	case !holdsYet(s.world, ev):
+		s.statPayloadRejects.Add(1)
+		event.ReleaseDeathRequest(p)
 	default:
 		s.processBatch(p)
 	}

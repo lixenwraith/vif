@@ -4045,6 +4045,17 @@ func held[T any](check func(*engine.World, uint32, *T) bool) func(*engine.World,
 	}
 }
 
+// holdsYet reports whether a crossing its handler takes, or an event none crossed, names
+// what its rule took it for: one ahead of it in its tick may have made another thing under
+// a number nothing stood under as the rule read it.
+func holdsYet(w *engine.World, ev event.GameEvent) bool {
+	if ev.CrossingSeq == 0 && ev.Origin != event.OriginNetwork {
+		return true
+	}
+	rule := crossingRules[ev.Type]
+	return rule.holds == nil || rule.holds(w, 0, ev.Payload)
+}
+
 func actorEntity[T any](field func(*T) core.Entity) func(*engine.World, any) (core.Entity, bool) {
 	return func(_ *engine.World, p any) (core.Entity, bool) {
 		if v, ok := p.(*T); ok {
