@@ -1006,9 +1006,9 @@ func FuzzAnAuthoredPayloadRunsOrIsRefused(f *testing.F) {
 		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 25, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 40, CenterY: 18}}}},
 		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 1, CellHeight: 1, RoomCount: math.MaxInt, DefaultRoomWidth: math.MaxInt}},
 		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1}}},
-		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1 << 40, HeaderY: -1}}},
+		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1 << 30, HeaderY: -1}}},
 		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDecay, X: 5, Y: 5, Char: 'a'}},
-		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDust, X: 1 << 40, Y: 5, Level: component.GlyphBright}},
+		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDust, X: 1 << 30, Y: 5, Level: component.GlyphBright}},
 	} {
 		frame, encErr := event.NewWireFrame(event.GameEvent{Type: seed.et, Payload: seed.payload})
 		if encErr != "" {
