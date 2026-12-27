@@ -287,10 +287,9 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 }
 
 // CrossReturn gives back the place of a survivor whose run plays on, and its seats',
-// each crossed as a key's return is: the arrival puts the participant back in its slot,
-// behind any departure of its still to apply, and its next sync brings its cursor with
-// it. A place a dial holds is that dial's, and one a dismissal takes is nobody's. One that
-// brings a record is a run its host took back and went before telling anyone: the run it
+// each crossed as a key's return is, behind any departure still to apply: its next sync
+// brings its cursor. A place a dial holds is that dial's, one a dismissal takes nobody's.
+// One that brings a record is a run its host took back and told nobody of: the run it
 // replaces departs here, for everyone to forget its sequence, and its seats wait with it.
 func (m *Membership) CrossReturn(id link.PeerID, brings *event.CursorRecord) (back bool) {
 	m.world.RunSafe(func() { back = m.crossReturnLocked(id, brings) })

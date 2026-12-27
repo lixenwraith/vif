@@ -113,10 +113,9 @@ type ScheduledWireFrame struct {
 }
 
 // WireBatch closes one participant's production epoch, even an empty one. Source
-// and ProducedTick name the epoch, so a copy arriving by a second mesh path is
-// recognized; a receiver in another Run has no tick for the frames, and one under
-// another Term follows another host than made or committed them: each refuses it.
-// Hops counts links since the copy's origin, its producer or the authority that
+// and ProducedTick name the epoch, so a second mesh path's copy is recognized; one of
+// another Run, whose ticks are not the receiver's, or another Term, another host's, is
+// refused. Hops counts links since the copy's origin, its producer or the authority that
 // committed it, and bounds relay loops; Committed marks the authority's copy.
 type WireBatch struct {
 	Frames       []ScheduledWireFrame
