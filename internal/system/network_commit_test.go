@@ -1538,7 +1538,8 @@ func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 
 // TestARunGivenItsPlaceBackKeepsItsFenceWhole: the run whose own departure applies, its
 // arrival behind it, plays on in its sequence, so what the departure drops of its schedule
-// closes its place in the local fence, or every later crossing waits behind it.
+// closes its place in the local fence, or every later crossing waits behind it. One that
+// superseded the run before it closes nothing by that run's, which counted its own.
 func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 	t.Parallel()
 	port := &linkedPort{peers: []uint32{1}}
@@ -1555,6 +1556,13 @@ func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 	s.CrossingApplied(2)
 	if got := s.AppliedCrossingFences().Seq(2); got != 2 {
 		t.Fatalf("the local fence is %d once the crossing past its departure applied, want 2", got)
+	}
+
+	back := sessionSystem(t, 2, 100, port)
+	back.world.RunSafe(func() { back.world.Supersede(true) })
+	back.scheduled = append(back.scheduled, barrierArtifact{frame: event.WireFrame{Event: event.EventGoldJumpRequest, Seq: 1}, source: 2})
+	if back.ForgetSuperseded(); len(back.scheduled) != 0 || back.appliedCrossSeq != 0 {
+		t.Fatalf("a run superseding another holds %d of its crossings and stands at its sequence %d, want neither", len(back.scheduled), back.appliedCrossSeq)
 	}
 }
 
@@ -2248,8 +2256,8 @@ func TestABatchIsTakenUnderItsOwnTermAlone(t *testing.T) {
 		if got, states := scheduledCount(s), len(s.states); got != want || states != want || (s.statRefusedTick.Load() == 2) == tc.taken {
 			t.Errorf("%s: %d crossings and %d syncs scheduled, %d refused; want %d of each, the rest refused", name, got, states, s.statRefusedTick.Load(), want)
 		}
-		if got := s.WayUp(2) && s.up() == 2; got != tc.up {
-			t.Errorf("%s: its relay is its way up %t, want %t", name, got, tc.up)
+		if got := s.WayUp(2) && s.up() == 2; got != tc.up || s.search.letGo[4] {
+			t.Errorf("%s: its relay is its way up %t, the link beside let go %t; want %t and kept", name, got, s.search.letGo[4], tc.up)
 		}
 	}
 }

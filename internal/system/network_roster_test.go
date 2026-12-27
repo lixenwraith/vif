@@ -324,6 +324,17 @@ func TestASeatGoesWithItsHolderWheneverItArrives(t *testing.T) {
 	}
 }
 
+// TestAHolderANewGameRebuildsIsHere: a seat arriving in a reset's own tick, its holder's
+// cursor cleared and to be built again, neither waits nor goes.
+func TestAHolderANewGameRebuildsIsHere(t *testing.T) {
+	w, net, _ := holderWorld(t)
+	w.Resources.Player.PrepareRestore([]engine.CursorRosterEntry{{Slot: 2, PeerID: 7, Control: component.ControlRemote}})
+	w.DestroyEntity(w.Resources.Player.Slot(2))
+	if gone, dismissed := net.holderGone(7); gone || dismissed {
+		t.Fatalf("a holder a new game is rebuilding reads as gone %t, dismissed %t", gone, dismissed)
+	}
+}
+
 // TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce: a participant that leaves in the tick it
 // arrives in, its cursor made nowhere for want of a free cell, has no Wraith to wait in, so
 // the session layer hears in that tick that its place is free, unless it is on its way back.

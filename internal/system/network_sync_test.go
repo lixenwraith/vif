@@ -577,6 +577,15 @@ func TestANoticeDismissesOnlyASeat(t *testing.T) {
 		}
 	}
 	for _, holder := range []uint32{7, 0} {
+		_, net, _ := holderWorld(t)
+		net.lost[9] = lostChange{arrived: true, arrival: event.ParticipantJoinedPayload{Participant: 9, Slot: 4, Holder: holder}}
+		net.CarriedOn(9, 2)
+		net.receiveDeparture(2, mustJSON(t, event.ParticipantDepartedPayload{Participant: 9, Dismissed: true}))
+		if got := net.lost[9]; !got.marked || got.how.Dismissed != (holder != 0) {
+			t.Fatalf("a dismissing notice for an arrival a new game crosses again, held by %d, is kept as %+v", holder, got.how)
+		}
+	}
+	for _, holder := range []uint32{7, 0} {
 		w, net, _ := holderWorld(t)
 		net.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
 			Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4, Holder: holder}})

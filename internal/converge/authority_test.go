@@ -1746,6 +1746,10 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 		r.u.ForgetReachable(4) // as its departure applies
 	}
 
+	host.u.onReport(3, signed(network.AuthorityReport{Term: network.FirstTerm, From: 4, Lost: 1, Via: 3}))
+	if len(host.world.returned) != 0 {
+		t.Fatalf("a notice of the loss, its sender in no term yet, gave back %v", host.world.returned)
+	}
 	late := signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: 4, Lost: 1, Via: 3})
 	host.u.onReport(3, late)
 	if len(host.world.returned) != 1 || len(host.world.returned[0]) != 1 || host.world.returned[0][0].ID != 4 {
