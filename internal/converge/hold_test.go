@@ -88,6 +88,32 @@ func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 			t.Fatal("the held tick's round reached nobody")
 		}
 	})
+	t.Run("a relay that had the held index in hand as its tick closed", func(t *testing.T) {
+		t.Parallel()
+		runs := session(t, 2, [][2]int{{1, 2}})
+		host, relay := runs[0], runs[1]
+		if err := host.c.PublishDue(); err != nil {
+			t.Fatalf("keyframe: %v", err)
+		}
+		deliver(runs, 1)
+		host.world.advance(1)
+		host.world.setHeld(true)
+		if err := host.c.PublishDue(); err != nil {
+			t.Fatalf("the held round: %v", err)
+		}
+		deliver(runs[1:], 1) // a tick short of the one held
+		relay.world.advance(1)
+		relay.world.setHeld(true)
+		at := relay.world.Position()
+		relay.c.TickClosed(at.Tick)
+		relay.c.Apply()
+		if relay.stat("snapshot.corrections_hash_only") == 0 {
+			t.Fatal("the relay did not prove the held tick by its index")
+		}
+		if _, tick, err := relay.c.ProvedWorld(at.Run, at.Tick, time.Now().Add(50*time.Millisecond)); err != nil || tick != at.Tick {
+			t.Fatalf("a join arriving after the proof was handed tick %d (%v), want %d at once", tick, err, at.Tick)
+		}
+	})
 	t.Run("a relay's proved world", func(t *testing.T) {
 		t.Parallel()
 		relay := session(t, 2, [][2]int{{1, 2}})[1]

@@ -482,7 +482,7 @@ func (c *Corrections) publishRound(force bool) error {
 	}
 	var chunks [][]byte
 	if len(body) > 0 {
-		if chunks, err = link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, keyframe, body, parameter.SnapshotCorrectionChunkBytes); err != nil {
+		if chunks, err = link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, uint64(cap.Header.Term), keyframe, body, parameter.SnapshotCorrectionChunkBytes); err != nil {
 			return fmt.Errorf("correction chunk: %w", err)
 		}
 	}
@@ -534,7 +534,7 @@ func (c *Corrections) publishBroadcast(port engine.NetworkPort, tick uint64, for
 	if err != nil {
 		return err
 	}
-	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, keyframe, body, link.SnapshotChunkBody)
+	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, uint64(cap.Header.Term), keyframe, body, link.SnapshotChunkBody)
 	if err != nil {
 		return fmt.Errorf("correction chunk: %w", err)
 	}
@@ -811,6 +811,17 @@ func (c *Corrections) peerLocked(id uint32) *peerPublisher {
 	return p
 }
 
+// owesRound makes id due a round whatever its schedule says, as one that joined this
+// instance's term since its last is: a hold brings no other.
+func (c *Corrections) owesRound(id uint32) {
+	c.publishMu.Lock()
+	if p := c.peers[id]; p != nil {
+		p.nextTick = 0
+	}
+	c.publishMu.Unlock()
+	c.signal()
+}
+
 // dueLocked returns the peers to serve, in priority order: highest demand first,
 // then whoever has waited longest, so priority is a preference and never a
 // starvation. A keyframe's round is every peer's whatever their cadence — a guest that
@@ -972,7 +983,10 @@ func (c *Corrections) followRunLocked() event.Stamp {
 
 	c.selectiveMu.Lock()
 	s := &c.selective
-	s.want, s.at, s.awaiting, s.heldManifest = nil, nil, nil, nil
+	s.want, s.at, s.awaiting = nil, nil, nil
+	if m, err := snapshot.DecodeManifest(s.heldManifest); err != nil || m.Header.Run != at.Run {
+		s.heldManifest = nil
+	}
 	s.forward, s.forwardTick, s.wantKeyframe = nil, 0, false
 	c.selectiveMu.Unlock()
 

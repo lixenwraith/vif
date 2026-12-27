@@ -768,6 +768,40 @@ func TestACaptureOfAGameThatEndedIsRefused(t *testing.T) {
 	}
 }
 
+// TestAResetLeavesNoRowOfTheGameItEnded: a session's game over is a crossing, dispatched
+// ahead of what a gateway sends that tick, so an eye may be made in the world that ends and
+// be announced once it is cleared. The next game holds no row of it, which no guest could
+// install: its allocator has issued no such entity.
+func TestAResetLeavesNoRowOfTheGameItEnded(t *testing.T) {
+	t.Parallel()
+	a := mustHeadless(t, 0x5EEDBEEF, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	a.Tick(200) // past the ids a new game's first ticks issue
+	run, announced := a.Position().Run, false
+	a.SetDispatchTap(func(ev event.GameEvent) {
+		if p, ok := ev.Payload.(*event.SpeciesCreatedPayload); ok && p.EvalID == 7 {
+			announced = a.Position().Run == run+1
+		}
+	})
+	a.World().RunSafe(func() {
+		w := a.World()
+		w.PushEventDomain(event.EventEyeSpawnRequest, &event.EyeSpawnRequestPayload{
+			X: 20, Y: 10, RouteID: -1, EvalID: 7, Genes: []float64{0.5}}, core.DomainShared)
+		w.PushEventDomain(event.EventGameResetRequest, &event.GameResetPayload{}, core.DomainShared)
+	})
+	a.Settle()
+	a.Tick(4)
+	if !announced {
+		t.Fatal("no eye of the game that ended was announced past its reset")
+	}
+	staged, err := a.StageShared(mustRoundTrip(t, a))
+	if err != nil {
+		t.Fatalf("the next game is one no guest installs: %v", err)
+	}
+	staged.Discard()
+}
+
 // TestAWorldNoRunLeavesIsRefusedBeforeItIsWritten: a decoded world is held to what this one
 // could run before a row of it is written anywhere, by the join's path and the correction's:
 // the live world stands as it was, the correction is counted refused, a whole world is

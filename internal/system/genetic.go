@@ -268,6 +268,12 @@ func (s *GeneticSystem) handleSpeciesCreated(entity core.Entity, speciesType com
 	if _, exists := s.tracking[entity]; exists {
 		return
 	}
+	// Made in the tick a game ended, it is announced once the world is cleared: a row on it
+	// would be of an entity the next game never issued, and every capture of that refused.
+	if !s.world.HasEntity(entity) {
+		s.registry.AbandonFitness(registry.SpeciesID(speciesType), evalID)
+		return
+	}
 	if speciesType >= component.SpeciesMax {
 		speciesType = component.SpeciesNone
 	}

@@ -84,8 +84,8 @@ type selectiveState struct {
 	forwardTick uint64
 	forwardFrom uint32
 
-	// heldManifest is one that arrived ahead of this instance's clock, kept until
-	// the clock reaches the tick it describes; a newer arrival replaces it.
+	// heldManifest is one that arrived ahead of this instance's clock, or of its reset, kept
+	// until it stands at the tick it describes; a newer arrival replaces it.
 	heldManifest []byte
 
 	// want holds the ticks an index has named or promised this instance, and at the
@@ -418,7 +418,7 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	body, err := snapshot.EncodeShardSet(set)
 	var chunks [][]byte
 	if err == nil && c.repairIsWorthSending(len(body)) {
-		chunks, err = link.EncodeSnapshotChunksOf(set.Header.Run, req.Tick, false, body, parameter.SnapshotCorrectionChunkBytes)
+		chunks, err = link.EncodeSnapshotChunksOf(set.Header.Run, req.Tick, uint64(set.Header.Term), false, body, parameter.SnapshotCorrectionChunkBytes)
 	}
 	if err != nil || chunks == nil {
 		// A repair wider than the world it stands in for is not repairing anything.
@@ -559,7 +559,7 @@ func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick
 	}
 	// The peer is being served a whole world, so its standing in the selective
 	// exchange starts again from the state it is about to hold.
-	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, true, body, parameter.SnapshotCorrectionChunkBytes)
+	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, uint64(cap.Header.Term), true, body, parameter.SnapshotCorrectionChunkBytes)
 	if p := c.peerLocked(id); p != nil && err == nil {
 		p.silence = 0
 		p.owe(owedSend{typ: network.MsgStateCorrection, frames: chunks, tick: cap.Header.Tick, whole: true})
@@ -636,15 +636,19 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	c.flushForward()
 }
 
-// manifestAhead reports how far ahead of this instance's clock a manifest's tick
-// is, and whether it is ahead at all.
+// manifestAhead reports how far ahead of this instance's clock a manifest's tick is, and
+// whether it is ahead at all, as one of the next run's first tick is: only a game held there
+// sends it, and once, to a guest whose own reset may be on its way.
 func (c *Corrections) manifestAhead(body []byte) (uint64, bool) {
 	want, err := snapshot.DecodeManifest(body)
 	if err != nil {
 		return 0, false
 	}
 	at := c.inst.Position()
-	if want.Header.Run != at.Run || want.Header.Tick <= at.Tick {
+	switch {
+	case want.Header.Run == at.Run+1 && want.Header.Tick == 0:
+		return 0, true
+	case want.Header.Run != at.Run || want.Header.Tick <= at.Tick:
 		return 0, false
 	}
 	return want.Header.Tick - at.Tick, true
@@ -748,14 +752,15 @@ func (c *Corrections) TickClosed(tick uint64) {
 		index, light, err := c.inst.IndexSharedLocked(newest.Authority, newest.Header.Term)
 		if err != nil {
 			c.log.Warn("converge", "msg", "manifest tick not indexed", "tick", tick, "error", err.Error())
-		} else if index.Root() == newest.Root && !c.provingWorld() {
+		} else if index.Root() == newest.Root && !c.provingWorld() && !c.inst.Held() {
 			read = readWorld{capture: light, index: index}
 			c.tel.InPlace.Add(1)
 		}
 	}
 	if read.index == nil {
 		// The root differs, so a repair needs the rows, or a join waits for a whole
-		// world: the capture, whose rows the index just encoded are reused by.
+		// world, as one may yet under the hold this tick lands, which no other proof
+		// follows: the capture, whose rows the index just encoded are reused by.
 		at, err := c.inst.CaptureSharedLocked()
 		if err != nil {
 			c.log.Warn("converge", "msg", "manifest tick not captured", "tick", tick, "error", err.Error())

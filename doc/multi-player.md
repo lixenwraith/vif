@@ -258,7 +258,8 @@ precedes its first epoch of the next. A guest still in the old run a tick after 
 epoch, its clock past the authority's last epoch of it, has lost what would have
 ended it (a refused epoch, a relay that left, a transition its own machine refused),
 which nothing sends again: it ends the run itself (`leaveRun`), applying nothing more
-of it, and the new game's first correction brings what its roster missed. Two resets
+of it, and the new game's first correction brings what its roster missed. An epoch of any
+later run says the same, so a guest cut off for several games ends each in turn. Two resets
 settled in one tick would advance the run twice, so the tick that leaves a run
 applies nothing else, and a new path to a reset is checked against that. A held guest
 takes that epoch as its resume: a new game its host starts from a hold sends a guest
@@ -492,7 +493,8 @@ other (`TimeControl.SetHeld`). A guest's `:pause` is refused, and a second one
 before the first lands asks nothing more. A held participant still drains its
 links and answers the link probe off the tick, so a hold times nobody out, and the
 host sends the held tick's round once, whatever its schedule said
-(`Corrections.publishRound`), so every link proves the held world. That round
+(`Corrections.publishRound`), so every link proves the held world, and once more to a
+survivor that joins its term under the hold (`Corrections.owesRound`). That round
 carries no clock, so an install leaves a hold or a rate scheduled at or before its
 tick to apply (§3.2). A hold whose tick a guest
 has reached lands between two ticks, settled at once (`landLateHold`): one whose
@@ -2176,6 +2178,11 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     (`dialSession`, `Complete`), a second joiner's waits behind it, and what the
     test crosses meanwhile lands before that gate reads its offer.
 - **Holds, resets and replays.**
+  - A mesh link's clock is its drains', which a held run makes none of, so nothing
+    shaped arrives under a hold: a test drains each port into nothing (`Drain(nil)`) for
+    a tick of the wall, and only the authority publishes. What a guest proved is asked of
+    `ProvedWorld`: `snapshot.cadence_keyframe_age_ticks` reads 0 at a game's first tick
+    whatever was proved.
   - A held run takes no tick, so an event pushed at it dispatches only on `Settle`:
     end a test's hold with the request and `Settle`, as `mode.ExecuteCommand` callers
     do. A test-driven guest (`mustSocketJoiner`) runs no corrector: it applies a

@@ -1850,7 +1850,8 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 // reset applies at one agreed tick, so the next run's first epochs can come before a late
 // one has landed: they are kept for it, each source's within its share of the schedule, so
 // a link fills those of whom it speaks for alone. Any other run's is refused, as what a
-// guest sent a round trip before the reset reaches its authority after.
+// guest sent a round trip before the reset reaches its authority after, but its authority's
+// of any later one ends this run too: one that missed games ends each in turn.
 func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte, batch event.WireBatch) bool {
 	run := s.localRun()
 	if batch.Run == run {
@@ -1864,16 +1865,16 @@ func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte
 	}
 	if batch.Run != run+1 || held >= parameter.NetworkScheduledPerSource || bytes > parameter.NetworkScheduledBytes/parameter.MaxPlayers {
 		s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
-		return true
+	} else {
+		if len(s.ahead) == 0 {
+			s.aheadSince = s.localTick()
+		}
+		s.ahead = append(s.ahead, aheadMessage{from: from, source: batch.Source, kind: kind, body: slices.Clone(body)})
+		s.aheadRun = batch.Run
 	}
-	if len(s.ahead) == 0 {
-		s.aheadSince = s.localTick()
-	}
-	s.ahead = append(s.ahead, aheadMessage{from: from, source: batch.Source, kind: kind, body: slices.Clone(body)})
-	s.aheadRun = batch.Run
 	// The authority's own batch says its run has ended this one and is under way:
 	// a held instance goes on from it, as from any epoch its host produced past it
-	if authority := s.authorityParticipant(); batch.Source == authority && s.participantID() != authority {
+	if authority := s.authorityParticipant(); batch.Run > run && batch.Source == authority && s.participantID() != authority {
 		if s.aheadAt == 0 {
 			s.aheadAt = max(1, s.localTick())
 		}
@@ -3304,8 +3305,8 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 		return true
 	case raw && local != authority:
 		taken = &s.rawEpochs[batch.Source]
-	case batch.Source == authority && kind == network.MsgEvent && batch.Run == s.localRun()+1 && s.up() == 0 && s.search.tried(from):
-		return true // none of this game's epochs comes back to find a path by, once that is under way
+	case batch.Source == authority && kind == network.MsgEvent && batch.Run > s.localRun() && s.up() == 0 && s.search.tried(from):
+		return true // none of this game's epochs comes back to find a path by, once a later is under way
 	case !raw && own && !s.superseding():
 		if kind == network.MsgEvent && s.search.on(batch.ProducedTick) != 0 && !s.search.letGo[from] {
 			return true

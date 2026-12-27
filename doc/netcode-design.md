@@ -194,11 +194,12 @@ with it, and refuses an artifact naming another run: a correction by its header
 guest's last epochs of a run reach the authority a round trip after the reset applied
 there. The run after this one is the exception: its first world and epochs reach a
 guest whose reset is still on its way, so the chunk header carries the run, the
-assembly orders transfers by run, then tick, then a whole world after a difference of
-its tick, whose baseline a receiver may not hold, `Apply` keeps such a body at the
-head of its inbox until the reset enters it, and the barrier keeps the epochs and
-syncs for it, and ends the run itself on the authority's word where no reset comes
-(multi-player §3.2).
+assembly orders transfers by run, then tick, then the term they were made under, since
+a held tick is described again by the next host, then a whole world after a difference,
+whose baseline a receiver may not hold, `Apply` keeps such a body at the head of its
+inbox until the reset enters it, the index of a held game's first tick waits for it as
+one ahead of the clock does (§2.1), and the barrier keeps the epochs and syncs for it, and
+ends the run itself on the authority's word where no reset comes (multi-player §3.2).
 
 A body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
 backlog, the bytes sent beyond what its latest echo reports received, is within
