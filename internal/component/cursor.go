@@ -31,14 +31,14 @@ type CursorComponent struct {
 	Key  string
 	Name string
 
-	// Fusions are the species Shared sweeps elected it to land from its drains, a bit
-	// each until one lands; the second word holds one asked for again before that
+	// Fusions are the species Shared sweeps elected it to land from its drains, a bit each
+	// until one lands or its TimerDeadline passes; the second word holds one asked again
 	Fusions [2]uint64
 }
 
 // WraithComponent marks a cursor whose participant is away. It keeps its slot and is
-// drawn at its cell, and it holds no other component, so nothing in the world reaches
-// it and it reaches nothing until its participant takes it back.
+// drawn at its cell, and it holds none of its playing set, so nothing in the world
+// reaches it and it reaches nothing until its participant takes it back.
 type WraithComponent struct {
 	Waited time.Duration // game time since it turned; the authority drops it at WraithTimeout
 	X, Y   int           // the cell it holds, -1 for a cursor off the map

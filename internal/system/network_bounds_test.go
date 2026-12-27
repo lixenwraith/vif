@@ -854,6 +854,38 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 	}
 }
 
+// TestAnElectionNobodySpendsLapses: an elected landing is taken as late as a crossing may
+// apply after its carrier's flight, and one that never came, its own participant's or one's
+// away, leaves a later election its one landing.
+func TestAnElectionNobodySpendsLapses(t *testing.T) {
+	t.Parallel()
+	c := newCrossedWorld(t, 1)
+	quasar := &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}
+	sweep := func(slot uint8) {
+		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: []event.FuseSource{{Species: component.SpeciesDrain}},
+			Cursor: c.world.Resources.Player.Slot(slot), Target: component.SpeciesQuasar}, event.OriginSystem, core.DomainShared)
+		c.sched.Settle()
+	}
+	flight := int(component.MaterializeStyles[component.SpawnTypeSwarm].Duration() / c.world.TickInterval())
+	sweep(1)
+	sweep(2)
+	c.world.RunSafe(func() {
+		c.schedule(event.GameEvent{Type: event.EventParticipantDeparted, Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 1},
+			Origin: event.OriginSession, Domain: core.DomainPlayer})
+	})
+	if c.tick(t, flight+parameter.NetworkApplyHorizonTicks+1); !c.admits(event.EventSpeciesLandRequest, 2, quasar) {
+		t.Fatal("the last landing an election may cross was refused")
+	}
+	if c.tick(t, parameter.NetworkApplyWindowTicks); c.admits(event.EventSpeciesLandRequest, 2, quasar) {
+		t.Error("an election stands past the last its landing could cross")
+	}
+	sweep(2)
+	frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest, Payload: quasar})
+	if c.cross(t, event.EventSpeciesLandRequest, 3, frame.Payload); c.admits(event.EventSpeciesLandRequest, 3, quasar) {
+		t.Error("an election beside two that lapsed was not spent as it landed")
+	}
+}
+
 // played sets a payload's fields to what a peer's play might hold: own, the sender's cursor
 // in slot, as who acts, foe as whom it acts on, a program's name or a region's, a number a
 // cell of the map may have and the third of an enum, a swarm among the species.
