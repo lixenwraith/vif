@@ -24,12 +24,12 @@ import (
 // settleAuthority runs the succession to a conclusion. The election is driven from
 // the correction loop, so a round of ApplyPendingCorrections plus one tick is one
 // round of report and handoff. The session stands frozen meanwhile, so the bound is
-// the window on the wall clock: past it the instances have fallen back to local
+// two windows on the wall clock: past them the instances have fallen back to local
 // continuation, which is a conclusion several of these tests are about.
 func settleAuthority(t *testing.T, apps []*App, done func() bool) bool {
 	t.Helper()
-	window := parameter.NetworkSuccessionWindow + time.Second
-	for deadline := time.Now().Add(window); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	windows := 2*parameter.NetworkSuccessionWindow + time.Second
+	for deadline := time.Now().Add(windows); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		for _, a := range apps {
 			a.ApplyPendingCorrections()
 		}

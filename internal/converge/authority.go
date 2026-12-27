@@ -933,6 +933,17 @@ func (u *Authority) drive() {
 	u.driveResume()
 }
 
+// turnsLocked is how many candidates' turns have begun: the first's as this instance's
+// walk begins, and the k-th's k windows after the loss, whoever counts, since the first
+// may wait out a redial of the lost host that this instance's own path spared it. One
+// past the list's length is where a walk gives up. Caller holds mu.
+func (u *Authority) turnsLocked(now time.Time) int {
+	if u.walkFrom.IsZero() {
+		return 0
+	}
+	return max(1, int(now.Sub(u.opened)/parameter.NetworkSuccessionWindow))
+}
+
 // driveWalk takes this instance's turn on the list when it comes, and gives the
 // session up past the last one, or at once in a pinned session, which has nobody
 // to walk to. A redial nothing ended runs its window (redialWindowLocked), and a
@@ -956,10 +967,10 @@ func (u *Authority) driveWalk(now time.Time) {
 	if u.walkFrom.IsZero() && now.Sub(u.opened) >= wait {
 		u.walkFrom = u.opened.Add(wait)
 	}
-	contested, from, fixed := u.contested, u.walkFrom, u.fixed
-	turns := len(network.SuccessionCandidates(roster, u.lost, u.chain))
+	contested, fixed, turns := u.contested, u.fixed, u.turnsLocked(now)
+	past := turns > len(network.SuccessionCandidates(roster, u.lost, u.chain))
 	u.mu.Unlock()
-	if from.IsZero() {
+	if turns == 0 {
 		return
 	}
 	if !fixed {
@@ -972,7 +983,7 @@ func (u *Authority) driveWalk(now time.Time) {
 	case !stillOpen:
 	case fixed:
 		u.giveUp("the session pinned its authority")
-	case now.Sub(from) >= time.Duration(turns)*parameter.NetworkSuccessionWindow:
+	case past:
 		u.giveUp("no candidate's record arrived")
 	}
 }
@@ -1094,22 +1105,21 @@ func (u *Authority) restartRun(tick uint64) {
 }
 
 // trySucceed takes a term when this instance's turn on the list has come and no
-// record reached it first. Candidate k takes the term k past the lost one's once
-// k-1 turns of a window each passed, so no two down one list share a term, and an
-// earlier one's wins wherever it arrives in time. Its turn passes with no baseline to
-// author from, once its player lets no session move here (Instance.TakesOver), and
-// while its cursor is still the run's it took its place back from.
+// record reached it first. Candidate k takes the term k past the lost one's, so no two
+// down one list share a term, and an earlier one's wins wherever it arrives in time. Its
+// turn passes with no baseline to author from, once its player lets no session move here
+// (Instance.TakesOver), and while its cursor is still the run's it took its place from.
 func (u *Authority) trySucceed(now time.Time) {
 	roster := u.currentRoster()
 	u.mu.Lock()
-	if u.contested == 0 || u.published || u.local == 0 || u.walkFrom.IsZero() {
+	if u.contested == 0 || u.published || u.local == 0 {
 		u.mu.Unlock()
 		return
 	}
-	held, lost, local, from := u.contested, u.lost, u.local, u.walkFrom
+	held, lost, local, turns := u.contested, u.lost, u.local, u.turnsLocked(now)
 	k := slices.Index(network.SuccessionCandidates(roster, lost, u.chain), local) + 1
 	u.mu.Unlock()
-	if k == 0 || now.Sub(from) < time.Duration(k-1)*parameter.NetworkSuccessionWindow {
+	if k == 0 || k > turns {
 		return
 	}
 	evidenceTick, retained := u.corrections.retentionEvidence()
@@ -1396,11 +1406,7 @@ func (u *Authority) walkTargets(now time.Time) []link.PeerID {
 	}
 	list := network.SuccessionCandidates(roster, u.holder, u.chain)
 	if u.contested != 0 {
-		turns := 1
-		if !u.walkFrom.IsZero() {
-			turns += int(now.Sub(u.walkFrom) / parameter.NetworkSuccessionWindow)
-		}
-		list = list[:min(turns, len(list))]
+		list = list[:min(max(u.turnsLocked(now), 1), len(list))]
 	}
 	return slices.DeleteFunc(list, func(id link.PeerID) bool { return id == u.local })
 }

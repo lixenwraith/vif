@@ -915,8 +915,8 @@ its later choice, which the service's generic API keeps open.
 
 ## 8. Ten thousand routed players on one machine
 
-The target: `vif-router` carries 10,000 concurrent routed players on a node of
-about 8 GiB that also runs the fleet's pods, "routed" being spliced connections,
+The target: `vif-router` carries 10,000 concurrent routed players on one node
+that also runs the fleet's pods, "routed" being spliced connections,
 most of them to doors players publish, since a pod holds a few players and a few
 hundred megabytes each. What each player costs the router, and what bounds it:
 

@@ -2069,20 +2069,6 @@ that applies a departure after the list that has the late survivor back (`takeBa
 The holder marks the chain due whenever it drops an entry and as a return applies, and
 publishes an empty chain too.
 
-### Count a relayed candidate's turns from where a direct one's begin
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/converge/authority.go` (`driveWalk`, `redialWindowLocked`)
-- Guide: [Multiplayer §5.1](multi-player.md#51-succession)
-
-A survivor with a link of its own redials the lost host for a window before its walk
-begins, unless that host's door refuses it, and one a relay carries walks from the
-notice on. After a host that only went silent, a first candidate's turn and a relayed
-second's come at one moment, and both may host, each a game of its own. Shown on the
-walk's model (`FuzzAWalkEndsWithOneHostAGroup`), whose promise it does not break: each
-takes its own term.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3

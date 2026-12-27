@@ -854,8 +854,11 @@ without exchanging anything; a local dial result is never an input. A session wh
 chain names nobody still present has no list, and every survivor forks.
 
 Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only when
-its turn comes: *k − 1* windows (`parameter.NetworkSuccessionWindow`, 5 s on the wall
-clock, since the session stands frozen) after the walk began. A receiver refuses a
+its turn comes: the first's as its walk begins, the *k*-th's *k* windows
+(`parameter.NetworkSuccessionWindow`, 5 s on the wall clock, since the session stands
+frozen) after the loss, whoever counts, since the first may wait out a redial of the lost
+host that one a relay carries, or a run that redials nothing, never makes
+(`Authority.turnsLocked`). A receiver refuses a
 record whose authority is not the candidate its own list puts at that term, so no
 two hosts whose survivors read one list ever share one. That is the split-brain rule,
 and it needs no quorum, which could not serve the smallest session anyway: one survivor
@@ -933,8 +936,9 @@ The procedure on each survivor is:
    window after it took the term for whoever is missing; the lost authority's bots
    went with it, and nothing reports for a Wraith. Each survivor resumes on the
    host's first epoch past its own tick, as from a hold (§3.6).
-5. **Past the last candidate's turn, give up.** No record arrived, so this instance
-   continues as an explicit local fork. In a session that does not migrate nothing
+5. **Past the last candidate's turn, give up.** No record arrived a window past it, *n + 1*
+   windows after the loss with *n* on the list, or at once with nobody on it, so this
+   instance continues as an explicit local fork. In a session that does not migrate nothing
    walks: a survivor forks once its redial ends, at once without one, and a person
    its relay carries once `NetworkFollowWindow` passes with that relay linked, or as a
    person cut off from its relay does once that relay has gone (step 2); only that
@@ -1130,7 +1134,7 @@ handoff.
 | Taking over | Off unless the player turns it on (`[play] takeover`, `:takeover`) or pins `-listen`, and a guest without it plays as a leaf. A candidate's address is published to the other players, so it is the player's to offer; refusing a leaf would turn a privacy preference into a lockout. |
 | Default listen port | The coordinator's own port, falling back to ephemeral, declaring what was bound. A port that is harmless on the machine that chose it is not necessarily harmless on somebody else's. |
 | Rejoin after a handoff | Every participant holds the whole chain, so every survivor walks it from the top, each candidate a window's turn, a guest whose own link dropped redialing its host first. |
-| Redial wait | A guest redials its own host for a whole window before it walks, however many others lost the host too: a host that went silent costs that window, and one that quit or crashed refuses at once. |
+| Redial wait | A guest redials its own host for a whole window before it walks, however many others lost the host too: a host that went silent costs that window, and one that quit or crashed refuses at once. The second candidate's turn waits two windows either way. |
 | Relaying | Opt-in and off by default (`:relay`, the Multiplayer page). A run carries only those that joined through it unless its player offers more, so nobody's traffic lands on a run that did not offer to carry it. |
 | Joins after a handoff | The successor's own port takes them, the one its survivors already dial, rather than a second door; a join and a peer link each open with a frame of their own. `:host` opens one at the address it names, or names that port, and the successor hosts as the first host did, under the `migrate` policy its players hold. The `-players` ceiling travels in the offer, so it holds whoever hosts. |
 | Relay reach | Two halves that compose (§5.6): the chain carries each participant's door beside its port, so a door is learned in-band as an address is, and `vif-router` routes a door published through a reverse tunnel by name as it routes a pod, so a door behind a NAT is reached at the site. Relay trees the authority chooses stay dropped; a relay is what a person chooses. |
@@ -2059,8 +2063,9 @@ feed a viewer runs its host's world from, tick for tick, with the audience a rou
 repeats it to. It also forces a capture to enter and retire a quasar while the
 receiver skips the release transition, and round-trips a delayed transition action
 by compiled identity. The list survivors walk is checked over every session of four
-(`TestSuccessionReadsTheChain`), and the walk is fuzzed over links cut and
-participants gone (`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
+(`TestSuccessionReadsTheChain`), and the walk is fuzzed over links cut, participants
+gone and redials refused or unanswered, for one host a group and one for a loss its
+survivors heard of at once (`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
 repository gates after focused network tests:
 
 ```sh
