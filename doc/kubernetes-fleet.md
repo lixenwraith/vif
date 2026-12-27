@@ -634,8 +634,9 @@ listing's `sessions_room` names the room a create would find.
 connection waits to speak in a room both routes share, a place for every eight
 players the ceiling carries and four of them one address's; a full room, or a full
 share, closes its longest silent connection for the next, so those that say nothing
-hold nobody out, and at most 32 pods are looked up and dialed at once, a dial past
-them refused for a retry. It reads exactly
+hold nobody out, and at most 32 pods are looked up and dialed at once on each route, a
+dial past them refused for a retry, to play or to open a session's feed; a standing
+session's wait holds no place while it sleeps. It reads exactly
 one `MsgSessionRoute` frame, under a five-second deadline and `MaxTunnelFrame`'s
 1024 bytes, since a door's publication opens on the same port, and refuses a name
 that is not 16 hex; resolves the pod with the lookup the browser route uses; dials

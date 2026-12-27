@@ -343,28 +343,47 @@ func (r *tcpRouter) open(a *audience) error {
 		}
 		return errSessionUnroutable
 	}
+	// look finds a's pod and dials it, in a place among those being placed as a player's
+	// dial is; a stream of a door takes none, as a player's on one does.
+	look := func() (net.Conn, error) {
+		select {
+		case r.placing <- struct{}{}:
+			defer func() { <-r.placing }()
+		default:
+			return nil, errPlacing
+		}
+		podIP, err := r.lookup(a.id, network.AdmitWatch)
+		if err != nil {
+			return nil, err
+		}
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
+		if err != nil {
+			return nil, fail("dial", err)
+		}
+		return conn, nil
+	}
 	var (
-		conn  net.Conn
-		podIP string
-		err   error
+		conn net.Conn
+		err  error
 	)
 	name := a.id
 	if door {
-		conn, name, err = r.tunnels.Open(a.id, r.opens)
+		if conn, name, err = r.tunnels.Open(a.id, r.opens); err != nil {
+			return fail("dial", err)
+		}
 	} else {
-		podIP, err = r.lookup(a.id, network.AdmitWatch)
-		// A standing session's dials wait for its pod rather than spend a budget asking.
-		for deadline := time.Now().Add(standingWait); errors.Is(err, errFeedOver) && time.Now().Before(deadline); {
+		conn, err = look()
+		// A standing session's dials wait for its pod rather than spend a budget asking,
+		// its places given back between the looks and one that finds none waited out.
+		waits := err == errFeedOver
+		for deadline := time.Now().Add(standingWait); waits && time.Now().Before(deadline); {
 			time.Sleep(r.audiences.retry)
-			podIP, err = r.lookup(a.id, network.AdmitWatch)
+			conn, err = look()
+			waits = err == errFeedOver || err == errPlacing
 		}
 		if err != nil {
 			return err
 		}
-		conn, err = net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
-	}
-	if err != nil {
-		return fail("dial", err)
 	}
 	cfg := network.DefaultConfig()
 	cfg.SessionName, cfg.ConnectTimeout, cfg.Keys = name, routeTimeout, []network.Key{network.NewKey()}

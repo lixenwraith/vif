@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/event"
@@ -524,6 +525,68 @@ func TestAStandingSessionsSpectatorsWaitForItAndWatchAgain(t *testing.T) {
 	if ended := (link.FeedEnded{}); !errors.As(port.Err(), &ended) || !ended.Again {
 		t.Fatalf("a standing session's feed ended as %v, want its spectators to watch again", port.Err())
 	}
+}
+
+// TestASpectatorsPodLookupTakesAPlaceAmongThoseBeingPlaced: opening a session's feed
+// holds one of routePlacing places while its pod is looked up, as a player's dial does,
+// and one that finds none is refused for a retry.
+func TestASpectatorsPodLookupTakesAPlaceAmongThoseBeingPlaced(t *testing.T) {
+	sessions := slowSessions{&fakeSessionAllocator{podIP: "127.0.0.1"}, make(chan struct{})}
+	pod := startFeedingPod(t, network.Key{})
+	pod.start(t, game(1), 0)
+	var router *tcpRouter
+	addr := startFrontDoor(t, sessions, newHolds(4), network.NewAdmissionLimiter(), startPod(t), func(r *tcpRouter) {
+		_, r.game, _ = net.SplitHostPort(pod.addr)
+		r.placing, r.audiences, router = make(chan struct{}, 1), newAudiences(8, 0), r
+	})
+	first := make(chan error, 1)
+	go func() {
+		pending, _, err := spectate(addr, routedID, nil)
+		_ = pending.Close()
+		first <- err
+	}()
+	eventually(t, "the feed's lookup under way", func() bool { return len(router.placing) == 1 })
+	_, _, watch := spectate(addr, "0011223344556677", nil)
+	for what, err := range map[string]error{"to play": join(addr, routedID), "to watch another session": watch} {
+		if err == nil || !strings.Contains(err.Error(), errPlacing.Reason) || network.RetryOf(err) != network.RetrySoon {
+			t.Errorf("a dial %s past the feeds' lookups under way answered %v", what, err)
+		}
+	}
+	close(sessions.release)
+	if err := <-first; err != nil || len(router.placing) != 0 {
+		t.Fatalf("the feed that held the place opened as %v, and %d place(s) are held after it", err, len(router.placing))
+	}
+}
+
+// TestAStandingSessionsWaitHoldsNoPlaceBetweenItsLooks: a feed waiting for a standing
+// session's pod gives its place back while it sleeps, and a look that finds none free
+// goes on waiting rather than refuse the dials behind it.
+func TestAStandingSessionsWaitHoldsNoPlaceBetweenItsLooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sessions := &fakeSessionAllocator{kept: routedID, routeErr: errSessionEnded}
+		sessions.starting.Store(1)
+		router := newTCPRouter(sessions, newHolds(1), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		router.placing, router.audiences = make(chan struct{}, 1), newAudiences(8, 0)
+		opened := make(chan error, 1)
+		go func() { opened <- router.open(&audience{id: routedID}) }()
+		synctest.Wait()
+		select {
+		case router.placing <- struct{}{}:
+		default:
+			t.Fatal("a standing session's wait holds its place while it sleeps")
+		}
+		time.Sleep(3 * router.audiences.retry)
+		synctest.Wait()
+		select {
+		case err := <-opened:
+			t.Fatalf("a look that found no place free ended the wait: %v", err)
+		default:
+		}
+		<-router.placing
+		if err := <-opened; !errors.Is(err, errSessionEnded) {
+			t.Fatalf("the look that found a place ended the wait as %v, want what the session was told", err)
+		}
+	})
 }
 
 // TestAWatchDialNobodyFeedsIsToldSo: a router that shows no session, a relay's
