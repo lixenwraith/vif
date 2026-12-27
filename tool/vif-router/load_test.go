@@ -792,6 +792,7 @@ func TestTheLoadMeasuresTheRouterItsVariablesSet(t *testing.T) {
 	t.Setenv("VIF_ROUTER_ROUTE_LISTEN", ":7778")
 	for _, proxy := range []string{"", "true"} {
 		t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", proxy)
+		t.Setenv("VIF_ROUTER_ROUTE_PROXY_FROM", map[string]string{"true": anyPeer}[proxy])
 		cfg, err := parseLoad([]string{"-unit", ""}, io.Discard)
 		if err != nil || cfg.Door != "127.0.0.1:7778" || cfg.API != "http://127.0.0.1:9081" || cfg.Proxy != (proxy == "true") {
 			t.Errorf("under -route-proxy-protocol %q load dials %s, reads %s, writes a PROXY header %t (%v)",

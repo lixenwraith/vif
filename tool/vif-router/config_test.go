@@ -226,6 +226,7 @@ func TestThePrintNamesEverySettingByItsVariable(t *testing.T) {
 		t.Setenv(name, value)
 	}
 	t.Setenv("VIF_ROUTER_ROUTE_PROXY_PROTOCOL", "1")
+	t.Setenv("VIF_ROUTER_ROUTE_PROXY_FROM", "any")
 	print := func() string {
 		cfg, err := parseConfig(nil, io.Discard)
 		if err != nil {
@@ -321,7 +322,7 @@ func TestACreatesDeadlineOutlastsItsRequestsAndItsWait(t *testing.T) {
 
 // TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead: -route-proxy-from takes addresses and
 // prefixes, an address as itself alone, refuses what is neither, and names the edge
-// of no header where -route-proxy-protocol is off.
+// of no header where neither the front door nor the API reads one.
 func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	got, err := parsePrefixes(" 203.0.113.7,2001:db8::1/64 ,")
 	if err != nil || len(got) != 2 || got[0].String() != "203.0.113.7/32" || got[1].String() != "2001:db8::/64" {
@@ -341,9 +342,38 @@ func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	if _, err := parseConfig(required, io.Discard); err == nil || !strings.Contains(err.Error(), "-route-proxy-from") {
 		t.Fatalf("an edge named with no header read: %v", err)
 	}
-	cfg, err := parseConfig(append(required, "-route-proxy-protocol"), io.Discard)
-	if err != nil || len(cfg.RouteProxyFrom) != 1 {
-		t.Fatalf("an edge named beside its header: %v, %v", cfg.RouteProxyFrom, err)
+	for _, header := range [][]string{{"-route-proxy-protocol"}, {"-client-address-header", "X-Real-IP"}} {
+		cfg, err := parseConfig(append(slices.Clone(required), header...), io.Discard)
+		if err != nil || len(cfg.RouteProxyFrom) != 1 {
+			t.Fatalf("an edge named beside its header, %s: %v, %v", header[0], cfg.RouteProxyFrom, err)
+		}
+	}
+}
+
+// TestAProxyHeaderIsReadOnlyFromANamedEdge: -route-proxy-protocol starts with its edge
+// named in -route-proxy-from, or with any, given alone, which is every peer of either
+// family, and the refusal of none says both.
+func TestAProxyHeaderIsReadOnlyFromANamedEdge(t *testing.T) {
+	parse := func(from string) (runtimeConfig, error) {
+		return parseConfig([]string{"-image", "docker.io/library/vif:test", "-join-host", "play.example.com",
+			"-log-stream-url", "http://127.0.0.1:8081/stream", "-route-proxy-protocol", "-route-proxy-from", from}, io.Discard)
+	}
+	for _, none := range []string{"", " , "} {
+		if _, err := parse(none); err == nil || !strings.Contains(err.Error(), "-route-proxy-from") || !strings.Contains(err.Error(), "any") {
+			t.Errorf("an edge named %q started the router: %v", none, err)
+		}
+	}
+	cfg, err := parse("any")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, peer := range []string{"203.0.113.7", "::ffff:203.0.113.7", "2001:db8::1"} {
+		if !fromEdge(&net.TCPAddr{IP: net.ParseIP(peer)}, cfg.RouteProxyFrom) {
+			t.Errorf("any leaves out %s: %v", peer, cfg.RouteProxyFrom)
+		}
+	}
+	if _, err := parse("any,203.0.113.7"); err == nil {
+		t.Error("any was taken beside an address")
 	}
 }
 

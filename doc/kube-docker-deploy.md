@@ -451,7 +451,10 @@ the edge in front of 9080:
   the route frame and budgets the player's address; without it the edge's address
   would be every player's. The links it hands out then read `vifs://`.
   `VIF_ROUTER_ROUTE_PROXY_FROM` names the edge's address as the node sees it, so no
-  other peer that reaches 7777 names an address of its choosing.
+  other peer that reaches 7777 names an address of its choosing. The env file holds
+  `any`, which believes whoever reaches the port, and the node's own value is given once,
+  `./deploy/update.sh --proxy-from '<address>[,<address>...]' router`, which each later
+  update carries.
 - **`/vif/api/auth/*` with `Cookie` and `Authorization` passed through untouched,
   nothing cached.** The identity service's routes, forwarded by the router byte for
   byte: registration, the two-step sign-in, logout, the account's view. The sign-in

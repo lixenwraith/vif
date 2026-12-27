@@ -4,8 +4,10 @@
 # dependency order; a current one is skipped. --diff shows and changes nothing, and
 # exits 1 if anything differs. An update that restarts the router or K3s, or replaces
 # what a session runs, tells every session so, waits --notice seconds (60) where a
-# match may be in play, and drains the fleet.
-# Usage: deploy/update.sh [--diff] [--notice SECONDS] [filter logs k3s objects wad image router logwisp]
+# match may be in play, and drains the fleet. --proxy-from names the edge's addresses as
+# this node sees them, which the router's settings carry from then on; any goes back.
+# Usage: deploy/update.sh [--diff] [--notice SECONDS] [--proxy-from ADDRESS[,...]|any]
+#                         [filter logs k3s objects wad image router logwisp]
 set -eu
 
 deploy=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -25,10 +27,11 @@ journal_drop_in=/etc/systemd/journald.conf.d/10-vif-retention.conf
 
 diff_only=false
 notice=60
+proxy_from=
 selected=
 while [ "$#" -gt 0 ]; do
 	case $1 in
-		-h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		--diff) diff_only=true ;;
 		--notice)
 			shift
@@ -36,12 +39,20 @@ while [ "$#" -gt 0 ]; do
 				''|*[!0-9]*) echo "$0: --notice takes seconds" >&2; exit 2 ;;
 			esac
 			notice=$1 ;;
+		--proxy-from)
+			shift
+			[ -n "${1:-}" ] || { echo "$0: --proxy-from takes the edge's addresses, or any" >&2; exit 2; }
+			proxy_from=$1 ;;
 		filter|logs|k3s|objects|wad|image|router|logwisp) selected="$selected $1" ;;
-		*) echo "usage: $0 [--diff] [--notice SECONDS] [$all]" >&2; exit 2 ;;
+		*) echo "usage: $0 [--diff] [--notice SECONDS] [--proxy-from ADDRESS[,...]|any] [$all]" >&2; exit 2 ;;
 	esac
 	shift
 done
 [ -n "$selected" ] || selected=$all
+case " $selected " in
+	*" router "*) ;;
+	*) [ -z "$proxy_from" ] || { echo "$0: --proxy-from is the router's, which is not selected" >&2; exit 2; } ;;
+esac
 
 die() { echo "$0: $*" >&2; exit 1; }
 kube() { sudo kubectl "$@"; }
@@ -227,7 +238,8 @@ directives() { sed -e '/^[[:space:]]*[#;]/d' -e '/^[[:space:]]*$/d' "$1" 2>/dev/
 
 check_router() {
 	status=0
-	"$guest/update-vif-router.sh" --render >"$work/router.env.next" || return 2
+	"$guest/update-vif-router.sh" --render ${proxy_from:+--proxy-from "$proxy_from"} \
+		>"$work/router.env.next" || return 2
 	sudo_copy /etc/vif-router/router.env "$work/router.env"
 	router_settings "$work/router.env" >"$work/settings"
 	router_settings "$work/router.env.next" >"$work/settings.next"
@@ -344,7 +356,7 @@ apply_objects() {
 }
 apply_wad() { "$guest/update-vif-wad.sh"; }
 apply_image() { "$guest/update-vif-image.sh"; }
-apply_router() { "$guest/update-vif-router.sh"; }
+apply_router() { "$guest/update-vif-router.sh" ${proxy_from:+--proxy-from "$proxy_from"}; }
 # LogWisp's updater leaves the router alone, and the router reads its stream.
 apply_logwisp() {
 	sudo systemctl stop vif-router.service

@@ -2,18 +2,27 @@
 # Build and deploy the router from this vif revision, with its settings from
 # deploy/guest/vif-router.env. New allocations pause during the short cutover, and
 # one known-good binary/config/unit is kept. --render prints the env file it would
-# install; deploy/update.sh shows it against the installed one.
+# install; deploy/update.sh shows it against the installed one. --proxy-from names the
+# edge's addresses as this node sees them, carried from then on; any goes back.
+# Usage: ./deploy/guest/update-vif-router.sh [--render] [--proxy-from ADDRESS[,...]|any]
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/../.." && pwd)
 render_only=false
-case ${1:-} in
-	-h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-	--render) render_only=true ;;
-	'') ;;
-	*) echo "usage: $0 [--render]" >&2; exit 2 ;;
-esac
+proxy_from=
+while [ "$#" -gt 0 ]; do
+	case $1 in
+		-h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		--render) render_only=true ;;
+		--proxy-from)
+			proxy_from=${2:-}
+			[ -n "$proxy_from" ] || { echo "$0: --proxy-from takes the edge's addresses, or any" >&2; exit 2; }
+			shift ;;
+		*) echo "usage: $0 [--render] [--proxy-from ADDRESS[,...]|any]" >&2; exit 2 ;;
+	esac
+	shift
+done
 
 binary=/usr/local/bin/vif-router
 installed_env=/etc/vif-router/router.env
@@ -24,15 +33,26 @@ backup_binary=/usr/local/libexec/vif-router.previous
 backup_env=/etc/vif-router/router.env.previous
 backup_unit=/etc/systemd/system/vif-router.service.previous
 
-# The repository's settings plus the node's VIF_ROUTER_IMAGE, which names what this
-# node last built: update-vif-image.sh writes it and this carries it over.
+# The repository's settings plus the two that are this node's own, carried over:
+# VIF_ROUTER_IMAGE, what it last built, which update-vif-image.sh writes, and the edge's
+# addresses, as --proxy-from last gave them; any is the repository's file's to say.
 render_env() {
 	image_line=$(sudo cat "$installed_env" | grep '^VIF_ROUTER_IMAGE=' | tail -n 1 || true)
 	[ -n "$image_line" ] || {
 		echo "$0: $installed_env names no VIF_ROUTER_IMAGE; run update-vif-image.sh first" >&2
 		return 1
 	}
-	cat "$source_env"
+	from=$proxy_from
+	if [ -z "$from" ]; then
+		from=$(sudo cat "$installed_env" | sed -n 's/^VIF_ROUTER_ROUTE_PROXY_FROM=//p' | tail -n 1)
+		[ "$from" != any ] || from=
+	fi
+	case $from in # a shell reads the file it goes into
+		*[!0-9A-Za-z.:/,]*)
+			echo "$0: the edge's addresses are '$from': give them with --proxy-from, comma-separated, or any" >&2
+			return 1 ;;
+	esac
+	sed "${from:+s|^VIF_ROUTER_ROUTE_PROXY_FROM=.*|VIF_ROUTER_ROUTE_PROXY_FROM=$from|}" "$source_env"
 	printf '%s\n' "$image_line"
 }
 if [ "$render_only" = true ]; then

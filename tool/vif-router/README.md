@@ -302,7 +302,7 @@ the router's public key (`-admit ticket:<key>`), so its doors take that ticket a
 bare key, and `GET /vif/api/keys` lists the key for a host that admits the site's
 players by it. Behind an edge that ends TLS for 7777, as this deployment's front
 door is, `-route-proxy-protocol` reads the edge's PROXY header first, from the
-peers `-route-proxy-from` names where it names any, and
+peers `-route-proxy-from` names, every one where it says `any`, and
 `-route-secure` has the links read `vifs://`; a deployment with no such edge gives
 `-route-cert`, or `-route-selfsign` for a certificate made at each start, and the
 router ends TLS itself; with `-route-selfsign` each session's `door_fingerprint` is
@@ -583,7 +583,7 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 |---|---|---|
 | `-listen`, `-route-listen` | `:9080`, `:7777` | the HTTP API and probes; the front door |
 | `-route-proxy-protocol` | off | the front door is reached through an edge that writes a PROXY header, version 1 or 2, before each dial, whose address then keys the budgets and the tickets; a dial without one is closed |
-| `-route-proxy-from` | empty | the edge's addresses or prefixes, comma-separated, an IPv4 one in `::ffff:` form read as IPv4: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; empty takes any peer's header, safe only while nothing but the edge reaches the front door |
+| `-route-proxy-from` | empty | the edge's addresses or prefixes, comma-separated, an IPv4 one in `::ffff:` form read as IPv4, without which `-route-proxy-protocol` stops the router: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; `any`, given alone, takes every peer's header, safe only while nothing but the edge reaches the router. The node's own value is given once, `./deploy/update.sh --proxy-from <address> router`, and carried by each update |
 | `-route-cert`, `-route-key` | empty | end TLS on the front door here, for a deployment with no edge to; the key defaults to the certificate's file |
 | `-route-secure` | off, on with `-route-cert` or `-route-selfsign` | the front door is reached over TLS, so `join_target` and door links read `vifs://` |
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |

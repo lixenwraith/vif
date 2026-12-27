@@ -212,6 +212,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	go func() {
 		logger.Info("router listening", "address", cfg.Listen, "route", cfg.RouteListen,
 			"image", cfg.Allocator.Workload.Image, "proxy_protocol", cfg.RouteProxyProtocol,
+			"proxy_from", cfg.settings.Lookup("route-proxy-from").Value.String(),
 			"route_tls", routeTLS != nil, "door_fingerprint", cfg.Allocator.DoorFingerprint,
 			"tickets", ticket.Valid(), "accounts", accounts != nil, "spectators", cfg.Allocator.Spectators,
 			"host_target", cfg.Allocator.HostTarget)

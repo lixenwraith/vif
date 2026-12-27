@@ -700,9 +700,11 @@ to wait.
   node's 7777 with `proxy_protocol on`; the router reads one PROXY header before
   the route frame (`-route-proxy-protocol`, refusing a connection without one), the
   v1 text line nginx writes or the v2 binary header HAProxy does, and keys its
-  budgets on the address it names. Whoever writes that header names the address, so
-  `-route-proxy-from` names the edge and a dial from any other peer is closed. A deployment with no such edge gives the router
-  `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends TLS itself; the
+  budgets on the address it names. Whoever writes that header names the address, so the
+  router starts only with its edge named (`-route-proxy-from`), and closes a dial from any
+  other peer; `any` says that nothing but the edge reaches it. A deployment with no such
+  edge gives the router `-route-cert` and `-route-key`, or `-route-selfsign`, and it ends
+  TLS itself; the
   game's `vifs://` dials TLS with the system's roots or what `-ca` names, as a wss door
   is dialed, or pins the fingerprint the sessions API carries.
 - The ticket key is a file in `/etc/vif-router`, `root:vif-router` 0640 as

@@ -34,7 +34,16 @@ restores, as it removes the reservation; every other component comes back by run
 `update.sh` for it at the earlier revision, which rebuilds the session image that
 `image` removed. Settings for the router are
 [`guest/vif-router.env`](guest/vif-router.env), committed here and never edited on
-the node.
+the node. The edge's addresses, which this public repository does not hold, are given
+once, as the node sees them, and every later update carries them over:
+
+```sh
+./deploy/update.sh --proxy-from '<address>[,<address>...]' router
+./deploy/update.sh --proxy-from any router    # back to trusting whoever reaches the ports
+```
+
+Until then the router starts under the file's `any`; it refuses to start with
+`VIF_ROUTER_ROUTE_PROXY_PROTOCOL` on and no edge named.
 
 ## Where things stand
 

@@ -76,7 +76,7 @@ type runtimeConfig struct {
 	// door; RouteCert and RouteKey end TLS there, for a deployment with no edge to;
 	// TicketKeyFile holds the seed admission tickets are signed with.
 	RouteProxyProtocol  bool
-	RouteProxyFrom      []netip.Prefix // the peers whose PROXY header is taken; none takes any
+	RouteProxyFrom      []netip.Prefix // the peers whose PROXY header is taken, every one under any
 	RouteCert, RouteKey string
 	RouteSelfSign       bool
 	TicketKeyFile       string
@@ -107,9 +107,9 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.StringVar(&cfg.RouteListen, "route-listen", ":7777",
 		"native front door: one TCP port for every session, whose port join_target names")
 	set.BoolVar(&cfg.RouteProxyProtocol, "route-proxy-protocol", false,
-		"the front door is reached through an edge that writes a PROXY protocol header, version 1 or 2, before each dial; a dial without one is closed")
+		"the front door is reached through an edge, named by -route-proxy-from, that writes a PROXY protocol header, version 1 or 2, before each dial; a dial without one is closed")
 	set.StringVar(&proxyFrom, "route-proxy-from", "",
-		"the edge's addresses or prefixes, comma-separated, e.g. 203.0.113.7,2001:db8::/64: with -route-proxy-protocol a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on; empty takes any peer's header")
+		"the edge's addresses or prefixes, comma-separated, e.g. 203.0.113.7,2001:db8::/64, which -route-proxy-protocol requires: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on, and -client-address-header is believed from them alone; any, given alone, trusts every peer, safe only while nothing but the edge reaches the router")
 	set.StringVar(&cfg.RouteCert, "route-cert", "",
 		"certificate chain the front door ends TLS with, a PEM file; empty ends none, which is the edge's to end")
 	set.StringVar(&cfg.RouteKey, "route-key", "", "the certificate's private key, a PEM file; default the -route-cert file")
@@ -257,9 +257,15 @@ func listenPort(address string) int {
 	return int(n)
 }
 
+// anyPeer is the -route-proxy-from that trusts every peer, said rather than left empty.
+const anyPeer = "any"
+
 // parsePrefixes reads a comma-separated list of addresses and prefixes, an address
-// a prefix of itself alone.
+// a prefix of itself alone, or anyPeer, the whole of both families.
 func parsePrefixes(list string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(list) == anyPeer {
+		return []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0), netip.PrefixFrom(netip.IPv6Unspecified(), 0)}, nil
+	}
 	var out []netip.Prefix
 	for _, field := range strings.Split(list, ",") {
 		field = strings.TrimSpace(field)
@@ -336,8 +342,11 @@ func validateConfig(cfg runtimeConfig) error {
 	if cfg.RouteKey != "" && cfg.RouteCert == "" {
 		return fmt.Errorf("-route-key names a key for no -route-cert")
 	}
-	if len(cfg.RouteProxyFrom) > 0 && !cfg.RouteProxyProtocol {
-		return fmt.Errorf("-route-proxy-from names the edge of no -route-proxy-protocol")
+	if cfg.RouteProxyProtocol && len(cfg.RouteProxyFrom) == 0 {
+		return fmt.Errorf("-route-proxy-protocol needs its edge named: give its addresses in -route-proxy-from, or any to believe every peer's header")
+	}
+	if len(cfg.RouteProxyFrom) > 0 && !cfg.RouteProxyProtocol && cfg.Allocator.ClientAddressHeader == "" {
+		return fmt.Errorf("-route-proxy-from names the edge of no -route-proxy-protocol or -client-address-header")
 	}
 	if cfg.RouteSelfSign && cfg.RouteCert != "" {
 		return fmt.Errorf("-route-selfsign and -route-cert name two certificates for one door")
