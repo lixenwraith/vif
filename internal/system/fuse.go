@@ -211,8 +211,8 @@ func landing(species component.SpeciesType) uint64 {
 
 // elect notes on the elected cursor the species its landing will cross, on every
 // instance alike: which drains it took, and whether it took any, is its own to know.
-// One left unspent, its participant away or with no room to land it, lapses once a
-// crossing made as the slowest carrier ends could wait no longer.
+// Left unspent they lapse together, a place's wait past the longest flight: a carrier ages
+// on its own instance's ticks, which may stand still as long as its link lives.
 func (s *FuseSystem) elect(cursor core.Entity, species component.SpeciesType) {
 	c, ok := s.world.Components.Cursor.GetPtr(cursor)
 	if !ok {
@@ -224,8 +224,11 @@ func (s *FuseSystem) elect(cursor core.Entity, species component.SpeciesType) {
 	c.Fusions[1] |= c.Fusions[0] & landing(species)
 	c.Fusions[0] |= landing(species)
 	style, _ := s.world.Resources.MaterializeStyle(fusionStyle(species))
-	flight := max(style.Duration(), parameter.SpiritAnimationDuration)
-	armTimer(s.world, cursor, component.TimerDeadline, flight+parameter.NetworkApplyWindowTicks*s.world.TickInterval())
+	lapse := max(style.Duration(), parameter.SpiritAnimationDuration) + parameter.WraithTimeout
+	if t, ok := s.world.Components.Timer.GetPtr(cursor); ok {
+		lapse = max(lapse, t.Slots[component.TimerDeadline].Remaining)
+	}
+	armTimer(s.world, cursor, component.TimerDeadline, lapse)
 }
 
 // electedTo reports a cursor holding an election to land the species that stands yet

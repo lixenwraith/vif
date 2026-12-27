@@ -150,7 +150,7 @@ Tests · Locks · Docs · Git and branches.
 - A new crossing type adds a row to `crossingRules` (`internal/system/network.go`)
   naming its author, where its payload names its producer's cursor or slot, its
   reader, and where it names more of the world, what holds that (`holds`), off Shared state
-  alone and taking a number nothing stands under, which died inside the lead or is yet to be issued here, and a handler that acts on such a number asks `holdsYet`: with no row every instance refuses it, its producer's own included
+  alone and taking a number nothing stands under, which died inside the lead or is yet to be issued here, and a handler that kills, hits or heals by such a number asks `holdsYet`: with no row every instance refuses it, its producer's own included
   (`TestEveryCrossingASystemPushesHasItsRule`). One only the authority may make is
   `byAuthority`, and joins `barrierBound` when it sets shared state from one tick
   on; one held to neither the authority nor a cursor is named in

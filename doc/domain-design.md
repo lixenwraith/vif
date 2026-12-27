@@ -410,8 +410,9 @@ those mechanics would each cross one logical Shared result. The trigger selects 
 causal cursor deterministically before any Player state is read, and only that
 cursor's owner may emit the crossing. The elected cursor holds what it was elected to
 land (`CursorComponent.Fusions`, set by every instance as the request applies, spent as
-the landing does and lapsed once none of it could still come), and a landing no sweep
-elected its sender for is refused.
+the landing does and lapsed a place's wait past its flight, `WraithTimeout`, longer than
+any instance stands still on a live link), and a landing no sweep elected its sender for
+is refused.
 
 Personal causes remain distinct. Separate participant-owned drain collisions may
 each produce their own swarm request.

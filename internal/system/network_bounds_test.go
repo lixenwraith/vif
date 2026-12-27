@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/component"
@@ -603,11 +604,17 @@ func TestACrossedHitLandsOnABodyThroughItsOwnMembers(t *testing.T) {
 
 // TestAnOwnCrossingRefusedLeavesNoHoleInItsFence: a crossing of this instance's own that
 // its rule refuses where it applies, as a hit on a number a correction gave a cursor, is
-// one its fence passes, as every later one waits behind it.
+// one its fence passes, as every later one waits behind it. A peer's refused is none of its.
 func TestAnOwnCrossingRefusedLeavesNoHoleInItsFence(t *testing.T) {
 	t.Parallel()
 	c := newCrossedWorld(t, 2)
 	own, cursor := c.world.Resources.Player.Slot(1), c.world.Resources.Player.Slot(2)
+	peers, _ := event.NewWireFrame(event.GameEvent{Type: event.EventCombatAttackDirectRequest,
+		Payload: &event.CombatAttackDirectRequestPayload{OwnerEntity: cursor, OriginEntity: cursor, TargetEntity: own, HitEntity: own}})
+	c.cross(t, event.EventCombatAttackDirectRequest, 3, peers.Payload)
+	if fence, refused := c.AppliedCrossingFences().Seq(2), c.statForged.Load(); fence != 0 || refused != 1 {
+		t.Fatalf("a peer's crossing, refused %d time(s), moved the local fence to %d, want one and none", refused, fence)
+	}
 	for _, ev := range []event.GameEvent{
 		{Type: event.EventCombatAttackDirectRequest, Payload: &event.CombatAttackDirectRequestPayload{OwnerEntity: own, OriginEntity: own, TargetEntity: cursor, HitEntity: cursor}},
 		{Type: event.EventCursorMoveRequest, Payload: &event.CursorMoveRequestPayload{Entity: own, X: 12, Y: 12}},
@@ -616,14 +623,14 @@ func TestAnOwnCrossingRefusedLeavesNoHoleInItsFence(t *testing.T) {
 		c.world.RunSafe(func() { c.schedule(ev) })
 	}
 	c.tick(t, 2*parameter.NetworkBarrierDelayTicks)
-	if fence := c.AppliedCrossingFences().Seq(2); fence != c.crossSeq || c.statForged.Load() != 1 {
-		t.Errorf("with %d own crossings refused the fence stands at %d of %d, want it past the one", c.statForged.Load(), fence, c.crossSeq)
+	if fence := c.AppliedCrossingFences().Seq(2); fence != c.crossSeq || c.statForged.Load() != 2 {
+		t.Errorf("with %d own crossings refused the fence stands at %d of %d, want it past the one", c.statForged.Load()-1, fence, c.crossSeq)
 	}
 }
 
 // TestACrossingReachesNoBodyItsTickMakes: a crossing naming a number nothing stands under
 // is one its producer may send, and reaches nothing where one ahead of it in its tick makes
-// a body there.
+// a body there, on its producer's own instance as on every other.
 func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 	t.Parallel()
 	for name, naming := range map[string]func(core.Entity) (event.EventType, any){
@@ -633,11 +640,13 @@ func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 		"a heal": func(e core.Entity) (event.EventType, any) {
 			return event.EventCombatHealRequest, &event.CombatHealRequestPayload{TargetEntity: e, Amount: 1}
 		},
+		"an own death": nil,
 	} {
 		c := newCrossedWorld(t, 2)
-		at, next := c.localTick()+1, c.passed().ID()+1
+		produced, next := c.localTick()+1, c.passed().ID()+1
+		at := produced
 		hear := func(source uint32, frames ...event.ScheduledWireFrame) {
-			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: source != 1, Frames: frames})
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: produced, Committed: source != 1, Frames: frames})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -648,16 +657,26 @@ func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 			frame.Domain, frame.Seq = tagOf(et), seq
 			return event.ScheduledWireFrame{Frame: frame, ApplyTick: at}
 		}
-		hear(1, made(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 20, Y: 25}, 1))
+		const named = 24
 		var frames []event.ScheduledWireFrame
-		for i := range uint64(24) {
-			et, payload := naming(core.MakeEntity(core.DomainShared, next+i))
+		for i := range uint64(named) {
+			e := core.MakeEntity(core.DomainShared, next+i)
+			if naming == nil {
+				c.world.RunSafe(func() {
+					c.schedule(event.GameEvent{Type: event.EventDeathBatch, Domain: tagOf(event.EventDeathBatch),
+						Payload: &event.DeathRequestPayload{Entities: []core.Entity{e}, Effect: component.DeathFlash}})
+				})
+				at = c.lastApplyTick
+				continue
+			}
+			et, payload := naming(e)
 			frames = append(frames, made(et, payload, i+1))
 		}
+		hear(1, made(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 20, Y: 25}, 1))
 		hear(3, frames...)
-		c.tick(t, 1)
+		c.tick(t, int(at-c.localTick()))
 		bodies := c.world.Components.Behavior.Entities()
-		if len(bodies) != 2 || bodies[1].ID() >= next+uint64(len(frames)) || c.statForged.Load() != 0 {
+		if len(bodies) != 2 || bodies[1].ID() >= next+named || c.statForged.Load() != 0 {
 			t.Fatalf("%s by a number yet to be issued: %d bodies stand and %d crossings refused, want the one made there and none", name, len(bodies), c.statForged.Load())
 		}
 		first, _ := c.world.Components.Combat.GetComponent(bodies[0])
@@ -865,29 +884,41 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 	}
 }
 
-// TestAnElectionNobodySpendsLapses: an elected landing is taken as late as a crossing may
-// apply after its carrier's flight, and one that never came, its own participant's or one's
-// away, leaves a later election its one landing.
+// TestAnElectionNobodySpendsLapses: an elected landing is taken however long its carrier's
+// instance stood still on a live link, at the fastest rate, a later election's shorter
+// flight beside it. One that never came, its own participant's or one's away, leaves a later
+// election its one landing.
 func TestAnElectionNobodySpendsLapses(t *testing.T) {
 	t.Parallel()
 	c := newCrossedWorld(t, 1)
 	quasar := &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}
-	sweep := func(slot uint8) {
+	slow := &event.SpeciesLandRequestPayload{Species: component.SpeciesDataFirst, X: 20, Y: 12}
+	const slowest = 20 * time.Second
+	c.world.Resources.Behaviors[0].Materialize.Fill = slowest
+	sweepFor := func(slot uint8, species component.SpeciesType) {
 		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: []event.FuseSource{{Species: component.SpeciesDrain}},
-			Cursor: c.world.Resources.Player.Slot(slot), Target: component.SpeciesQuasar}, event.OriginSystem, core.DomainShared)
+			Cursor: c.world.Resources.Player.Slot(slot), Target: species}, event.OriginSystem, core.DomainShared)
 		c.sched.Settle()
 	}
-	flight := int(component.MaterializeStyles[component.SpawnTypeSwarm].Duration() / c.world.TickInterval())
+	sweep := func(slot uint8) { sweepFor(slot, component.SpeciesQuasar) }
+	ticks := func(d time.Duration) int { return int(d / c.world.TickInterval()) }
+	flight := ticks(component.MaterializeStyles[component.SpawnTypeSwarm].Duration())
+	fastest := engine.ScaleLadder[len(engine.ScaleLadder)-1]
+	stood := ticks(parameter.NetworkLinkDeadAfter) * int(fastest.Num/fastest.Den)
 	sweep(1)
+	sweepFor(2, component.SpeciesDataFirst)
 	sweep(2)
 	c.world.RunSafe(func() {
 		c.schedule(event.GameEvent{Type: event.EventParticipantDeparted, Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 1},
 			Origin: event.OriginSession, Domain: core.DomainPlayer})
 	})
-	if c.tick(t, flight+parameter.NetworkApplyHorizonTicks+1); !c.admits(event.EventSpeciesLandRequest, 2, quasar) {
-		t.Fatal("the last landing an election may cross was refused")
+	if c.tick(t, flight+stood+parameter.NetworkApplyHorizonTicks+1); !c.admits(event.EventSpeciesLandRequest, 2, quasar) {
+		t.Fatal("the landing of an instance that stood still was refused")
 	}
-	if c.tick(t, parameter.NetworkApplyWindowTicks); c.admits(event.EventSpeciesLandRequest, 2, quasar) {
+	if c.tick(t, ticks(parameter.WraithTimeout)-stood); !c.admits(event.EventSpeciesLandRequest, 3, slow) {
+		t.Fatal("a second election's shorter flight cut the first one's short")
+	}
+	if c.tick(t, ticks(slowest)); c.admits(event.EventSpeciesLandRequest, 2, quasar) || c.admits(event.EventSpeciesLandRequest, 3, slow) {
 		t.Error("an election stands past the last its landing could cross")
 	}
 	sweep(2)
