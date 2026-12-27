@@ -308,7 +308,7 @@ peers `-route-proxy-from` names, every one where it says `any`, and
 router ends TLS itself; with `-route-selfsign` each session's `door_fingerprint` is
 what a dial pins, so a machine with no root certificates still joins privately.
 
-With `-identity-url` and `-introspect-url` the router publishes the identity
+With `-identity-url` and `-introspect-url`, which need a ticket key, the router publishes the identity
 service's routes (`/vif/api/auth/*`: the path and body as sent, 4 KiB at most, a path
 spelled in escapes none of them; of the headers those the service reads, `Content-Type`,
 `Authorization` and `Cookie`, and the player's address in `-client-address-header`) and, in the exchange above, asks the service which account
@@ -589,7 +589,7 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 | `-route-secure` | off, on with `-route-cert` or `-route-selfsign` | the front door is reached over TLS, so `join_target` and door links read `vifs://` |
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |
 | `-route-selfsign` | off | end TLS on the front door with a certificate made for this run, in place of `-route-cert`; the sessions API carries its fingerprint (`door_fingerprint`), which a dial pins |
-| `-identity-url`, `-introspect-url` | empty | the identity service's two loopback listeners: `/vif/api/auth/` is forwarded to the first byte for byte, the second is asked which account a sign-in names; empty publishes no accounts |
+| `-identity-url`, `-introspect-url` | empty | the identity service's two loopback listeners: `/vif/api/auth/` is forwarded to the first, the second is asked which account a sign-in names, for the ticket `-ticket-key` signs, without which both are refused; empty publishes no accounts |
 | `-join-host` | required | the host every `join_target` and door link names, a host name or an address, with no scheme or port |
 | `-web-origin` | empty | the origins the browser route answers, comma-separated: the site's first, which `ws_url` is built from and whose page alone signs in by its cookie, then any other site's or an extension's `chrome-extension://<id>`; empty publishes no browser route |
 | `-image` | required | the session image; `update-vif-image.sh` writes it on the node |

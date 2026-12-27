@@ -145,6 +145,7 @@ func TestRequestBoundsFailClosed(t *testing.T) {
 		`-spectate-domain "guests"`:                                        {"-spectate-domain", "guests"},
 		`-wad "relative"`:                                                  {"-wad", "relative"},
 		`-ticket-key "ticket.key" must be an absolute path`:                {"-ticket-key", "ticket.key"},
+		"-identity-url needs -ticket-key":                                  {"-identity-url", "http://127.0.0.1:9082", "-introspect-url", "http://127.0.0.1:9083/introspect"},
 		`-kube-api "http://127.0.0.1:6443" must be an absolute https URL`:  {"-kube-api", "http://127.0.0.1:6443"},
 		"Kubernetes CA and token files are required":                       {"-kube-ca", ""},
 		"-poll-interval must be a second or more":                          {"-poll-interval", "1ns"},

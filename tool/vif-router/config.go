@@ -116,7 +116,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.BoolVar(&cfg.RouteSelfSign, "route-selfsign", false,
 		"end TLS on the front door with a certificate made for this run, in place of -route-cert: encrypted, taken as it is by a dial, and pinned by the fingerprint the sessions API carries")
 	set.StringVar(&cfg.IdentityURL, "identity-url", "",
-		"loopback URL of the identity service's /vif/api/auth/ listener, forwarded to byte for byte; empty publishes no accounts")
+		"loopback URL of the identity service's /vif/api/auth/ listener, which needs -ticket-key; empty publishes no accounts")
 	set.StringVar(&cfg.IntrospectURL, "introspect-url", "",
 		"loopback URL the identity service answers which account a sign-in names at, e.g. http://127.0.0.1:9083/introspect; empty mints anonymous tickets alone")
 	set.BoolVar(&cfg.Allocator.RouteSecure, "route-secure", false,
@@ -361,6 +361,9 @@ func validateConfig(cfg runtimeConfig) error {
 	}
 	if (cfg.IdentityURL == "") != (cfg.IntrospectURL == "") {
 		return fmt.Errorf("-identity-url and -introspect-url are given together")
+	}
+	if cfg.IdentityURL != "" && cfg.TicketKeyFile == "" {
+		return fmt.Errorf("-identity-url needs -ticket-key: an account is named in the tickets it signs")
 	}
 	if cfg.Allocator.Tunnels < -1 {
 		return fmt.Errorf("-tunnels %d must be -1, for what the ceiling carries, or 0 and up", cfg.Allocator.Tunnels)
