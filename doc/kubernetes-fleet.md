@@ -129,7 +129,8 @@ What bounds a stranger:
   published door's streams (`internal/network`, framed by `pkg/network`): whatever a
   dialer sends, malformed, oversized, replayed or cut short, is answered with an offer
   or a reason, and holds an identity or a link only once admitted, and whatever a door
-  answers, the dial ends or holds a seat it checked;
+  answers, the dial ends or holds a seat it checked; and on what the router reads ahead of
+  them, the edge's PROXY header and the route frame, each taken whole or refused;
 - the start gate, which waits on whoever is still on the link for one world install.
   A participant that goes silent is dropped at that bound and one that drops is
   excused rather than fatal, so neither holding a fresh session open nor ending

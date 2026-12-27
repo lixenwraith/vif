@@ -1547,27 +1547,36 @@ func TestAFarEndsWordsReachARecordAsOnePrintableLine(t *testing.T) {
 	}
 }
 
-// TestASpliceEndsOnceItsFarEndReadsTooLittle: a far end that takes what it is sent a
-// batch at a time, each wait short of spliceStall and the writes after it at once, as a
-// socket's or a door's stream does, ends its splice once its waits come to spliceCrawl;
-// one on a slow link, which takes a joiner's world in its time and keeps up with the
-// frames that follow, keeps its splice however many worlds come.
+// TestASpliceEndsOnceItsFarEndReadsTooLittle: a far end that stops reading ends its
+// splice in spliceStall, and one that takes a batch at a time, the writes after each wait
+// at once as on a socket or a door's stream, once its waits come to spliceCrawl; one on a
+// slow link, which takes a joiner's world in its time and keeps up with the frames that
+// follow, keeps its splice however many worlds come.
 func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 	const linkRate = loadBurst / 10 // bytes a second: a joiner's world in ten
+	always := func(pod net.Conn) error {
+		for began := time.Now(); time.Since(began) < 2*time.Minute; {
+			if _, err := pod.Write(make([]byte, spliceBuffer)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	for name, tc := range map[string]struct {
 		sends func(pod net.Conn) error
 		reads func(client net.Conn) error
 		ends  time.Duration // how long the splice may stand past its linger, 0 to its pod's own end
 	}{
-		"a batch every five seconds": {
-			sends: func(pod net.Conn) error {
-				for began := time.Now(); time.Since(began) < 2*time.Minute; {
-					if _, err := pod.Write(make([]byte, spliceBuffer)); err != nil {
-						return err
-					}
-				}
-				return nil
+		"a far end that stops": {
+			sends: always,
+			reads: func(client net.Conn) error {
+				_, err := io.ReadFull(client, make([]byte, loadBurst))
+				return err
 			},
+			ends: spliceStall,
+		},
+		"a batch every five seconds": {
+			sends: always,
 			reads: func(client net.Conn) error {
 				for batch := make([]byte, 8*spliceBuffer); ; time.Sleep(spliceStall / 2) {
 					if _, err := io.ReadFull(client, batch); err != nil {

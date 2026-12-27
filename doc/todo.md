@@ -2156,16 +2156,6 @@ maze's rooms by its map, a route graph's header by its footprint and a particle'
 by the map: refused by the handler and, where the value is in the scenario, by `-check`.
 Fuzz each as `FuzzAPeersCrossingAppliesOrIsRefused` does a crossing.
 
-### Fuzz the router's PROXY header and route frame
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `tool/vif-router` (`proxy_protocol_test.go`)
-- Guide: [Development §5](development.md#5-validation-and-tests)
-
-No fuzz target reads either. Owed: a target each that takes its input whole or refuses
-it, seeded from the encoder its package's tests hold.
-
 ### Publish the succession chain as an entry goes with no departure
 
 - Priority: P3
