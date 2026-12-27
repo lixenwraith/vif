@@ -456,6 +456,7 @@ func (h *TunnelHub) unlist(l *listing) {
 // NetworkTunnelKeepLost is gone. The door is removed with it, for good where its
 // run ended it, which it reports.
 func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
+	defer h.remove(d)
 	_ = d.mux.serve(func(msg *link.Message) error {
 		switch msg.Type {
 		case MsgTunnelKeep:
@@ -474,7 +475,6 @@ func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
 		}
 		return nil
 	}, nil)
-	h.remove(d)
 	return ended
 }
 

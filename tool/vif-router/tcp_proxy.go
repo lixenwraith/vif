@@ -12,6 +12,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -301,6 +302,17 @@ func (r *tcpRouter) refused(from net.Addr, why string, args ...any) {
 	}
 }
 
+// caught ends by its panic one connection's work and not the router: deferred by each
+// goroutine that reads a stranger's bytes, it records the panic and closes conns.
+func caught(log *slog.Logger, conns ...io.Closer) {
+	if v := recover(); v != nil {
+		log.Error("a connection's work panicked", "panic", link.PlainLine(fmt.Sprint(v), link.PlainLineMax), "stack", string(debug.Stack()))
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}
+}
+
 // serve accepts until the listener is closed.
 func (r *tcpRouter) serve(listener net.Listener) {
 	for {
@@ -315,6 +327,7 @@ func (r *tcpRouter) serve(listener net.Listener) {
 			continue
 		}
 		go func() {
+			defer caught(r.log, conn)
 			if conn, from, said, ok := r.accept(conn); ok {
 				r.route(conn, from, "", said)
 			}
@@ -467,7 +480,7 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 		_ = upstream.Close()
 		return
 	}
-	in, out := splice(client, upstream)
+	in, out := splice(client, upstream, r.log)
 	r.closed(at, in, out, started)
 }
 
@@ -770,6 +783,7 @@ func (r *tcpRouter) tunnel(client net.Conn, from net.Addr, first *link.Message) 
 			"game", req.Game != nil, "public", req.Public)
 		go func() {
 			defer release()
+			defer caught(r.log, client)
 			// ended tells a run that ended its door, and leaves no name to resume,
 			// from one lost, which is kept within the resume window.
 			ended := r.tunnels.Serve(door)
@@ -806,10 +820,12 @@ func (r *tcpRouter) chargePublication(req network.PublishRequest, from net.Addr)
 // splice copies both ways, passing each side's end on as a half-close, and closes
 // both once both directions are done; it reports the bytes the client sent and the
 // bytes it was sent.
-func splice(client, upstream net.Conn) (in, out int64) {
+func splice(client, upstream net.Conn, log *slog.Logger) (in, out int64) {
 	var sent, received atomic.Int64
 	done := make(chan struct{}, 2)
 	pipe := func(dst, src net.Conn, n *atomic.Int64) {
+		defer func() { done <- struct{}{} }()
+		defer caught(log, dst, src)
 		// A bare reader and stallBounded's writer: either end's own copy would take
 		// a buffer of its own, eight times this one.
 		copied, _ := io.CopyBuffer(&stallBounded{Conn: dst}, struct{ io.Reader }{src}, make([]byte, spliceBuffer))
@@ -817,7 +833,6 @@ func splice(client, upstream net.Conn) (in, out int64) {
 		if half, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = half.CloseWrite()
 		}
-		done <- struct{}{}
 	}
 	go pipe(upstream, client, &sent)
 	go pipe(client, upstream, &received)

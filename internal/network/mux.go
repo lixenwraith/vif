@@ -135,6 +135,7 @@ func (m *mux) settle() {
 // peer opens to taken, on a goroutine of its own. Every stream ends with it. A
 // connection silent past NetworkTunnelKeepLost is gone.
 func (m *mux) serve(control func(*link.Message) error, taken func(net.Conn)) error {
+	defer m.fail(errControlEnded) // where it panicked: every other end has its cause
 	go m.settle()
 	for {
 		_ = m.conn.SetReadDeadline(time.Now().Add(parameter.NetworkTunnelKeepLost))

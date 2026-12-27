@@ -912,7 +912,7 @@ func edgeBefore(t *testing.T, addr string) (edge string, leaf []byte) {
 					_ = conn.Close()
 					return
 				}
-				splice(conn, up)
+				splice(conn, up, slog.New(slog.DiscardHandler))
 			}()
 		}
 	}()
@@ -1623,7 +1623,7 @@ func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 				}()
 				go func() { _ = tc.reads(far) }()
 				began := time.Now()
-				splice(client, upstream)
+				splice(client, upstream, slog.New(slog.DiscardHandler))
 				took, err := time.Since(began), <-sent
 				switch stands := tc.ends == 0; {
 				case stands && err != nil:
@@ -1634,6 +1634,62 @@ func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 			})
 		})
 	}
+}
+
+// bursts is a connection whose next read panics, as a decoder over its bytes might.
+type bursts struct{ net.Conn }
+
+func (c bursts) Read([]byte) (int, error) { panic("read past \nits end") }
+
+// brittleSessions panics as a session is looked up.
+type brittleSessions struct{ *fakeSessionAllocator }
+
+func (brittleSessions) routeSession(context.Context, string, network.AdmissionKind) (string, error) {
+	panic("no such row")
+}
+
+// TestAPanicEndsItsOwnConnectionAlone: a dial whose placing panics is closed and the front
+// door takes the next; a splice one end of which panics ends both; and a door whose control
+// connection does is lost as one that fell silent, its name kept for its run.
+func TestAPanicEndsItsOwnConnectionAlone(t *testing.T) {
+	logs := &accountingLog{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	addr := startFrontDoor(t, brittleSessions{&fakeSessionAllocator{}}, newHolds(1), network.NewAdmissionLimiter(), startPod(t),
+		func(r *tcpRouter) { r.log = log })
+	for i := range 2 {
+		if err := join(addr, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
+			t.Fatalf("dial %d, whose placing panics, ended %v; want it closed", i+1, err)
+		}
+	}
+
+	near, far := net.Pipe()
+	other, end := net.Pipe()
+	splice(bursts{near}, other, log)
+	for what, conn := range map[string]net.Conn{"that panicked": far, "beside it": end} {
+		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("the end of a splice %s reads %v once it ended", what, err)
+		}
+	}
+
+	hub := network.NewTunnelHub(func(id string) string { return "vif://" + addr + "/" + id }, 1, 0)
+	router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiter(), log)
+	router.tunnels = hub
+	control, run := net.Pipe()
+	published := make(chan string, 1)
+	go func() {
+		msg, _ := link.Decode(run)
+		var ans network.Published
+		_ = json.Unmarshal(msg.Payload, &ans)
+		published <- ans.ID
+	}()
+	body := fmt.Appendf(nil, `{"protocol":%d,"game":{"phase":"occupied"}}`, network.ProtocolVersion)
+	router.hostTarget = hostTarget
+	router.tunnel(bursts{control}, nil, link.NewMessage(network.MsgSessionPublish, body))
+	id := <-published
+	eventually(t, "the door lost, its name kept", func() bool { return !hub.Has(id) && hub.Away(id) })
+	eventually(t, "each panic recorded", func() bool {
+		return strings.Count(logs.String(), "a connection's work panicked") == 4 && strings.Contains(logs.String(), `panic="read past its end"`)
+	})
 }
 
 // peered is a connection whose peer a test names.
