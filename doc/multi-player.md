@@ -1120,7 +1120,11 @@ on only as the way up brought it, the holder's own link where that stands, so it
 down a tree: of two published close together everyone ends on the newer, and neither
 goes round a ring of guests. A
 departure drops the entry locally on every instance, because the departure crossing
-already reaches every instance at one agreed tick.
+already reaches every instance at one agreed tick. The holder publishes its chain besides
+whenever it drops an entry, down to an empty one, since a join that ends before its
+arrival crosses drops it nowhere else (`Authority.ForgetReachable`), and as a participant
+on it is back from away, whose entry a guest may have dropped as the departure applied
+(`Authority.driveReturns`).
 
 **Binding is eager, not lazy.** Binding at the moment of succession would fail at
 the worst possible time. The port is held for the session and used only after a

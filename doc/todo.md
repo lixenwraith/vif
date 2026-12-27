@@ -2053,22 +2053,6 @@ maze's rooms by its map, a route graph's header by its footprint and a particle'
 by the map: refused by the handler and, where the value is in the scenario, by `-check`.
 Fuzz each as `FuzzAPeersCrossingAppliesOrIsRefused` does a crossing.
 
-### Publish the succession chain as an entry goes with no departure
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/converge/authority.go` (`ForgetReachable`, `appendChain`,
-  `PublishChain`)
-- Guide: [Multiplayer §5.3](multi-player.md#53-reachability-under--authority-migrate)
-
-A joiner's address is noted and published as its handshake ends. One that then fails its
-gate is dropped on the host alone, no departure crossing for it, so every guest lists it
-until the next list and waits a window for it after a loss. A place taken back as a hold
-ends does the reverse: the host keeps its entry and the guests drop it. So does a guest
-that applies a departure after the list that has the late survivor back (`takeBack`).
-The holder marks the chain due whenever it drops an entry and as a return applies, and
-publishes an empty chain too.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3

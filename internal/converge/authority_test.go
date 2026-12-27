@@ -252,6 +252,48 @@ func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	}
 }
 
+// TestTheChainsHolderPublishesAnEntryGoneOrBack: the holder of the term publishes its chain
+// as it drops an entry, the last one too, with no departure to drop it elsewhere, and as a
+// participant away is back, whose departure a guest may have applied after the list that has
+// its entry. A guest that drops one as a departure applies tells nobody.
+func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+	holds := func(when string, want network.SuccessionChain) {
+		t.Helper()
+		deliver(runs, 2)
+		for _, r := range runs {
+			if got := r.u.Chain(); !slices.Equal(got, want) {
+				t.Errorf("%s, participant %d holds the chain %v; want %v", when, r.world.local, got, want)
+			}
+		}
+	}
+	away := func(is bool) {
+		for _, r := range runs {
+			r.world.roster[2].Away = is
+		}
+		deliver(runs, 1)
+	}
+	host, guest := runs[0], runs[1]
+	whole := host.u.Chain()
+
+	away(true)
+	guest.u.ForgetReachable(3)
+	guest.u.drive()
+	in := make([]link.Inbound, 64)
+	for _, m := range in[:host.world.port.(*link.MeshPort).Drain(in)] {
+		if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
+			t.Error("a guest that dropped an entry published its chain")
+		}
+	}
+	away(false)
+	holds("a participant back whose entry its host kept", whole)
+	host.u.ForgetReachable(3)
+	holds("one gone with no departure", whole.Without(3))
+	host.u.ForgetReachable(2)
+	holds("the last one gone", nil)
+}
+
 // TestASurvivorStandsFrozenThroughTheWalk: a survivor stops its run when its
 // authority goes, reading as a migration, and with no record it stands until the last
 // candidate's turn has passed on the wall clock, since no tick passes to count it;

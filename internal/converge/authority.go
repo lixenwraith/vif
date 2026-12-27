@@ -67,10 +67,12 @@ type Authority struct {
 
 	// chain is the succession candidate list: every participant that declared a
 	// port, in join order, adopted whole from an offer, a handoff or MsgPeerList.
-	// See internal/network/reach.go. chainDue marks a participant appended since
-	// the chain last went out, which drive publishes.
-	chain    network.SuccessionChain
-	chainDue bool
+	// See internal/network/reach.go. chainDue has drive publish it, its holder having
+	// changed it or a guest maybe having dropped what the holder kept; chainAway is who on
+	// it the holder last read as away, touched only by the correction loop (driveReturns).
+	chain     network.SuccessionChain
+	chainDue  bool
+	chainAway []link.PeerID
 
 	// termKeys is the authority key of each term since the first, the offer's then
 	// each record's, which doors verify passes against, a chain broadcast is checked
@@ -896,6 +898,7 @@ func (u *Authority) reportedLocked(id link.PeerID, term network.AuthorityTerm) b
 // from each succession frame that arrives — so the walk proceeds on evidence as
 // well as on its deadlines.
 func (u *Authority) drive() {
+	u.driveReturns()
 	u.mu.Lock()
 	contested := u.contested
 	badge, reconcile := u.badgeUntil, u.reconcileAt
@@ -931,6 +934,34 @@ func (u *Authority) drive() {
 		u.driveWalk(now)
 	}
 	u.driveResume()
+}
+
+// driveReturns marks the chain due as a participant on it is back from away: the holder
+// keeps, or has put back, an entry each guest dropped as the departure applied there,
+// which may be after the list that has it.
+func (u *Authority) driveReturns() {
+	chain := u.Chain()
+	if len(chain) == 0 || !u.isAuthority() {
+		u.chainAway = nil
+		return
+	}
+	var away []link.PeerID
+	back := false
+	for _, e := range u.currentRoster() {
+		switch {
+		case !slices.ContainsFunc(chain, func(c network.ChainEntry) bool { return c.ID == e.ID }):
+		case e.Away:
+			away = append(away, e.ID)
+		default:
+			back = back || slices.Contains(u.chainAway, e.ID)
+		}
+	}
+	u.chainAway = away
+	if back {
+		u.mu.Lock()
+		u.chainDue = true
+		u.mu.Unlock()
+	}
 }
 
 // turnsLocked is how many candidates' turns have begun: the first's as this instance's
@@ -1433,18 +1464,15 @@ func (u *Authority) noteDoor(id link.PeerID, door string) {
 	}
 }
 
-// PublishChain floods the chain whole, signed as this instance's own. The coordinator
-// also runs it as the session opens: each offer handed out during the lobby named the
-// chain as it stood at that moment, so a participant admitted early holds a prefix until
-// it is told the rest.
+// PublishChain floods the chain whole, an empty one too, signed as this instance's own.
+// The coordinator also runs it as the session opens: each offer handed out during the
+// lobby named the chain as it stood at that moment, so a participant admitted early holds
+// a prefix until it is told the rest.
 func (u *Authority) PublishChain() {
 	u.mu.Lock()
 	chain, holder := slices.Clone(u.chain), u.holder
 	term := max(u.term, network.FirstTerm)
 	u.mu.Unlock()
-	if len(chain) == 0 {
-		return
-	}
 	body, err := network.EncodePeerList(network.PeerListRecord{
 		Term: term, Authority: holder, Chain: chain,
 	}.Sign(u.inst.LocalKey()))
@@ -1456,13 +1484,16 @@ func (u *Authority) PublishChain() {
 		"term", uint64(term), "candidates", len(chain))
 }
 
-// ForgetReachable drops a departed participant. Local only: the departure crossing
-// reaches every instance, so each drops the same entry without a broadcast — and
-// this runs under the world lock, which flooding would deadlock on.
+// ForgetReachable drops a participant that departed, or whose join did not end. A departure
+// crossing has each instance drop the same entry; one that never crossed in has none, so
+// the holder leaves its chain to drive to publish, since this runs under the world lock,
+// which flooding would deadlock on.
 func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Lock()
-	u.chain = u.chain.Without(id)
-	u.mu.Unlock()
+	defer u.mu.Unlock()
+	if next := u.chain.Without(id); len(next) != len(u.chain) {
+		u.chain, u.chainDue = next, u.chainDue || u.holder == u.local
+	}
 }
 
 // RestoreReachable puts a participant's entry back as its place is given back, for drive to
