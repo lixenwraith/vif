@@ -208,11 +208,10 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 }
 
 // TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes, at once
-// or while any one guest stands still, everyone holds the second in the end, one behind a
-// relay or two as they passed it on, and neither goes round a ring of guests for good: a
-// relayed one, its relay and the first candidate; three that each joined through another,
-// one of them relayed again since; or three whose relay goes with the chains sent. Nor does
-// one that says what they hold already, sent as its holder goes, their links to it with it.
+// or while any one guest stands still, everyone ends on the second, one behind a relay or
+// two as they passed it on, and neither goes round a ring of guests for good, whether the
+// relays' links to the holder stand or the relay goes with the chains sent. Nor does one
+// that says what they hold already, sent as its holder goes.
 func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	t.Parallel()
 	for ring, c := range map[string]struct {

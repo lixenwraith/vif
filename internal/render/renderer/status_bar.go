@@ -757,8 +757,7 @@ func (r *StatusBarRenderer) networkBadge() (statusItem, bool) {
 		return r.pal.wait.with(" Net: wait "), true
 	}
 
-	// slow!     no cadence delivers a whole world inside the guaranteed window, or none
-	//           came here in it, as beside a host that stalls;
+	// slow!     no whole world comes, or can, inside the guaranteed window;
 	// desync n  this instance is n ticks out of step with the authority's epochs past
 	//           what pacing trims: ahead, late crossings; behind, a growing lead;
 	// loss n%   probes went unanswered often enough for the link to be the cause;
