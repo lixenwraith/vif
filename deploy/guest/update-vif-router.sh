@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build and deploy the router from this vif revision, with its settings from
 # deploy/guest/vif-router.env. New allocations pause during the short cutover, and
-# one known-good binary/config/unit is kept. --render prints the env file it would
+# one known-good binary/config/unit is kept. A router stopped on a refused setting is
+# mended, and left stopped if that fails. --render prints the env file it would
 # install; deploy/update.sh shows it against the installed one. --proxy-from names the
 # edge's addresses as this node sees them, carried from then on; any goes back.
 # Usage: ./deploy/guest/update-vif-router.sh [--render] [--proxy-from ADDRESS[,...]|any]
@@ -13,7 +14,7 @@ render_only=false
 proxy_from=
 while [ "$#" -gt 0 ]; do
 	case $1 in
-		-h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		--render) render_only=true ;;
 		--proxy-from)
 			proxy_from=${2:-}
@@ -71,16 +72,23 @@ for installed in "$binary" "$installed_env" "$installed_unit"; do
 	sudo test -f "$installed" ||
 		{ echo "$0: missing installed file: $installed" >&2; exit 1; }
 done
-systemctl is-active --quiet vif-router.service || {
-	echo "$0: vif-router.service must be active before an update" >&2
-	exit 1
-}
+# A router its unit stopped on a refused setting (RestartPreventExitStatus=78) is mended
+# here. One stopped any other way is somebody's doing, or a fault this would hide.
+found=running
+if ! systemctl is-active --quiet vif-router.service; then
+	case $(systemctl show -p ActiveState,Result,ExecMainStatus vif-router.service | sort | tr '\n' ' ') in
+		'ActiveState=failed ExecMainStatus=78 Result=exit-code ') found=refused ;;
+		*)
+			echo "$0: vif-router.service must be active before an update, or stopped on a refused setting (status 78)" >&2
+			exit 1 ;;
+	esac
+fi
 [ -r "$source_unit" ] || { echo "$0: missing unit: $source_unit" >&2; exit 1; }
 [ -r "$source_env" ] || { echo "$0: missing settings: $source_env" >&2; exit 1; }
 
 stage_root=$(mktemp -d "${TMPDIR:-/tmp}/vif-router-update.XXXXXX")
 router_stopped=false
-rollback_required=false
+replacing=false
 rollback() {
 	echo "$0: update failed; restoring previous router" >&2
 	sudo journalctl -u vif-router.service -n 5 --no-pager -o cat >&2 || true
@@ -91,11 +99,22 @@ rollback() {
 	sudo systemctl daemon-reload
 	sudo systemctl start vif-router.service
 }
+# What a refused setting stopped was running nothing known good: there is no set to
+# restore, and the router stays stopped.
+leave_stopped() {
+	echo "$0: update failed; vif-router.service is left stopped, as it was found" >&2
+	[ "$replacing" = true ] || return 0
+	sudo journalctl -u vif-router.service -n 5 --no-pager -o cat >&2 || true
+	sudo systemctl stop vif-router.service >/dev/null 2>&1 || true
+	echo "$0: this revision's router is installed: mend what stopped it, then sudo systemctl start vif-router.service" >&2
+}
 cleanup() {
 	status=$?
 	trap - EXIT HUP INT TERM
 	if [ "$status" -ne 0 ]; then
-		if [ "$rollback_required" = true ]; then
+		if [ "$found" = refused ]; then
+			leave_stopped
+		elif [ "$replacing" = true ]; then
 			rollback || status=1
 		elif [ "$router_stopped" = true ]; then
 			sudo systemctl start vif-router.service || status=1
@@ -140,18 +159,20 @@ if ! "$repo_root/deploy/k3s/session.sh" blockers; then
 	exit 1
 fi
 
-echo "pausing new allocations for the router cutover"
-sudo systemctl stop vif-router.service
-router_stopped=true
-if ! "$repo_root/deploy/k3s/session.sh" blockers; then
-	echo "$0: a fleet object remained after allocation stopped" >&2
-	exit 1
-fi
+if [ "$found" = running ]; then
+	echo "pausing new allocations for the router cutover"
+	sudo systemctl stop vif-router.service
+	router_stopped=true
+	if ! "$repo_root/deploy/k3s/session.sh" blockers; then
+		echo "$0: a fleet object remained after allocation stopped" >&2
+		exit 1
+	fi
 
-sudo install -D -o root -g root -m 0755 "$binary" "$backup_binary"
-sudo install -o root -g vif-router -m 0640 "$installed_env" "$backup_env"
-sudo install -o root -g root -m 0644 "$installed_unit" "$backup_unit"
-rollback_required=true
+	sudo install -D -o root -g root -m 0755 "$binary" "$backup_binary"
+	sudo install -o root -g vif-router -m 0640 "$installed_env" "$backup_env"
+	sudo install -o root -g root -m 0644 "$installed_unit" "$backup_unit"
+fi
+replacing=true
 
 sudo install -o root -g root -m 0755 "$repo_root/bin/vif-router" "$binary"
 sudo install -o root -g vif-router -m 0640 \
@@ -182,6 +203,6 @@ bash -c 'exec 3<>"/dev/tcp/${1//[][]/}/$2" &&
 	printf "\005\000\000\000\000\000\000\000\000\000\000\020%s" 0000000000000000 >&3 &&
 	timeout 5 cat <&3' _ "${door%:*}" "${door##*:}" "$proxy_line" | grep -aq 'no such session'
 
-rollback_required=false
+replacing=false
 router_stopped=false
 echo "updated vif-router at revision $(git -C "$repo_root" rev-parse HEAD)"

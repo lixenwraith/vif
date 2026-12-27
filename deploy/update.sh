@@ -357,12 +357,14 @@ apply_objects() {
 apply_wad() { "$guest/update-vif-wad.sh"; }
 apply_image() { "$guest/update-vif-image.sh"; }
 apply_router() { "$guest/update-vif-router.sh" ${proxy_from:+--proxy-from "$proxy_from"}; }
-# LogWisp's updater leaves the router alone, and the router reads its stream.
+# LogWisp's updater leaves the router alone, and the router reads its stream; a router
+# found stopped stays so.
 apply_logwisp() {
+	router=$(systemctl is-active vif-router.service || :)
 	sudo systemctl stop vif-router.service
 	rc=0
 	"$guest/update-logwisp.sh" "$logwisp_revision" || rc=$?
-	sudo systemctl start vif-router.service
+	[ "$router" != active ] || sudo systemctl start vif-router.service
 	return "$rc"
 }
 

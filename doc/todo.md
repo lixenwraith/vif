@@ -1457,17 +1457,6 @@ checking its sum would replace the clone and the build in LogWisp's install and
 update. The decision: follow the nightly, which moves daily, or pin a tagged
 release, which each deploy bumps.
 
-### Mend a router stopped on a refused setting one way
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `deploy/guest/vif-router.service`, `deploy/guest/update-vif-router.sh`,
-  `deploy/runbook.md`
-- The unit's comment says to mend `router.env` and run `update-vif-router.sh`,
-  which refuses a unit that is not active, as one stopped at 78 is; the runbook
-  says to edit the node's file and restart, which the deployment facts rule out.
-  One answer in all three: an update that takes a unit stopped at 78.
-
 ### Tighten the router's edges
 
 - Priority: P3

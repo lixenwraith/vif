@@ -45,6 +45,16 @@ once, as the node sees them, and every later update carries them over:
 Until then the router starts under the file's `any`; it refuses to start with
 `VIF_ROUTER_ROUTE_PROXY_PROTOCOL` on and no edge named.
 
+The certificates the edge serves are named in `/etc/vif-router/route.leaves`, a
+`sha256:<hex>` line each, which no update writes: whatever renews the edge's certificate
+adds the next one's line before the edge serves it and drops the last one's after. The
+router reads it for each dial, so nothing restarts; without the file native dials still
+join, bound to no certificate at a pod. The digest is the certificate's own:
+
+```sh
+openssl x509 -in '<certificate>' -outform der | sha256sum
+```
+
 ## Where things stand
 
 ```sh
@@ -200,14 +210,15 @@ are held: a player's own dial is turned away where the load has filled either.
 | `empty the fleet first … or update only: …` | `k3s`, `image`, `router`, `logwisp`, or the log tmpfs's mount or drop-in, differs while a fleet object exists. | `./deploy/k3s/session.sh drain`, or run only the components it names. |
 | `<component>: could not tell what is installed`, `… names no VIF_ROUTER_IMAGE; run update-vif-image.sh first` | `update.sh` checks every selected component before it changes any, and could not read this one; the line above says why. For `router` it is an installed env without `VIF_ROUTER_IMAGE`; for `logwisp`, upstream `main` unreachable. | `./deploy/update.sh image` first, or retry once upstream answers. |
 | `revision is not on LogWisp main` | A revision given to a LogWisp helper names a commit upstream `main` does not contain: a pull-request head a squash merge discarded, or one a rewritten `main` dropped. | Give a commit on `main`, or none for its head. |
-| `logwisp.service must be active before an update`, `vif-router.service must be active …` | The updater replaces a running service and keeps one rollback set; it will not install onto a stopped one. | `sudo systemctl start` the unit it names |
+| `logwisp.service must be active before an update`, `vif-router.service must be active …` | The updater replaces a running service and keeps one rollback set; it will not install onto a stopped one, but for a router stopped with status 78, below. | `sudo systemctl start` the unit it names |
 | `missing installed file: …` | The router or LogWisp updater found nothing installed to replace: the component was never installed on this node. | Install it first, [§10](../doc/kube-docker-deploy.md#10-logwisp-the-node-log-reader) or [§11](../doc/kube-docker-deploy.md#11-the-router) of the procedure. |
 | `refusing to replace existing path: …` | `install-logwisp.sh` is the first install only, and LogWisp is already there. | `./deploy/update.sh logwisp` |
 | `the vif-fleet identity is missing; install the log tmpfs first` | `install-logwisp.sh` reads the session logs through the `vif-fleet` group, which the log tmpfs install creates. | Install the log tmpfs ([§7](../doc/kube-docker-deploy.md#7-the-nodes-log-tmpfs)) first. |
 | `the served stream bounds are not {...}` | The restarted LogWisp is not serving the queue, connection and timeout bounds in `deploy/logwisp/aggregator.toml`, so the install did not take. The previous build is already back. | Compare the message against `curl -fsS http://127.0.0.1:8081/status \| jq .server`. A LogWisp revision that lacks a setting is the usual cause. |
 | `the staged LogWisp reads no sink bounds from ...aggregator.toml` | The HTTP sink block lost one of `client_buffer_size`, `max_connections` or `write_timeout_ms`, which the staged binary's `--dump` must show before anything is installed or stopped. | Restore the setting; the updater will not install a configuration it cannot check. |
 | `Error: Failed to load config: …` | The staged LogWisp's `--check` refused `deploy/logwisp/aggregator.toml`; nothing is installed and the running LogWisp is untouched. | Fix the configuration the message names. |
-| `vif-router.service` stopped with status 78 | The router refused a flag or a `VIF_ROUTER_` variable, named in its one stop record (`journalctl -u vif-router`); the unit does not restart it. `vif-router settings` under the same variables shows the refusal without starting. | Fix router.env or the flag it names, then `sudo systemctl restart vif-router`. |
+| `vif-router.service` stopped with status 78 | The router refused a flag or a `VIF_ROUTER_` variable, named in its one stop record (`journalctl -u vif-router`); the unit does not restart it. `vif-router settings` under the same variables shows the refusal without starting. | Mend [`guest/vif-router.env`](guest/vif-router.env) in the repository, or the argument that gave the value (`--proxy-from`), and run `./deploy/update.sh router`, which takes a router stopped so and starts it. |
+| `vif-router.service is left stopped, as it was found` | An update of a router stopped with status 78 failed: that router ran nothing known good, so none is restored. The lines around it say why, and whether this revision's router was installed first. | Mend what they name and run `./deploy/update.sh router` again; with this revision's router installed, `sudo systemctl start vif-router.service`. |
 | `mv: unrecognized option '--exchange'` | `update-vif-wad.sh` swaps the wad in one exchange of names, which needs coreutils 9.5; an older `mv` refuses it before anything moves. | Update coreutils. |
 | `… must be disabled before the temporary build`, `containerd.service must be inactive …` | Docker is stopped, but a unit the build's cleanup would disable is enabled, or the distribution containerd runs without it. The node baseline keeps all three disabled. | `sudo systemctl disable --now docker.service docker.socket containerd.service` |
 | `K3s does not list … after its import` | containerd took the image, but its CRI plugin, which the kubelet asks, did not list it within 30 seconds; the line ends with `crictl`'s last answer. The router keeps the image it had. | `sudo grep 'Failed to handle' /var/lib/rancher/k3s/agent/containerd/containerd.log` names the cause; then `./deploy/update.sh image` again. |
