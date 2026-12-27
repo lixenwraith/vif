@@ -404,6 +404,10 @@ func TestADialerPastItsBudgetWritesOneLineAndOneCount(t *testing.T) {
 		}
 		report(errNotHosting)
 		report(errNotHosting)
+		for range 2 { // as a door that charges a ticket's subject reports it
+			report(&network.Refusal{Code: network.RefusalBudget, Reason: "this account has joined too often"})
+			report(spent(nil))
+		}
 		time.Sleep(parameter.NetworkAdmitWindow)
 		synctest.Wait()
 	})
@@ -432,9 +436,15 @@ func TestADialerPastItsBudgetWritesOneLineAndOneCount(t *testing.T) {
 		"watch dial not served: 192.0.2.3:1005: " + spent + "; retry in 1m0s, more 0",
 		"dial not admitted: " + errNotHosting.Error() + ", more 0",
 		"dial not admitted: " + errNotHosting.Error() + ", more 0",
+		"dial not admitted: this account has joined too often; retry in a minute, more 0",
+		"dial not admitted: " + spent + "; retry in 1m0s, more 0",
 		"dials not admitted: " + spent + ", more 2",
 		"dials not admitted: " + spent + ", more 2",
+		"dials not admitted: this account has joined too often, more 1",
+		"dials not admitted: " + spent + ", more 1",
 	}
+	slices.Sort(got) // windows that end at once are told in no order
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatalf("the records are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

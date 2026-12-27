@@ -2188,7 +2188,9 @@ func budgetTally(log *vlog.Log) func(error) bool {
 		if !errors.As(err, &refused) || refused.Code != network.RefusalBudget {
 			return false
 		}
-		var from link.BudgetKey
+		// A ticketed door charges whom the ticket names, which the error does not: its
+		// refusals are told apart by what was charged.
+		from := link.NameKey(refused.Reason)
 		if dial, ok := errors.AsType[*network.DialError](err); ok {
 			from = link.AddrKey(dial.Addr)
 		}
