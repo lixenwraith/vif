@@ -410,9 +410,12 @@ func (s *ParticleSystem) Update() {
 	}
 }
 
-// spawnRequested spawns a requested particle. Dust orbits the local cursor, so it
-// needs one, and a dark glyph carries no dust; a mote is dust at any level.
+// spawnRequested spawns a requested particle on a cell of the map. Dust orbits the local
+// cursor, so it needs one, and a dark glyph carries no dust; a mote is dust at any level.
 func (s *ParticleSystem) spawnRequested(e event.ParticleSpawnEntry) {
+	if !s.world.Positions.InBounds(vmath.Point{X: e.X, Y: e.Y}) {
+		return
+	}
 	if e.Behavior != component.ParticleDust {
 		s.spawnOne(e, 0, 0)
 		return

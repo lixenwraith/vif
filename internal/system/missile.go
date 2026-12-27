@@ -348,7 +348,7 @@ func (s *MissileSystem) resolveTarget(m *component.MissileComponent, missileX, m
 // --- Spawning ---
 
 func (s *MissileSystem) handleSpawnRequest(p *event.MissileSpawnRequestPayload) {
-	if p.Count <= 0 {
+	if p.Count <= 0 || p.Fault() != "" {
 		return
 	}
 

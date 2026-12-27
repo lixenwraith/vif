@@ -640,6 +640,10 @@ Reading and loading a scenario validates at least:
 - known event, guard, and action names;
 - every key and value, guard and action arguments and event payloads included, an
   enum field's name among its type's;
+- an event payload whose system can run what it says (`event.Faulted`): a missile request
+  with targets names hit entities and no more missiles than its stagger leaves flying, a
+  maze's rooms and their number fit some map, a route graph's footprint is one a body
+  steers by, its header on it, and a particle's cell is one some map has;
 - legal internal transitions, no actions on `Root`, and `reconcile` placement;
 - external-file cycles, illegal top-level content, and duplicate states;
 - macro definitions and what they invoke, placed by a file or not, argument
@@ -662,7 +666,9 @@ reads, or a `capture_vars` key, resolves against its trigger's event and a
 (`event 'EventSpeciesKilled' carries no number field 'specie'`), and a behavior
 spawn or cancel request's `program` names one of the scenario's programs. Every
 load checks, at startup, on a mid-run scenario change and for a scenario received
-on joining; nothing is checked per event.
+on joining; nothing is checked per event, but for what a payload's system can run: a
+variable or an origin sets a field after the load, so that system asks again of the map it
+runs on, and does nothing for a payload it cannot.
 
 A fault is one line (`dialect.Fault`): the file it sits in, the key path there
 and why (`main.toml: states.Boot.on_enter[1]: unknown action function

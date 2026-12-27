@@ -974,6 +974,9 @@ func (s *WallSystem) handleMazeSpawn(payload *event.MazeSpawnRequestPayload) {
 	}
 
 	config := s.world.Resources.Config
+	if payload.FaultOn(config.MapWidth, config.MapHeight) != "" {
+		return
+	}
 
 	mazeWidth := config.MapWidth / payload.CellWidth
 	mazeHeight := config.MapHeight / payload.CellHeight
@@ -984,6 +987,10 @@ func (s *WallSystem) handleMazeSpawn(payload *event.MazeSpawnRequestPayload) {
 
 	vis := orStone(payload.Visual)
 
+	// The generator's blocks are odd a side, and it stands a room three blocks or more
+	// across no nearer an edge than its third: one it has no blocks for is left to the
+	// clearing below
+	cols, rows := (mazeWidth-1)|1, (mazeHeight-1)|1
 	var rooms []maze.RoomSpec
 	for _, r := range payload.Rooms {
 		mCX := r.CenterX / payload.CellWidth
@@ -1003,6 +1010,9 @@ func (s *WallSystem) handleMazeSpawn(payload *event.MazeSpawnRequestPayload) {
 			}
 		}
 
+		if min(cols, rows) < 7 || mCX >= cols || mCY >= rows {
+			continue
+		}
 		rooms = append(rooms, maze.RoomSpec{
 			CenterX: mCX,
 			CenterY: mCY,
@@ -1016,7 +1026,7 @@ func (s *WallSystem) handleMazeSpawn(payload *event.MazeSpawnRequestPayload) {
 		Height:            mazeHeight,
 		Braiding:          payload.Braiding,
 		RemoveBorders:     !payload.Walled,
-		RoomCount:         payload.RoomCount,
+		RoomCount:         min(payload.RoomCount, payload.RoomsOn(config.MapWidth, config.MapHeight)),
 		Rooms:             rooms,
 		DefaultRoomWidth:  payload.DefaultRoomWidth / payload.CellWidth,
 		DefaultRoomHeight: payload.DefaultRoomHeight / payload.CellHeight,

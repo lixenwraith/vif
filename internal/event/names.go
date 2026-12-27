@@ -60,9 +60,17 @@ type Programmed interface {
 	NamedProgram() (name string, named bool)
 }
 
+// Faulted is implemented by a payload whose types hold more than its system runs: Fault
+// says what of it no run takes, "" when one may. Its handler asks as well, of the map it
+// runs on, since a variable or an origin sets a field after the load.
+type Faulted interface {
+	Fault() string
+}
+
 // AuthoredPayload makes event et's payload from raw, a table an author wrote, as
-// names spell its enum fields and a program among the programs they hold; a nil
-// raw is the zero payload, and an event that carries no payload takes none
+// names spell its enum fields and a program among the programs they hold, and as its
+// system runs one (Faulted); a nil raw is the zero payload, and an event that carries
+// no payload takes none
 func AuthoredPayload(names *dialect.Names, et EventType, raw any) (any, error) {
 	payload := NewPayloadStruct(et)
 	switch {
@@ -80,6 +88,11 @@ func AuthoredPayload(names *dialect.Names, et EventType, raw any) (any, error) {
 				return nil, fmt.Errorf("payload for event '%s': program %q is not one of the scenario's behavior programs",
 					GetEventName(et), name)
 			}
+		}
+	}
+	if p, ok := payload.(Faulted); ok {
+		if fault := p.Fault(); fault != "" {
+			return nil, fmt.Errorf("payload for event '%s': %s", GetEventName(et), fault)
 		}
 	}
 	return payload, nil

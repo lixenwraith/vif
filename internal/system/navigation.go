@@ -370,12 +370,6 @@ func (s *NavigationSystem) derive(t *navTier) {
 // maxTiers is the most tiers a run keeps: one cell's, the eye's and one a species
 const maxTiers = 2 + int(component.SpeciesMax)
 
-// validBody reports whether a footprint is one a body can have: its header on it,
-// and no larger than the largest a data species may declare
-func validBody(f vmath.Footprint) bool {
-	return f.Valid() && f.Width <= parameter.BehaviorFootprintMax && f.Height <= parameter.BehaviorFootprintMax
-}
-
 // bodyOf is the footprint a navigator declares, one cell when it declares none
 func bodyOf(nav *component.NavigationComponent) vmath.Footprint {
 	if nav.Footprint.Valid() {
@@ -1126,7 +1120,7 @@ func (s *NavigationSystem) rebuildEvery() int {
 // handleRouteGraphRequest computes a route graph for a gateway-target pair
 // Resolves target position from TargetResource or TargetAnchor fallback
 func (s *NavigationSystem) handleRouteGraphRequest(payload *event.RouteGraphRequestPayload) {
-	if len(s.tiers) == 0 {
+	if len(s.tiers) == 0 || payload.Fault() != "" {
 		return
 	}
 	s.applyWalls()
@@ -1138,9 +1132,7 @@ func (s *NavigationSystem) handleRouteGraphRequest(payload *event.RouteGraphRequ
 
 	foot := eyeFootprint
 	if payload.Footprint != (vmath.Footprint{}) {
-		if foot = payload.Footprint; !validBody(foot) {
-			return
-		}
+		foot = payload.Footprint
 	}
 	rg := s.computeRouteGraph(payload.SourceX, payload.SourceY, targetX, targetY, foot)
 	replacing := s.world.Resources.RouteGraph.Get(payload.RouteGraphID) != nil
@@ -1374,7 +1366,7 @@ func (snap *navSnapshot) bodies(gateways int) ([]vmath.Footprint, error) {
 		if !slices.Contains(feet, foot) {
 			feet = append(feet, foot)
 		}
-		return validBody(foot) && len(feet) <= maxTiers
+		return event.SteeredBody(foot) && len(feet) <= maxTiers
 	}
 	for _, phase := range snap.Groups {
 		if phase.GroupID >= component.MaxTargetGroups+parameter.MaxPlayers {

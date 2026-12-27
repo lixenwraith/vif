@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/fsm"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vmath"
 )
 
 // boundsBatch is one peer's committed epoch carrying n artifacts that all apply at
@@ -926,6 +927,106 @@ func FuzzAPeersCrossingAppliesOrIsRefused(f *testing.F) {
 			c.cross(t, et, from(host, et), payload)
 			c.tick(t, 2)
 		}
+		c.tick(t, 8)
+	})
+}
+
+// TestASystemRefusesTheAuthoredPayloadItCannotRun: a volley with targets and no hit
+// entities, or more missiles than its stagger leaves flying, a maze with a room off its
+// map or larger than any, a route graph for no body that steers and a particle off the map
+// each make nothing, where what stands at the bound is made.
+func TestASystemRefusesTheAuthoredPayloadItCannotRun(t *testing.T) {
+	t.Parallel()
+	config := newCrossedWorld(t, 1).world.Resources.Config
+	w, h := config.MapWidth, config.MapHeight
+	const volley = int(1 / parameter.MissileStaggerFactor)
+	room := func(r event.MazeRoomSpec) *event.MazeSpawnRequestPayload {
+		return &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{r}}
+	}
+	graph := func(foot vmath.Footprint) *event.RouteGraphRequestPayload {
+		return &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: foot}
+	}
+	aimed := []core.Entity{1}
+	for name, tc := range map[string]struct {
+		et      event.EventType
+		payload any
+		made    int
+	}{
+		"a volley at its target":         {event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: aimed, HitEntities: aimed, OriginX: 5, OriginY: 5, Count: volley}, volley},
+		"a volley with no hit entity":    {event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: aimed, Count: 1}, 0},
+		"a volley past its stagger":      {event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: aimed, HitEntities: aimed, Count: volley + 1}, 0},
+		"a maze with a room at its edge": {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: w - 1, CenterY: h - 1, Width: parameter.MaxMapWidth, Height: parameter.MaxMapHeight}), 1},
+		"a maze with a room past it":     {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: w, CenterY: 5}), 0},
+		"a maze with a room above it":    {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: 5, CenterY: -1}), 0},
+		"a maze with a room too wide":    {event.EventMazeSpawnRequest, room(event.MazeRoomSpec{CenterX: 5, CenterY: 5, Width: parameter.MaxMapWidth + 1}), 0},
+		"a maze of a default too tall":   {event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, DefaultRoomHeight: parameter.MaxMapHeight + 1}, 0},
+		"a maze of rooms past counting":  {event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: math.MaxInt}, 0},
+		"a graph for a body":             {event.EventRouteGraphRequest, graph(vmath.Footprint{Width: 3, Height: 2, HeaderX: 2, HeaderY: 1}), 1},
+		"a graph with its header off it": {event.EventRouteGraphRequest, graph(vmath.Footprint{Width: 3, Height: 2, HeaderX: 3, HeaderY: 1}), 0},
+		"a graph for a body too wide":    {event.EventRouteGraphRequest, graph(vmath.Footprint{Width: parameter.BehaviorFootprintMax + 1, Height: 1}), 0},
+		"a particle in the last cell":    {event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleBlossom, X: w - 1, Y: h - 1}, 1},
+		"a particle past the right edge": {event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleBlossom, X: w, Y: h - 1}, 0},
+		"a particle above the map":       {event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleBlossom, X: 5, Y: -1}, 0},
+	} {
+		c := newCrossedWorld(t, 1)
+		mazes := 0
+		c.sched.SetDispatchTap(func(ev event.GameEvent) {
+			if ev.Type == event.EventMazeSpawned {
+				mazes++
+			}
+		})
+		c.world.PushEventFull(tc.et, tc.payload, event.OriginSystem, core.DomainPlayer)
+		c.sched.Settle()
+		graphs := 0
+		if c.world.Resources.RouteGraph.Get(9) != nil {
+			graphs = 1
+		}
+		if made := c.world.Components.Missile.CountEntities() + mazes + graphs + c.world.Components.Particle.CountEntities(); made != tc.made {
+			t.Errorf("%s made %d, want %d", name, made, tc.made)
+		}
+	}
+}
+
+// FuzzAnAuthoredPayloadRunsOrIsRefused: whatever a scenario writes in a payload its
+// types take, the system that answers it runs or refuses it, and the world ticks on: a
+// volley, a maze, a route graph and a particle, each its place among them and its bytes.
+func FuzzAnAuthoredPayloadRunsOrIsRefused(f *testing.F) {
+	types := []event.EventType{event.EventMissileSpawnRequest, event.EventMazeSpawnRequest, event.EventRouteGraphRequest, event.EventParticleSpawnOne}
+	event.EnsureRegistry()
+	for _, seed := range []struct {
+		et      event.EventType
+		payload any
+	}{
+		{event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: []core.Entity{1}, HitEntities: []core.Entity{1}, OwnerEntity: 1, OriginX: 5, OriginY: 5, Count: 3}},
+		{event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Targets: []core.Entity{1}, Count: 1}},
+		{event.EventMissileSpawnRequest, &event.MissileSpawnRequestPayload{Count: math.MaxInt}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: 2, Rooms: []event.MazeRoomSpec{{CenterX: 40, CenterY: 18, Width: 15, Height: 9}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 1, CellHeight: 1, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 1 << 20, CenterY: 5}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 5, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 79, CenterY: 18}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 25, CellHeight: 3, RoomCount: 1, Rooms: []event.MazeRoomSpec{{CenterX: 40, CenterY: 18}}}},
+		{event.EventMazeSpawnRequest, &event.MazeSpawnRequestPayload{CellWidth: 1, CellHeight: 1, RoomCount: math.MaxInt, DefaultRoomWidth: math.MaxInt}},
+		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1}}},
+		{event.EventRouteGraphRequest, &event.RouteGraphRequestPayload{SourceX: 5, SourceY: 5, RouteGraphID: 9, Footprint: vmath.Footprint{Width: 3, Height: 2, HeaderX: 1 << 40, HeaderY: -1}}},
+		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDecay, X: 5, Y: 5, Char: 'a'}},
+		{event.EventParticleSpawnOne, &event.ParticleSpawnPayload{Behavior: component.ParticleDust, X: 1 << 40, Y: 5, Level: component.GlyphBright}},
+	} {
+		frame, encErr := event.NewWireFrame(event.GameEvent{Type: seed.et, Payload: seed.payload})
+		if encErr != "" {
+			f.Fatalf("encode %s: %s", event.GetEventName(seed.et), encErr)
+		}
+		f.Add(uint8(slices.Index(types, seed.et)), frame.Payload)
+	}
+	f.Fuzz(func(t *testing.T, which uint8, data []byte) {
+		et := types[int(which)%len(types)]
+		payload, err := event.DecodePayload(et, data)
+		if err != nil || payload == nil {
+			return
+		}
+		c, domain := newCrossedWorld(t, 1), core.DomainShared
+		if event.ClassOf(et) == event.ClassLocal {
+			domain = core.DomainPlayer
+		}
+		c.world.PushEventFull(et, payload, event.OriginSystem, domain)
 		c.tick(t, 8)
 	})
 }
