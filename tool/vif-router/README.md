@@ -435,8 +435,8 @@ room's places, bound it beside the bytes: a player on a pod holds two, and one o
 door, a spectator, a door's control connection and a connection of the API's one each;
 past them the API closes the next. A connection is held to its charge: the kernel
 keeps 64 KiB unsent for each (`socketBuffer`), and a splice ends once a write to one end
-stalls ten seconds, or the writes to it have waited twenty in all, less the time it had
-nothing to send. The charges but a door's window are readings, taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+stalls ten seconds, or once the writes to it have waited twenty more than an end reading
+12.8 KiB/s would have them, the slowest a door sends a scenario at. The charges but a door's window are readings, taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
 TestWhatTheRouterHoldsOfWhatItCarries -v`, which fails where one holds a sixteenth
 more than it is charged. A change of an eighth of the ceiling is recorded (`router
 limits`), and one of what bounds it once a minute at most.

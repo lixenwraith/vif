@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -101,8 +101,9 @@ func (c written) SetWriteDeadline(time.Time) error { return nil }
 // is one header, taken to its last byte and no further, naming one address a budget is
 // keyed on or the peer itself; or it is refused and names nobody, as a header cut short is.
 func FuzzAProxyHeaderIsTakenWholeOrRefused(f *testing.F) {
-	for _, h := range proxyHeaders() {
-		f.Add(append(slices.Clone(h.header), "rest"...))
+	headers := proxyHeaders()
+	for _, name := range slices.Sorted(maps.Keys(headers)) { // a seed's number names one header
+		f.Add(append(slices.Clone(headers[name].header), "rest"...))
 	}
 	peer := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 9}
 	read := func(input []byte) (src net.Addr, left int, err error) {
@@ -155,12 +156,10 @@ func FuzzARouteFrameNamesOneSessionOrNone(f *testing.F) {
 		_ = link.NewMessage(kind, []byte(payload)).Encode(&b)
 		return b.Bytes()
 	}
-	publication := fmt.Sprintf(`{"session":"match","protocol":%d}`, network.ProtocolVersion)
 	for _, input := range [][]byte{
 		frame(network.MsgSessionRoute, routedID),
 		append(frame(network.MsgSessionRoute, routedID), "ping"...),
 		frame(network.MsgSessionWatch, routedID),
-		frame(network.MsgSessionPublish, publication),
 		frame(network.MsgEvent, routedID),
 		frame(network.MsgSessionRoute, routedID+"\n"),
 		frame(network.MsgSessionRoute, strings.ToUpper(routedID)),

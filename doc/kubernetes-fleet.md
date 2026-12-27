@@ -331,10 +331,11 @@ their players reading nothing while the pod sends:
 1,000                 not read                 68 and 132     136 and 138  268 and 173
 ```
 
-What is left is the receive buffer of the pod's side, which goes with the splice, thirty
-seconds after its player stopped at most. 1,000 joins of a 200 kB world opened in the
-same 0.35 s; on a real link 64 KiB should cost that world no round trip, which no
-reading here shows.
+What is left is the receive buffer of the pod's side, which goes with the splice, twenty
+seconds after its player stopped reading, and within a minute of one reading at half
+the rate a splice allows (`spliceRate`, 12.8 KiB/s). 1,000 joins of a 200 kB world
+opened in the same 0.35 s; on a real link 64 KiB should cost that world no round trip,
+which no reading here shows.
 
 A watched session costs the router its copy of the feed beside its spectators: the
 reader's 16 KiB, the newest starting point and the records since, 128 at most. The

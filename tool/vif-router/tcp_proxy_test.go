@@ -1549,9 +1549,9 @@ func TestAFarEndsWordsReachARecordAsOnePrintableLine(t *testing.T) {
 
 // TestASpliceEndsOnceItsFarEndReadsTooLittle: a far end that stops reading ends its
 // splice in spliceStall, and one that takes a batch at a time, the writes after each wait
-// at once as on a socket or a door's stream, once its waits come to spliceCrawl; one on a
-// slow link, which takes a joiner's world in its time and keeps up with the frames that
-// follow, keeps its splice however many worlds come.
+// at once as on a socket or a door's stream, once its waits come to spliceCrawl more than
+// spliceRate has them; one on a slow link, which takes the longest scenario, or a joiner's
+// worlds and the frames that follow, in its time, keeps its splice.
 func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 	const linkRate = loadBurst / 10 // bytes a second: a joiner's world in ten
 	always := func(pod net.Conn) error {
@@ -1561,6 +1561,15 @@ func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 			}
 		}
 		return nil
+	}
+	atLinkRate := func(client net.Conn) error {
+		for p := make([]byte, spliceBuffer); ; {
+			n, err := client.Read(p)
+			if err != nil {
+				return err
+			}
+			time.Sleep(time.Duration(n) * time.Second / linkRate)
+		}
 	}
 	for name, tc := range map[string]struct {
 		sends func(pod net.Conn) error
@@ -1584,7 +1593,11 @@ func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 					}
 				}
 			},
-			ends: spliceCrawl,
+			ends: 2 * spliceCrawl, // half of spliceRate, so half of each wait counts
+		},
+		"a slow link that takes the longest scenario": {
+			sends: func(pod net.Conn) error { _, err := pod.Write(make([]byte, parameter.ScenarioMaxBytes)); return err },
+			reads: atLinkRate,
 		},
 		"a slow link that keeps up": {
 			sends: func(pod net.Conn) error {
@@ -1601,15 +1614,7 @@ func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
 				}
 				return nil
 			},
-			reads: func(client net.Conn) error {
-				for p := make([]byte, spliceBuffer); ; {
-					n, err := client.Read(p)
-					if err != nil {
-						return err
-					}
-					time.Sleep(time.Duration(n) * time.Second / linkRate)
-				}
-			},
+			reads: atLinkRate,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

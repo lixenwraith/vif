@@ -41,10 +41,12 @@ const (
 	// spliceStall bounds one write, so a peer that stopped reading ends its splice
 	// rather than holding it, and its session's ceiling, while TCP retransmits.
 	spliceStall = 10 * time.Second
-	// spliceCrawl bounds what the writes toward one side wait in all, for a peer that
-	// reads a little at a time and keeps every buffer full: twice what a joiner's world
-	// may take to cross (parameter.NetworkJoinCatchUpTicks).
+	// spliceCrawl bounds what the writes toward one side wait past the time what they
+	// carry takes at spliceRate, bytes a second, for a peer that reads a little at a time and
+	// keeps every buffer full. That rate is the slowest a door sends a scenario at, a 64 KiB
+	// chunk within its handshake's timeout, so a joiner on a slow link takes one of any size.
 	spliceCrawl = 2 * spliceStall
+	spliceRate  = 64 << 10 / int64(routeTimeout/time.Second)
 	// podDialTimeout bounds the connect to a pod the lookup found ready.
 	podDialTimeout = 2 * time.Second
 	// spliceBuffer is what each direction of a splice copies through, held for the
@@ -253,9 +255,9 @@ func plain(err error) string {
 
 // tcpRouter is the native front door: one port for every session, which places a
 // connection by the name its dialer sends before reading, on a pod or on a door a
-// run published through it (tunnels). It reads that one frame and nothing after
-// it, and the browser route places its streams with it too; see
-// doc/kubernetes-fleet.md §9.
+// run published through it (tunnels), relays the door's one question and the dial's
+// answer (exchange) and copies bytes from there. The browser route places its streams
+// with it too; see doc/kubernetes-fleet.md §9.
 type tcpRouter struct {
 	sessions  sessionAllocator
 	holds     *holds
@@ -848,11 +850,11 @@ func splice(client, upstream net.Conn, log *slog.Logger) (in, out int64) {
 
 // stallBounded bounds how long its writes wait for room: each by spliceStall, and all by
 // spliceCrawl. A wait lets the next few writes through at once however slowly the far
-// end reads, so what counts back from the waits is the time between writes, when the
-// splice had nothing to send.
+// end reads, so what counts back from the waits is what they carried, at spliceRate, and
+// the time between writes, when the splice had nothing to send.
 type stallBounded struct {
 	net.Conn
-	waited time.Duration // what the writes waited, less the time between them
+	waited time.Duration // what the writes waited, less what counts back
 	last   time.Time     // when the last write returned
 }
 
@@ -862,6 +864,6 @@ func (s *stallBounded) Write(p []byte) (int, error) {
 	_ = s.SetWriteDeadline(began.Add(min(spliceStall, spliceCrawl-s.waited)))
 	n, err := s.Conn.Write(p)
 	s.last = time.Now()
-	s.waited += s.last.Sub(began)
+	s.waited = max(s.waited+s.last.Sub(began)-time.Duration(int64(n)*int64(time.Second)/spliceRate), 0)
 	return n, err
 }
