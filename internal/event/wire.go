@@ -114,12 +114,14 @@ type ScheduledWireFrame struct {
 
 // WireBatch closes one participant's production epoch, even an empty one. Source
 // and ProducedTick name the epoch, so a copy arriving by a second mesh path is
-// recognized; a receiver in another Run has no tick for the frames and refuses it.
+// recognized; a receiver in another Run has no tick for the frames, and one under
+// another Term follows another host than made or committed them: each refuses it.
 // Hops counts links since the copy's origin, its producer or the authority that
 // committed it, and bounds relay loops; Committed marks the authority's copy.
 type WireBatch struct {
 	Frames       []ScheduledWireFrame
 	Run          uint64
+	Term         uint64
 	ProducedTick uint64
 	Source       uint32
 	Hops         uint8
@@ -202,6 +204,7 @@ func EncodeWireBatch(batch WireBatch) ([]byte, error) {
 	b := append(make([]byte, 0, size), flags)
 	b = binary.AppendUvarint(b, uint64(batch.Source))
 	b = binary.AppendUvarint(b, batch.Run)
+	b = binary.AppendUvarint(b, batch.Term)
 	b = binary.AppendUvarint(b, batch.ProducedTick)
 	b = append(b, batch.Hops)
 	b = binary.AppendVarint(b, batch.Age)
@@ -236,6 +239,7 @@ func DecodeWireBatch(b []byte) (WireBatch, error) {
 	source := r.uvarint()
 	out.Source = uint32(source)
 	out.Run = r.uvarint()
+	out.Term = r.uvarint()
 	out.ProducedTick = r.uvarint()
 	out.Hops = r.u8()
 	out.Age = r.varint()

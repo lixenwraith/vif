@@ -2097,22 +2097,6 @@ second's come at one moment, and both may host, each a game of its own. Shown on
 walk's model (`FuzzAWalkEndsWithOneHostAGroup`), whose promise it does not break: each
 takes its own term.
 
-### Have an epoch name the term it was committed under
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/event/wire.go` (`WireBatch`), `internal/system/network.go`
-  (`otherRun`, `mayBring`, `adoptRelay`), `internal/network/protocol.go`
-- Guide: [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity),
-  [Services §8](services-and-networking.md#8-wire-frame-and-session-messages)
-
-A correction, a manifest and a record name their authority term; an epoch and an owner
-sync name their game (`Run`) alone, so a run knows its host's copies by the link they
-came on. A relay that went over to a host the run does not follow is let go as the next
-index it sends names a later term, a correction's cadence after that host's first
-epochs. The term beside `Run`, stamped as a batch is committed and read where `Run` is,
-holds from the first. It moves `ProtocolVersion`.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3

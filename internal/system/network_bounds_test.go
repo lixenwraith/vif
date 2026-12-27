@@ -37,7 +37,7 @@ func boundsBatch(t *testing.T, source uint32, produced, applyTick uint64, n, pad
 			ApplyTick: applyTick,
 		})
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1,
 		Frames: frames, Source: source, ProducedTick: produced, Committed: true,
 	})
 	if err != nil {
@@ -429,7 +429,7 @@ func (c *crossedWorld) cross(t *testing.T, et event.EventType, source uint32, pa
 		tag = core.DomainShared
 	}
 	c.seq++
-	body, err := event.EncodeWireBatch(event.WireBatch{Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
 		Frames: []event.ScheduledWireFrame{{Frame: event.WireFrame{Event: et, Domain: tag, Payload: payload, Seq: c.seq}, ApplyTick: at}}})
 	if err != nil {
 		t.Fatal(err)

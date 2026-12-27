@@ -991,7 +991,7 @@ The approaches are in three batches, and §5 orders them.
   to 151, the envelope first and the payload after it; the tower's epochs and
   syncs at 16 players are read in §3.1 and §3.3.
 - In: the envelope (protocol 23). A `WireFrame` names its event by registry index
-  and its domain by value; the batch is a flag byte, source, run, produced tick,
+  and its domain by value; the batch is a flag byte, source, run, term, produced tick,
   hops, age and frame count, each frame its event, a flag byte holding the domain,
   its sequence and apply tick as varint deltas from the frame before (the first
   apply tick from the produced tick) and its payload behind a length. The payload

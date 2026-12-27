@@ -720,10 +720,13 @@ link too. A departure, or a join given up, clears the record, but one named whil
 departure was still to apply is its next holder's and stays; none is made for a place
 away until its return names one. A run forgets a relay that departed as its way up too,
 since the identity may be another's next, and one that turns out to follow it (Services
-§9). A link whose index, request or correction names a term the run was not handed
-is no way up either (`NetworkSystem.LetGo`), until a record moves the run or that
-participant's place ends, since an epoch names no term
-([todo](todo.md#have-an-epoch-name-the-term-it-was-committed-under)).
+§9). An epoch and an owner sync name the authority's term they were made or committed
+under beside their run (`WireBatch.Term`), and one of another is refused
+(`NetworkSystem.otherTerm`): a host that split off is no producer here, and what a
+survivor had on its way it sends its next host again (§3.5). A link that brings a later
+term than the run was handed, the way up's epoch or a correction's artifact, is no way
+up any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's
+place ends.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
