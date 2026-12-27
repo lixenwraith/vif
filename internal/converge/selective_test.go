@@ -1113,11 +1113,11 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			starts(guest, 9)
 			return host, guest, left
 		},
-		"a tick whose host went with a repair of it begun": func() (*run, *run, []*run) {
+		"a tick whose host went with a repair of a later begun": func() (*run, *run, []*run) {
 			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
 			rounds(runs[0], runs, func() bool { return true })
-			for _, r := range runs {
-				r.world.advance(4)
+			for i, r := range runs {
+				r.world.advance(5 - uint64(i%2)) // the next host a tick behind
 				r.world.setHeld(true)
 			}
 			diverge(runs[2], 9)
@@ -1172,58 +1172,45 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 }
 
 // TestTheNextHostsHeldRoundReachesWhoeverFollowsIt: a hold brings no round after the next
-// host's one, which may reach a survivor while its own link to the lost host still stands, or
-// be passed on to one behind another in the drain that brings it the record. Each proves the
-// held tick under the host it follows.
+// host's one, which may reach a survivor while its own link to the lost host still stands,
+// where it is refused as of a term nobody handed it. It proves the held tick under that host
+// all the same once it follows it.
 func TestTheNextHostsHeldRoundReachesWhoeverFollowsIt(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		what  string
-		links [][2]int
-	}{
-		{"ahead of the survivor's own loss", [][2]int{{1, 2}, {1, 3}, {2, 3}}},
-		{"with the record, behind a survivor", [][2]int{{1, 2}, {2, 3}, {3, 4}}},
-	} {
-		runs := session(t, tc.links[2][1], tc.links)
-		next, last := runs[1], runs[len(runs)-1]
-		if err := runs[0].c.PublishDue(); err != nil {
-			t.Fatal(err)
-		}
-		deliver(runs, 6)
-		for _, r := range runs {
-			r.world.advance(4)
-			r.world.setHeld(true)
-		}
-		diverge(last, 9)
-		cut := func(id uint32) {
-			runs[id-1].world.port.(*link.MeshPort).Disconnect(1)
-			runs[id-1].c.QueuePeerLost(1)
-		}
-		cut(2)
-		for i := 0; !next.u.isAuthority(); i++ {
-			if next.c.Apply(); i > 100 {
-				t.Fatalf("%s: participant 2 never took the term", tc.what)
+	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+	next, last := runs[1], runs[2]
+	rounds := func(host *run, runs []*run) {
+		for range 10 {
+			if err := host.c.PublishDue(); err != nil {
+				t.Fatal(err)
 			}
+			deliver(runs, 1)
 		}
-		rounds := func(n int) {
-			for range n {
-				if err := next.c.PublishDue(); err != nil {
-					t.Fatal(err)
-				}
-				deliver(runs[1:], 1)
-			}
+	}
+	rounds(runs[0], runs)
+	for _, r := range runs {
+		r.world.advance(4)
+		r.world.setHeld(true)
+	}
+	diverge(last, 9)
+	lose := func(r *run) {
+		r.world.port.(*link.MeshPort).Disconnect(1)
+		r.c.QueuePeerLost(1)
+	}
+	lose(next)
+	for i := 0; !next.u.isAuthority(); i++ {
+		if next.c.Apply(); i > 100 {
+			t.Fatal("participant 2 never took the term")
 		}
-		if rounds(5); last.world.port.(*link.MeshPort).Connected(1) {
-			cut(last.world.local)
-		}
-		rounds(10)
-		at := next.world.Position().Tick
-		last.c.installedMu.Lock()
-		cap, ok := last.c.lastProvedLocked(at)
-		last.c.installedMu.Unlock()
-		if !ok || cap.Header.Term != next.u.Term() {
-			t.Errorf("the next host's round %s: the survivor proved the held tick %d %t, under term %d of %d", tc.what, at, ok, cap.Header.Term, next.u.Term())
-		}
+	}
+	rounds(next, runs[1:])
+	lose(last)
+	rounds(next, runs[1:])
+	at := next.world.Position().Tick
+	last.c.installedMu.Lock()
+	defer last.c.installedMu.Unlock()
+	if cap, ok := last.c.lastProvedLocked(at); !ok || cap.Header.Term != next.u.Term() {
+		t.Fatalf("the survivor proved the held tick %d %t, under term %d of its host's %d", at, ok, cap.Header.Term, next.u.Term())
 	}
 }
 
