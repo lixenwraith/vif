@@ -687,6 +687,7 @@ func TestAnArrivalAResetInterruptedIsCrossedAgain(t *testing.T) {
 		Record: &event.CursorRecord{Charges: []int{0, 3}, Energy: 4321}}
 	left := event.ParticipantDepartedPayload{Participant: 7, Slot: 2}
 	joins, lost := event.ParticipantJoinedPayload{Participant: 9, Slot: 4}, event.ParticipantDepartedPayload{Participant: 9, Slot: 4}
+	holder, seat := event.ParticipantJoinedPayload{Participant: 11, Slot: 5}, event.ParticipantJoinedPayload{Participant: 10, Slot: 6, Holder: 11}
 	cross := func(net *NetworkSystem, t event.EventType, p any) {
 		net.schedule(event.GameEvent{Type: t, Payload: p, Origin: event.OriginSession, Domain: core.DomainPlayer})
 	}
@@ -749,6 +750,10 @@ func TestAnArrivalAResetInterruptedIsCrossedAgain(t *testing.T) {
 			cross(net, event.EventParticipantJoined, &joins)
 			cross(net, event.EventParticipantDeparted, &lost)
 		}, want: []any{joins, lost}},
+		"a seat's, behind its holder's of a later number": {interrupted: func(_ *engine.World, net *NetworkSystem) {
+			cross(net, event.EventParticipantJoined, &holder)
+			cross(net, event.EventParticipantJoined, &seat)
+		}, want: []any{holder, seat}},
 		"applied already": {interrupted: func(w *engine.World, net *NetworkSystem) {
 			scheduled(w, net)
 			net.applyDue(net.lastApplyTick)

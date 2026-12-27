@@ -1664,7 +1664,7 @@ func (u *Authority) onReport(from uint32, body []byte) {
 	if opens {
 		u.beginSuccession(rep.Lost)
 	}
-	u.takeBack(rep)
+	u.takeBack(from, rep)
 	if rep.Term == held && holder == local {
 		u.corrections.owesRound(from) // which refused whatever came down it ahead of the record
 	}
@@ -1676,11 +1676,15 @@ func (u *Authority) onReport(from uint32, body []byte) {
 // authors once its departure had crossed, the floor's or its lost link's, or whose arrival
 // went with the lost authority, its place back over the link it holds now, as a key's
 // return would.
-func (u *Authority) takeBack(rep network.AuthorityReport) {
+func (u *Authority) takeBack(from uint32, rep network.AuthorityReport) {
 	u.mu.Lock()
 	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term
 	u.mu.Unlock()
-	if !hosts || !u.inst.CrossReturn(rep.From, rep.Back) {
+	on := rep.From // whose link, or its relay's, may have gone while the report was queued
+	if rep.Via != 0 {
+		on = link.PeerID(from)
+	}
+	if !hosts || !u.linked(on) || !u.inst.CrossReturn(rep.From, rep.Back) {
 		return
 	}
 	u.RestoreReachable(rep.From)

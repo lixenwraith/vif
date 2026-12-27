@@ -144,6 +144,72 @@ func (behind) WayUp(uint32) bool       { return false }
 func (behind) Carrier(uint32) uint32   { return 0 }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
 
+// leaving is a network system whose barrier holds a departure of each participant named,
+// one dropped's a dismissal, and none of anyone else's changes: a Wraith's place waits,
+// and so will theirs.
+type leaving struct {
+	behind
+	m       *Membership
+	ids     []uint32
+	dropped uint32
+}
+
+func (l *leaving) Gone(id uint32) bool {
+	return id == l.dropped || slices.Contains(l.ids, id) || slices.ContainsFunc(l.m.worldRosterLocked(), func(p network.RosterEntry) bool {
+		return p.Away && p.ID == link.PeerID(id)
+	})
+}
+func (l *leaving) Waits(id uint32) bool { return id != l.dropped && l.Gone(id) }
+
+// TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt: a participant given its place back brings
+// the seats its departure takes, or took, one that arrived since included, and not one that
+// left before it, whose run ended, or that it dropped. A place a dial has taken back, or
+// one promised to a newcomer, is not given.
+func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
+	t.Parallel()
+	const live = -1
+	for name, tc := range map[string]struct {
+		person, seat, late, before time.Duration
+		departs                    bool
+		dropped                    uint32
+		held                       func(*Membership)
+		want                       []uint32
+	}{
+		"away":                                   {person: 4 * time.Second, seat: 4 * time.Second, late: time.Second, before: 9 * time.Second, want: []uint32{2, 3, 4}},
+		"its departure to apply":                 {person: live, seat: live, late: live, before: time.Second, departs: true, want: []uint32{2, 3, 4}},
+		"its departure to apply, a seat dropped": {person: live, seat: live, late: live, before: time.Second, departs: true, dropped: 3, want: []uint32{2, 4}},
+		"in play":                                {person: live, seat: live, late: live, before: time.Second},
+		"taken back by a dial":                   {person: 4 * time.Second, held: func(m *Membership) { m.returning = map[link.PeerID]returnPlace{2: {}} }},
+		"promised to a newcomer":                 {person: 4 * time.Second, held: func(m *Membership) { m.yielding = 2 }},
+	} {
+		m := wraithWorld(
+			component.CursorComponent{Slot: 1, PeerID: 2},
+			component.CursorComponent{Slot: 2, PeerID: 3, Holder: 2},
+			component.CursorComponent{Slot: 3, PeerID: 4, Holder: 2},
+			component.CursorComponent{Slot: 4, PeerID: 5, Holder: 2},
+		)(tc.person, tc.seat, tc.late, tc.before)
+		m.sessionRoster = m.worldRosterLocked()
+		barrier := &leaving{m: m, dropped: tc.dropped}
+		if tc.departs {
+			barrier.ids = []uint32{2}
+		}
+		m.world.AddSystem(barrier, engine.SystemProfile{})
+		if tc.held != nil {
+			tc.held(m)
+		}
+		back := m.CrossReturn(2, nil)
+		var got []uint32
+		for _, ev := range m.world.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.ParticipantJoinedPayload); ok {
+				got = append(got, p.Participant)
+			}
+		}
+		if !slices.Equal(got, tc.want) || back != (len(tc.want) != 0) {
+			t.Errorf("a place %s: given back %t, arrivals crossed for %v; want %v", name, back, got, tc.want)
+		}
+	}
+}
+
 // TestAPinnedForkTakesAlongThePeopleBehindIt: whom a fork from a pinned session takes
 // along is each person behind it at a -relay door it serves, linked to it or one
 // whose artifacts it passes on: not the host it lost, the relay it came in through, a

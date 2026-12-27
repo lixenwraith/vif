@@ -789,19 +789,18 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 }
 
 // holderGone reports a seat's holder away, or dismissed, by Shared state alone: a seat
-// arriving behind its departure waits with it, or goes. One whose own arrival is due in
-// this tick or a new game is rebuilding is here, and an authority may hold no cursor.
+// arriving behind its departure waits with it, or goes. A holder's arrival is crossed
+// ahead of its seats', one a new game is rebuilding is here, and the first host may hold
+// seats and no cursor.
 func (s *NetworkSystem) holderGone(holder uint32) (gone, dismissed bool) {
 	d := s.dueFor(holder)
 	switch {
-	case holder == 0 || d.arrivals > 0:
-		return false, false
 	case d.left:
 		return true, d.dismissed
-	case d.spawning || s.world.Resources.Player.Restores(holder):
+	case holder == 0 || d.spawning || s.world.Resources.Player.Restores(holder):
 		return false, false
 	}
-	dismissed = holder != s.authorityParticipant()
+	dismissed = holder != engine.CoordinatorParticipant
 	s.world.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
 		if c.PeerID == holder {
 			gone, dismissed = s.world.Components.Wraith.HasEntity(e), false
@@ -1037,8 +1036,21 @@ func (s *NetworkSystem) Gone(participant uint32) bool {
 	if _, back := s.arrivalScheduled(participant); back {
 		return false
 	}
+	if arrives, departs, _ := s.kept(participant); arrives || departs {
+		return departs
+	}
 	_, leaving := s.rosterBehind(participant)
 	return leaving || s.away(participant)
+}
+
+// kept is the last roster change of participant's a reset interrupted, for the new game to
+// cross again as it first closes a tick, which one that waits for its host's press does late.
+func (s *NetworkSystem) kept(participant uint32) (arrives, departs, dismissed bool) {
+	if int(participant) < 0 || int(participant) >= len(s.lost) {
+		return false, false, false
+	}
+	l := s.lost[participant]
+	return l.arrived && !l.crossed, l.crossed, l.crossed && l.how.Dismissed
 }
 
 // Waits reports a participant whose place waits for it, or will once the departure
@@ -1046,6 +1058,9 @@ func (s *NetworkSystem) Gone(participant uint32) bool {
 // a dismissal. Caller holds the world lock.
 func (s *NetworkSystem) Waits(participant uint32) bool {
 	arrival, departure := s.rosterBehind(participant)
+	if arrives, departs, dismissed := s.kept(participant); !arrival && !departure && (arrives || departs) {
+		return departs && !dismissed
+	}
 	return !arrival && !departure && s.away(participant) || slices.Contains(s.Departing(), participant)
 }
 
@@ -2123,8 +2138,10 @@ func (s *NetworkSystem) releaseUnplaced() {
 	for id := range s.rosterDue {
 		if d := &s.rosterDue[id]; d.spawning && d.left && !d.dismissed && s.world.Resources.Player.Slot(d.slot) == 0 &&
 			!s.world.Resources.Player.Restores(uint32(id)) {
-			d.dismissed = true
-			r.OnDeparture(uint32(id), true)
+			if back, _ := s.rosterBehind(uint32(id)); !back {
+				d.dismissed = true
+				r.OnDeparture(uint32(id), true)
+			}
 		}
 	}
 }
@@ -2140,27 +2157,36 @@ func (s *NetworkSystem) announceLost(p engine.NetworkPort) {
 	if p == nil || !p.IsRunning() {
 		return
 	}
-	for id, d := range lost {
-		if d.arrived && s.isCoordinator() {
-			s.world.Log().Info("session", "msg", "arrival crossed again after a reset",
-				"participant", id, "slot", int(d.arrival.Slot))
-			s.crossSession(event.EventParticipantJoined, &d.arrival)
+	for _, seats := range []bool{false, true} { // a holder first, which its seats look for as they arrive
+		for id := range lost {
+			if d := &lost[id]; d.arrival.Holder != 0 == seats {
+				s.announceChange(uint32(id), d)
+			}
 		}
-		if !d.marked && !d.crossed {
-			continue
-		}
-		_, rebuilt := s.participantSlot(uint32(id))
-		switch {
-		case !d.arrived && (!rebuilt || !d.how.Dismissed && s.away(uint32(id))):
-		case d.crossed && s.isCoordinator():
-			s.world.Log().Info("session", "msg", "departure crossed again after a reset",
-				"participant", id, "slot", int(d.how.Slot), "dismissed", d.how.Dismissed)
-			s.expiring[id] = d.how.Dismissed
-			s.crossSession(event.EventParticipantDeparted, &d.how)
-		case d.marked:
-			s.departed[id] = false // marked when there was no cursor to announce it for
-			s.announceDeparture(uint32(id), 0, d.how.Dismissed)
-		}
+	}
+}
+
+// announceChange is one participant's part in announceLost.
+func (s *NetworkSystem) announceChange(id uint32, d *lostChange) {
+	if d.arrived && s.isCoordinator() {
+		s.world.Log().Info("session", "msg", "arrival crossed again after a reset",
+			"participant", id, "slot", int(d.arrival.Slot))
+		s.crossSession(event.EventParticipantJoined, &d.arrival)
+	}
+	if !d.marked && !d.crossed {
+		return
+	}
+	_, rebuilt := s.participantSlot(id)
+	switch {
+	case !d.arrived && (!rebuilt || !d.how.Dismissed && s.away(id)):
+	case d.crossed && s.isCoordinator():
+		s.world.Log().Info("session", "msg", "departure crossed again after a reset",
+			"participant", id, "slot", int(d.how.Slot), "dismissed", d.how.Dismissed)
+		s.expiring[id] = d.how.Dismissed
+		s.crossSession(event.EventParticipantDeparted, &d.how)
+	case d.marked:
+		s.departed[id] = false // marked when there was no cursor to announce it for
+		s.announceDeparture(id, 0, d.how.Dismissed)
 	}
 }
 

@@ -4408,10 +4408,21 @@ func TestARunWhoseHostGoesBeforeItsArrivalDrivesItsOwnCursor(t *testing.T) {
 // there it drives its cursor on every instance.
 func TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
+	for _, play := range []bool{false, true} { // a person's run lends its place to a redial first
+		backUnderAHold(t, play)
+	}
+}
+
+// backUnderAHold is that rule on one run, a person's with play.
+func backUnderAHold(t *testing.T, play bool) {
+	t.Helper()
 	h := heldAwayOf(t, Membership{Participants: 3, Migrate: true}, false, true)
 	back, _ := h.back(t)
 	next := h.witness
 	waitUntil(t, func() bool { h.step(1); return next.Context().TimeCtl.Held() }, "the next host reaching the held tick")
+	if play {
+		back.World().RunSafe(func() { back.cfg.Mode, back.cfg.Membership.JoinAddress = ModePlay, h.host.HostAddr() })
+	}
 	h.host.Close()
 	defer tickInBackground(next)()
 	stop := tickInBackground(back)
@@ -4421,16 +4432,15 @@ func TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession(t *testing.T) {
 		t.Fatalf("the returned run follows participant %d, fork %t, superseding %t; want the guest that took the session over",
 			got.Authority, got.Fork, back.World().Session().Superseding)
 	}
-	var x int
-	waitUntil(t, func() bool { // it held 4321
-		at, energy := h.cursor(next)
-		x = at
-		return energy > 4000 && !wraithIn(next, h.slot)
-	}, "its next host holding the returned player's cursor as it was left")
+	x, _ := h.cursor(next)
 	stop()
 	inject(t, back, intentMotion(input.MotionLeft, 3))
 	defer tickInBackground(back)()
 	waitUntil(t, func() bool { to, _ := h.cursor(next); return to < x }, "the returned player's move reaching its next host")
+	if _, energy := h.cursor(next); energy < 4000 || wraithIn(next, h.slot) {
+		t.Fatalf("a person's run %t: on its next host the returned player's cursor has energy %d, a Wraith %t; want it live, near the 4321 it held",
+			play, energy, wraithIn(next, h.slot))
+	}
 }
 
 // TestAPlayerComesBackThroughItsRelayWhileTheSessionIsHeld: a relay's door reads

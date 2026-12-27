@@ -1766,6 +1766,14 @@ func TestALateSurvivorIsTakenBack(t *testing.T) {
 	if len(host.world.returned) != 1 {
 		t.Fatalf("reports that give nothing back gave back %v", host.world.returned[1:])
 	}
+
+	// Its relay's link gone while the report was queued, nobody would drive the place
+	host.world.CrossDepartures([]network.RosterEntry{{ID: 4}})
+	clear(host.u.reports)
+	mesh.Node(3).Disconnect(2)
+	if host.u.onReport(3, late); len(host.world.returned) != 1 {
+		t.Fatalf("a report off a link gone since gave back %v", host.world.returned[1:])
+	}
 }
 
 // TestASurvivorRepeatsItsNoticeWhileItWalks: a survivor whose notice was lost on

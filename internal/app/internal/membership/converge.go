@@ -28,7 +28,7 @@ func (m *Membership) Superseding() *event.CursorRecord {
 	if !m.world.Session().Superseding {
 		return nil
 	}
-	if p := m.place.Load(); p != nil && p.Record != nil {
+	if p := cmp.Or(m.place.Load(), m.lent.Load()); p != nil && p.Record != nil { // lent as its host went
 		return p.Record
 	}
 	return &event.CursorRecord{}
@@ -312,8 +312,9 @@ func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecor
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
 		m.sessionMu.Lock()
 		_, dialed := m.returning[id]
+		promised := m.yielding == id // to a newcomer, its dismissal on the way
 		m.sessionMu.Unlock()
-		if i < 0 || dialed {
+		if i < 0 || dialed || promised {
 			return
 		}
 		if brings != nil && !l.Gone(uint32(id)) {
@@ -332,13 +333,23 @@ func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecor
 		}
 		m.crossArrivalLocked(id, roster[i].Slot)
 		for _, p := range roster {
-			// Its departure takes the seats still live, bar one it dropped
-			if brings == nil && p.Holder == id && (l.Waits(uint32(p.ID)) || !l.Gone(uint32(p.ID))) {
+			if brings == nil && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
 				m.crossArrivalLocked(p.ID, p.Slot)
 			}
 		}
 	})
 	return back
+}
+
+// wentWithLocked reports a seat its holder's departure took, or is about to, and not one
+// that left before it, whose run ended: that one has waited longer. Caller holds the
+// world lock.
+func (m *Membership) wentWithLocked(seat, holder network.RosterEntry) bool {
+	waited := func(p network.RosterEntry) time.Duration {
+		w, _ := m.world.Components.Wraith.GetComponent(m.world.Resources.Player.Slot(p.Slot))
+		return w.Waited
+	}
+	return waited(seat) <= waited(holder)
 }
 
 func (m *Membership) Redial(lost link.PeerID) bool { return m.redial(lost) }

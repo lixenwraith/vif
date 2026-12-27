@@ -126,6 +126,7 @@ func TestAPlaceIsGoneWhileItWaitsOrIsAboutTo(t *testing.T) {
 	for name, tc := range map[string]struct {
 		changes     []rosterChange
 		away        bool
+		reset       bool // which interrupted the changes, for the new game to cross again
 		gone, waits bool
 	}{
 		"in":                                {},
@@ -136,12 +137,18 @@ func TestAPlaceIsGoneWhileItWaitsOrIsAboutTo(t *testing.T) {
 		"away and dropped":                  {away: true, changes: []rosterChange{dropped}, gone: true},
 		"away, its arrival crossed":         {away: true, changes: []rosterChange{arrives}},
 		"away, back and crossed out behind": {away: true, changes: []rosterChange{arrives, leaves}, gone: true, waits: true},
+		"crossed out as a game ended":       {changes: []rosterChange{leaves}, reset: true, gone: true, waits: true},
+		"dropped as a game ended":           {changes: []rosterChange{dropped}, reset: true, gone: true},
+		"away, back as a game ended":        {away: true, changes: []rosterChange{arrives}, reset: true},
 	} {
 		w, net, _ := holderWorld(t)
 		if tc.away {
 			w.Components.Wraith.SetComponent(w.Resources.Player.Slot(2), component.WraithComponent{})
 		}
 		crossRoster(net, 1, tc.changes...)
+		if tc.reset {
+			net.Init()
+		}
 		if gone, waits := net.Gone(7), net.Waits(7); gone != tc.gone || waits != tc.waits {
 			t.Errorf("a participant %s is gone %t, its place waiting %t; want %t and %t", name, gone, waits, tc.gone, tc.waits)
 		}
@@ -264,7 +271,7 @@ func TestADepartureIsAnnouncedOnceForEachTimeItsParticipantIsIn(t *testing.T) {
 // TestASeatGoesWithItsHolderWheneverItArrives: a seat whose arrival applies in the tick its
 // holder departs in, ahead of that or behind, or after it, waits with its holder, or goes
 // for good where the holder was dismissed. One whose holder is back by then, or holds seats
-// and no cursor as an authority may, plays.
+// and no cursor as the first host may, plays.
 func TestASeatGoesWithItsHolderWheneverItArrives(t *testing.T) {
 	joins := func(id, holder uint32, slot uint8) event.GameEvent {
 		return event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
@@ -288,8 +295,7 @@ func TestASeatGoesWithItsHolderWheneverItArrives(t *testing.T) {
 		"a tick after its holder's departure":        {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot)}, apart: true, want: waits},
 		"a tick after its holder's dismissal":        {crossed: []event.GameEvent{parts(true), joins(seat, 7, slot)}, apart: true, want: gone},
 		"behind its holder's return":                 {crossed: []event.GameEvent{parts(false), joins(7, 0, 2), joins(seat, 7, slot)}, want: plays},
-		"ahead of its holder's return":               {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot), joins(7, 0, 2)}, want: plays},
-		"ahead of its holder's own arrival":          {crossed: []event.GameEvent{joins(seat, 10, slot), joins(10, 0, 5)}, want: plays},
+		"behind its holder's own arrival":            {crossed: []event.GameEvent{joins(10, 0, 5), joins(seat, 10, slot)}, want: plays},
 		"beside its holder":                          {crossed: []event.GameEvent{joins(seat, 7, slot)}, want: plays},
 		"held by an authority that drives no cursor": {crossed: []event.GameEvent{joins(seat, 1, slot)}, want: plays},
 	} {
@@ -320,9 +326,10 @@ func TestASeatGoesWithItsHolderWheneverItArrives(t *testing.T) {
 
 // TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce: a participant that leaves in the tick it
 // arrives in, its cursor made nowhere for want of a free cell, has no Wraith to wait in, so
-// the session layer hears in that tick that its place is free.
+// the session layer hears in that tick that its place is free, unless it is on its way back.
 func TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce(t *testing.T) {
-	for _, walled := range []bool{true, false} {
+	for _, tc := range []struct{ walled, back, freed bool }{{walled: true, freed: true}, {walled: true, back: true}, {}} {
+		walled := tc.walled
 		w, net, finals := holderWorld(t)
 		if walled {
 			config := w.Resources.Config
@@ -341,11 +348,17 @@ func TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce(t *testing.T) {
 			ev.Origin, ev.Domain = event.OriginSession, core.DomainPlayer
 			net.schedule(ev)
 		}
+		if tc.back {
+			net.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+				Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4}})
+			net.scheduled[2].applyTick++
+			net.lastApplyTick = net.scheduled[0].applyTick
+		}
 		applyRoster(w, net)
 		net.pushSessionRecords(nil)
-		if placed := w.Resources.Player.Slot(4) != 0; placed == walled || finals[9] != walled {
-			t.Errorf("on a map walled over %t its cursor is made %t and its place given up %t; want them %t and %t",
-				walled, placed, finals[9], !walled, walled)
+		if placed := w.Resources.Player.Slot(4) != 0; placed == walled || finals[9] != tc.freed {
+			t.Errorf("on a map walled over %t, on its way back %t, its cursor is made %t and its place given up %t; want them %t and %t",
+				walled, tc.back, placed, finals[9], !walled, tc.freed)
 		}
 	}
 }

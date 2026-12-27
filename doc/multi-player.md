@@ -751,8 +751,8 @@ nobody, its door admitting as the host's does into the term it holds. A bot decl
 holder and dials no peer links, since it shares its holder's fate; its holder's
 departure takes its bot group at the same crossing, to wait with it or to go with it. A
 bot whose arrival applies in that tick, ahead of the departure or behind it, or after it,
-goes the same way (`NetworkSystem.holderGone`), but for one whose holder is due back in
-its own tick. A person declares no holder: it keeps its slot when its relay leaves, and, having no link
+goes the same way (`NetworkSystem.holderGone`), but for one whose holder is back by then,
+whose arrival is crossed ahead of its seats', a new game's again included. A person declares no holder: it keeps its slot when its relay leaves, and, having no link
 then, redials the relay's door for a window, then where the session migrates walks the
 chain like a survivor does and plays on through whichever participant relays for others
 (§5.1), forking when none does
@@ -1011,7 +1011,8 @@ term departs the same way, its bots with it: a survivor that followed another ho
 or forked. The floor comes after play resumes rather than at once, so a survivor
 still arriving through a relay hop is not sent away. One whose report reaches the host
 once its departure crossed, the floor's or the one its lost link crossed, is given
-its place back, with its bots', as a key's return gives one, and its entry in the
+its place back over a link that stands, with the bots that departure took, as a key's
+return gives one, and its entry in the
 chain, which goes at everyone with that departure (`Authority.takeBack`,
 `Instance.CrossReturn`): the floor is the deadline for the report, not for the
 survivor. Its arrival stands behind a departure still to apply, which then closes
