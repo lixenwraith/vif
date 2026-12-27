@@ -511,7 +511,10 @@ record names a pod's session by its id, which the lobby lists, and a door by the
 number the router gave it as it was published (`TunnelHub.Number`), never by its
 name, which joins a private game or reaches a player's run. It names no account,
 sign-in, origin or user agent, and a dialer's address only for a front-door
-connection refused for lacking the edge's PROXY header. `/vif/api/logs` is the
+connection refused for lacking the edge's PROXY header or not coming from it. An
+address turned away again within a minute, there or past its budget, writes one record,
+and the minute's end says how many more there were (`dials turned away`). `/vif/api/logs`
+is the
 games' stream, which the router carries byte for byte and never writes to.
 
 ## Load

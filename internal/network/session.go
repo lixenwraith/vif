@@ -420,7 +420,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 				// sees the stream end retries immediately and makes the condition
 				// the refusal exists to stop. The host's own report names the address.
 				RefuseJoin(conn, err, timeout)
-				return 0, fmt.Errorf("%s: %w", conn.RemoteAddr(), err)
+				return 0, &DialError{conn.RemoteAddr(), err}
 			}
 		}
 		adm, err := askAdmission(conn, c, timeout)
@@ -684,7 +684,7 @@ func WatchAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) error {
 		if c.Admit != nil {
 			if err := c.Admit(conn.RemoteAddr()); err != nil {
 				RefuseJoin(conn, err, timeout)
-				return fmt.Errorf("%s: %w", conn.RemoteAddr(), err)
+				return &DialError{conn.RemoteAddr(), err}
 			}
 		}
 		return ServeWatch(conn, c, timeout)
@@ -1195,6 +1195,16 @@ func (r *Refusal) Is(target error) bool {
 	t, ok := target.(*Refusal)
 	return ok && t.Code == r.Code
 }
+
+// DialError is why a door turned a dial away before it said who it was: the address it
+// came from, which the door's own record names and may be keyed on, and the refusal.
+type DialError struct {
+	Addr net.Addr
+	Err  error
+}
+
+func (e *DialError) Error() string { return fmt.Sprintf("%s: %v", e.Addr, e.Err) }
+func (e *DialError) Unwrap() error { return e.Err }
 
 // RetryOf is what a dialer refused with err can do: its kind's entry, or
 // RetryLater for a failure that names no kind.

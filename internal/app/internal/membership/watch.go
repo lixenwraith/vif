@@ -65,9 +65,10 @@ func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func
 		Leaves:     m.ticketLeaves(),
 		Gated:      m.gated,
 	}, network.DefaultConfig().ConnectTimeout)
+	counted := budgetTally(m.log)
 	return func(conn net.Conn) error {
 		err := serve(conn)
-		if err != nil {
+		if err != nil && !counted(err) {
 			m.log.Info("admit", "msg", "watch dial not served", "remote", conn.RemoteAddr().String(), "error", link.PlainFailure(err).Error())
 		}
 		return err

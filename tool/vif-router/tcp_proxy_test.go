@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
@@ -1070,6 +1072,55 @@ func TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS(t *testing.T) {
 	if err := join(secure, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
 		t.Fatalf("a plain dial at the TLS door ended %v, want no vif answer", err)
 	}
+}
+
+// TestADialerRefusedAgainWritesOneRecordAndACount: a peer that is not the edge, one that
+// sends no header and an address whose account is past its budget each write one record a
+// window, and the window's end says how many more were turned away.
+func TestADialerRefusedAgainWritesOneRecordAndACount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		logs := &accountingLog{}
+		router := newTCPRouter(nil, newHolds(1), network.NewAdmissionLimiterOf(time.Hour, 0), slog.New(slog.NewTextHandler(logs, nil)))
+		router.ticket, router.proxyProtocol, router.proxyFrom = network.NewKey(), true, []netip.Prefix{netip.MustParsePrefix("203.0.113.7/32")}
+		router.accounts = &identityClient{introspect: new(url.URL), log: router.log, http: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"account":{"id":"7"}}`))}, nil
+		})}}
+		accept := func(peer string) {
+			client, server := net.Pipe()
+			go func() { _, _ = client.Write([]byte("no header at all")); _ = client.Close() }()
+			router.accept(peered{server, &net.TCPAddr{IP: net.ParseIP(peer), Port: 9}})
+		}
+		spent := func() {
+			client, dialer := net.Pipe()
+			upstream, pod := net.Pipe()
+			go func() {
+				ask, _ := json.Marshal(network.AuthResponse{Methods: []string{network.MethodTicket}, Nonce: "a nonce"})
+				_ = link.NewMessage(network.MsgAuthResponse, ask).Encode(pod)
+			}()
+			go func() {
+				_, _ = link.Decode(dialer)
+				unbound, _ := network.DoorBinding("", nil)
+				answer, _ := json.Marshal(network.AuthRequest{Keys: []network.Proof{network.NewKey().Prove("a nonce", unbound)}, SignIn: signIn()})
+				_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(dialer)
+				_, _ = io.Copy(io.Discard, dialer)
+			}()
+			router.carry(client, upstream, placement{id: routedID, name: routedID}, &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 1}, "")
+		}
+		for range 3 {
+			accept("198.51.100.9")
+			accept("203.0.113.7")
+			spent()
+		}
+		time.Sleep(parameter.NetworkAdmitWindow)
+		synctest.Wait()
+		text := logs.String()
+		for _, why := range []string{"front door connection from a peer that is not the edge",
+			"front door connection without a PROXY header", "session route admission ended"} {
+			if once, counted := strings.Count(text, `msg="`+why), strings.Count(text, `why="`+why+`" more=2`); once != 1 || counted != 1 {
+				t.Errorf("%q was recorded %d time(s) and counted %d, want each once in\n%s", why, once, counted, text)
+			}
+		}
+	})
 }
 
 // TestASignedInJoinIsChargedToTheAccountNotTheAddress: the route frame charges the

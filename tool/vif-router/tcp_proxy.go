@@ -266,7 +266,8 @@ type tcpRouter struct {
 	browser   bool               // places the browser route's streams, at its costs
 	opens     time.Duration      // how long a door's run has to take a stream
 	log       *slog.Logger
-	game      string // the pod port dialed; a test points it at a stand-in
+	turned    *link.Tally // the dials refused, by address, whose records it bounds
+	game      string      // the pod port dialed; a test points it at a stand-in
 	placing   chan struct{}
 
 	// ticket signs the admission tickets the router mints in band; an empty key
@@ -288,7 +289,16 @@ type tcpRouter struct {
 
 func newTCPRouter(sessions sessionAllocator, held *holds, joins *network.AdmissionLimiter, logger *slog.Logger) *tcpRouter {
 	return &tcpRouter{sessions: sessions, holds: held, admit: joins, opens: parameter.NetworkTunnelOpenTimeout,
-		log: logger, game: gamePort, placing: make(chan struct{}, routePlacing)}
+		log: logger, turned: link.NewTally(parameter.NetworkAdmitWindow, parameter.NetworkAdmitTracked),
+		game: gamePort, placing: make(chan struct{}, routePlacing)}
+}
+
+// refused records a dial from an address turned away before it was anybody's, the first
+// of a window and, as it ends, how many more there were.
+func (r *tcpRouter) refused(from net.Addr, why string, args ...any) {
+	if r.turned.First(link.AddrKey(from), func(n int) { r.log.Info("dials turned away", "why", why, "more", n) }) {
+		r.log.Info(why, args...)
+	}
 }
 
 // serve accepts until the listener is closed.
@@ -334,7 +344,7 @@ func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 	from := conn.RemoteAddr()
 	if r.proxyProtocol {
 		if !fromEdge(from, r.proxyFrom) {
-			r.log.Info("front door connection from a peer that is not the edge", "peer", from.String())
+			r.refused(from, "front door connection from a peer that is not the edge", "peer", from.String())
 			_ = conn.Close()
 			return nil, nil, nil, false
 		}
@@ -343,7 +353,7 @@ func (r *tcpRouter) accept(conn net.Conn) (net.Conn, net.Addr, func(), bool) {
 		src, err := readProxyHeader(conn)
 		said()
 		if err != nil {
-			r.log.Info("front door connection without a PROXY header", "peer", from.String(), "error", plain(err))
+			r.refused(from, "front door connection without a PROXY header", "peer", from.String(), "error", plain(err))
 			_ = conn.Close()
 			return nil, nil, nil, false
 		}
@@ -447,7 +457,12 @@ func (r *tcpRouter) shows() [][]byte {
 func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr, signIn string) {
 	started := time.Now()
 	if err := r.exchange(client, upstream, at, from, signIn); err != nil {
-		r.log.Info("session route admission ended", append(named(at.id, at.door, at.n), "error", plain(err))...)
+		const why = "session route admission ended"
+		if args := append(named(at.id, at.door, at.n), "error", plain(err)); errors.Is(err, &network.Refusal{Code: network.RefusalBudget}) {
+			r.refused(from, why, args...)
+		} else {
+			r.log.Info(why, args...)
+		}
 		_ = client.Close()
 		_ = upstream.Close()
 		return

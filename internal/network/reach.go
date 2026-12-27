@@ -282,7 +282,7 @@ func PeerAcceptor(g PeerGate, timeout time.Duration) func(net.Conn) (link.PeerID
 		if g.Charge != nil {
 			if err := g.Charge(conn.RemoteAddr()); err != nil {
 				refusePeer(conn, err)
-				return 0, fmt.Errorf("%s: %w", conn.RemoteAddr(), err)
+				return 0, &DialError{conn.RemoteAddr(), err}
 			}
 		}
 		if msg.Type != MsgConnect {

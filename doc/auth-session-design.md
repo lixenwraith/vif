@@ -702,7 +702,8 @@ at the router, whose tables hold eight keys for each player its ceiling carries
   where these end their oldest row: the site's doors stay open, its sign-ins close.
 
 A refusal names what it budgeted, "this account" or "this address", with how long
-to wait.
+to wait. Its record is the first of a window an address and then a count as the window
+ends, at a run's doors, its peer port and the router alike (`link.Tally`).
 
 ## 4. The router and the deployment
 
