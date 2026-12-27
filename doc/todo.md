@@ -1499,6 +1499,11 @@ follow the next for as long as they hold that term, every one of them taking the
 turn. A count its holder raises, a guest taking only a higher, ends that; it is a wire
 change.
 
+A guest that learns of a departure off a world it installs, not off the crossing, keeps
+the entry until the next list, and its list has a candidate more than the others' once
+that identity is seated again with no port. Closes with the holder's last list sent to
+whoever comes behind a relay or links to the holder.
+
 ### Judge a stalled relay by its own tick
 
 - Priority: P3
@@ -1544,6 +1549,10 @@ behind. What those rules leave:
   relay's first. A next host's record then has that relay away where the person holds
   it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
   the person forks though it is linked to that host.
+- **A survivor linked again to the host it lost** before any record reached it follows
+  nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
+  this one, the one above, and one whose relay moved to a later term, which an epoch
+  tells of in play and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
 
 What would close the first: the first rule below, kept to a hold, the door reading as
 departing a person carried on a link that is (`Carrier`).

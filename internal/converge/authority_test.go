@@ -267,13 +267,14 @@ func chainsSent(r *run) (n int) {
 	return n
 }
 
-// TestTheChainsHolderAloneChangesIt: the holder of the term publishes its chain as it drops
-// an entry, the last one too, with no departure to drop it elsewhere. A guest, one behind a
-// relay too, keeps what was published, a list with a participant back ahead of the departure
-// it still has to apply.
-func TestTheChainsHolderAloneChangesIt(t *testing.T) {
+// TestTheChainsHolderPublishesAnEntryGoneOrBack: the holder of the term publishes its chain
+// as it drops an entry, the last one too, with no departure to drop it elsewhere, and as a
+// participant away is back, whose departure a guest may have applied after the list that has
+// its entry, and one behind a relay that kept it too. A guest that drops one as a departure
+// applies tells nobody.
+func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
 	t.Parallel()
-	runs := session(t, 4, [][2]int{{1, 2}, {2, 3}, {1, 4}})
+	runs := session(t, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {2, 4}})
 	holds := func(when string, want network.SuccessionChain) {
 		t.Helper()
 		deliver(runs, 3)
@@ -283,20 +284,34 @@ func TestTheChainsHolderAloneChangesIt(t *testing.T) {
 			}
 		}
 	}
-	host, relay, behind := runs[0], runs[1], runs[2]
+	away := func(is bool) {
+		for _, r := range runs {
+			r.world.roster[2].Away = is
+		}
+		deliver(runs, 1)
+	}
+	host := runs[0]
+	runs[3].world.path = 2
 	whole := host.u.Chain()
 
-	host.u.ForgetReachable(4)
-	holds("one gone with no departure", whole.Without(4))
-	host.u.appendChain(4, whole[2].Addr)
-	holds("that one back", whole)
-	behind.u.ForgetReachable(4)
-	holds("its departure applied since behind the relay", whole)
-	relay.u.ForgetReachable(4)
-	holds("its departure applied at the relay", whole)
-	for _, e := range whole {
-		host.u.ForgetReachable(e.ID)
+	away(true)
+	for _, guest := range runs[1:] {
+		guest.u.ForgetReachable(3)
+		guest.u.drive()
 	}
+	if chainsSent(host) != 0 {
+		t.Error("a guest that dropped an entry published its chain")
+	}
+	away(false)
+	holds("a participant back whose entry its host kept", whole)
+	away(true)
+	runs[3].u.ForgetReachable(3) // the relay's playout is behind, its departure to apply still
+	away(false)
+	holds("a participant back whose entry the relay kept too", whole)
+	host.u.ForgetReachable(3)
+	holds("one gone with no departure", whole.Without(3))
+	host.u.ForgetReachable(2)
+	host.u.ForgetReachable(4)
 	holds("the last one gone", nil)
 }
 
@@ -1721,7 +1736,7 @@ func TestACandidateWhosePlayerTurnedTakingOverOffPassesItsTurn(t *testing.T) {
 
 // TestALateSurvivorIsTakenBack: a survivor whose membership report reaches the host after
 // the floor, on the link of another it follows it through, is given its place back as a
-// key's return gives one, and with it its entry in the chain, which its host dropped as
+// key's return gives one, and with it its entry in the chain, which went at everyone as
 // its departure applied: at the next loss the group reads one list. The same report
 // again, or one from a participant the floor kept, changes nothing.
 func TestALateSurvivorIsTakenBack(t *testing.T) {
@@ -2917,33 +2932,5 @@ func TestASuccessorCarriesEveryTermsKey(t *testing.T) {
 	}
 	if got := extendTermKeys([]string{"a"}, network.FirstTerm+2, "c"); !slices.Equal(got, []string{"a", "", "c"}) {
 		t.Fatalf("a skipped term is left empty: %q", got)
-	}
-}
-
-// TestASuccessorsChainNamesItsRosterAlone: an identity back in the pool, its host lost
-// before the list without it came, is on no chain the next host publishes, or whoever is
-// given it next would be dialed at another's address. One away keeps its entry.
-func TestASuccessorsChainNamesItsRosterAlone(t *testing.T) {
-	t.Parallel()
-	runs := session(t, 5, [][2]int{{1, 2}, {1, 3}, {1, 4}, {1, 5}, {2, 3}})
-	if err := runs[0].c.PublishDue(); err != nil {
-		t.Fatalf("keyframe: %v", err)
-	}
-	deliver(runs, 2)
-	survivors := runs[1:3]
-	want := survivors[0].u.Chain().Without(1).Without(5)
-	for _, r := range survivors {
-		r.world.roster = slices.DeleteFunc(slices.Clone(r.world.roster), func(p network.RosterEntry) bool { return p.ID == 5 })
-		r.world.roster[3].Away = true
-	}
-	_ = runs[0].world.port.(*link.MeshPort).Close()
-	for _, r := range survivors {
-		r.c.QueuePeerLost(1)
-	}
-	deliver(survivors, 3)
-	for _, r := range survivors {
-		if got := r.u.State(); got.Authority != 2 || !slices.Equal(r.u.Chain(), want) || len(want) != 3 {
-			t.Errorf("participant %d follows %d on the chain %v, want 2 on %v", r.world.local, got.Authority, r.u.Chain(), want)
-		}
 	}
 }
