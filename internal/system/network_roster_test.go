@@ -261,6 +261,95 @@ func TestADepartureIsAnnouncedOnceForEachTimeItsParticipantIsIn(t *testing.T) {
 	}
 }
 
+// TestASeatGoesWithItsHolderWheneverItArrives: a seat whose arrival applies in the tick its
+// holder departs in, ahead of that or behind, or after it, waits with its holder, or goes
+// for good where the holder was dismissed. One whose holder is back by then, or holds seats
+// and no cursor as an authority may, plays.
+func TestASeatGoesWithItsHolderWheneverItArrives(t *testing.T) {
+	joins := func(id, holder uint32, slot uint8) event.GameEvent {
+		return event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: id, Slot: slot, Holder: holder}}
+	}
+	parts := func(dismissed bool) event.GameEvent {
+		return event.GameEvent{Type: event.EventParticipantDeparted, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantDepartedPayload{Participant: 7, Slot: 2, Dismissed: dismissed}}
+	}
+	const seat, slot = 9, 4
+	const plays, waits, gone = "plays", "waits", "is gone for good"
+	for name, tc := range map[string]struct {
+		crossed []event.GameEvent
+		apart   bool // each a tick behind the one before
+		want    string
+	}{
+		"ahead of its holder's departure":            {crossed: []event.GameEvent{joins(seat, 7, slot), parts(false)}, want: waits},
+		"ahead of its holder's dismissal":            {crossed: []event.GameEvent{joins(seat, 7, slot), parts(true)}, want: gone},
+		"behind its holder's departure":              {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot)}, want: waits},
+		"behind its holder's dismissal":              {crossed: []event.GameEvent{parts(true), joins(seat, 7, slot)}, want: gone},
+		"a tick after its holder's departure":        {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot)}, apart: true, want: waits},
+		"a tick after its holder's dismissal":        {crossed: []event.GameEvent{parts(true), joins(seat, 7, slot)}, apart: true, want: gone},
+		"behind its holder's return":                 {crossed: []event.GameEvent{parts(false), joins(7, 0, 2), joins(seat, 7, slot)}, want: plays},
+		"ahead of its holder's return":               {crossed: []event.GameEvent{parts(false), joins(seat, 7, slot), joins(7, 0, 2)}, want: plays},
+		"ahead of its holder's own arrival":          {crossed: []event.GameEvent{joins(seat, 10, slot), joins(10, 0, 5)}, want: plays},
+		"beside its holder":                          {crossed: []event.GameEvent{joins(seat, 7, slot)}, want: plays},
+		"held by an authority that drives no cursor": {crossed: []event.GameEvent{joins(seat, 1, slot)}, want: plays},
+	} {
+		w, net, finals := holderWorld(t)
+		for i, ev := range tc.crossed {
+			net.schedule(ev)
+			if tc.apart {
+				net.scheduled[i].applyTick += uint64(i)
+			}
+		}
+		for range len(tc.crossed) {
+			applyRoster(w, net)
+			net.lastApplyTick++
+		}
+		e := w.Resources.Player.Slot(slot)
+		got := gone
+		if c, _ := w.Components.Cursor.GetComponent(e); c.PeerID == seat {
+			got = plays
+			if w.Components.Wraith.HasEntity(e) {
+				got = waits
+			}
+		}
+		if final, told := finals[seat]; got != tc.want || told != (tc.want != plays) || final != (tc.want == gone) {
+			t.Errorf("a seat arriving %s %s, its session layer told %t, for good %t; want one that %s", name, got, told, final, tc.want)
+		}
+	}
+}
+
+// TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce: a participant that leaves in the tick it
+// arrives in, its cursor made nowhere for want of a free cell, has no Wraith to wait in, so
+// the session layer hears in that tick that its place is free.
+func TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce(t *testing.T) {
+	for _, walled := range []bool{true, false} {
+		w, net, finals := holderWorld(t)
+		if walled {
+			config := w.Resources.Config
+			for y := range config.MapHeight {
+				for x := range config.MapWidth {
+					wall := w.CreateEntity(core.DomainShared)
+					w.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockAll})
+					w.Positions.SetPosition(wall, component.PositionComponent{X: x, Y: y})
+				}
+			}
+		}
+		for _, ev := range []event.GameEvent{
+			{Type: event.EventParticipantJoined, Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4}},
+			{Type: event.EventParticipantDeparted, Payload: &event.ParticipantDepartedPayload{Participant: 9, Slot: 4}},
+		} {
+			ev.Origin, ev.Domain = event.OriginSession, core.DomainPlayer
+			net.schedule(ev)
+		}
+		applyRoster(w, net)
+		net.pushSessionRecords(nil)
+		if placed := w.Resources.Player.Slot(4) != 0; placed == walled || finals[9] != walled {
+			t.Errorf("on a map walled over %t its cursor is made %t and its place given up %t; want them %t and %t",
+				walled, placed, finals[9], !walled, walled)
+		}
+	}
+}
+
 // TestALinkBackIsHeard: a participant marked departed is heard on a link open again, and
 // marked no more where no departure crossed for it, at a guest and at one that took the
 // term since; one crossed out stays so until its arrival, and off that link is not heard.

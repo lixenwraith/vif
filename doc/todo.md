@@ -1489,11 +1489,9 @@ resets the identity.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/converge/authority.go` (`driveSilence`),
-  `internal/system/network.go` (`removeParticipant`, `receiveDeparture`,
-  `announceDeparture`, `publishBarrierTelemetry`), `internal/system/cursor.go`
-  (`spawnOne`), `internal/engine/snapshot_roster.go` (`RebindCursorRoster`),
-  `internal/app/internal/membership/session.go` (`keyedLocked`, `leaveRoster`)
+- Affected files: `internal/converge/authority.go` (`driveSilence`,
+  `cutRedialOpenLocked`), `internal/system/network.go` (`retire`),
+  `internal/app/internal/membership/session.go` (`keyedLocked`)
 - Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
   [§5](multi-player.md#5-membership-topology-and-authority-continuity),
   [§5.4](multi-player.md#54-wraiths)
@@ -1505,15 +1503,6 @@ behind. What those rules leave:
 - **Under a hold** the window does not run, a held authority taking no tick. A
   person whose relay left under one stays live until the hold ends and the window
   passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
-- **An arrival and a departure applying in one tick**, as those crossed under a
-  hold do, both run before the arrival's cursor is made. A bot arriving as its
-  holder departs is missed by the holder's group (`removeParticipant`), as one its
-  relay seats behind that departure is, and stays live and undriven, the window
-  judging no bot: until its holder returns, or for good where the departure was
-  the holder's dismissal, which gives its identity to the next arrival. A seat its
-  holder drops before its arrival applies is read as no seat (`receiveDeparture`)
-  and waits a Wraith's two minutes. An arrival whose spawn finds no free cell
-  leaves the door's entry away with no Wraith to time it out.
 - **A relay more than a redial behind its authority** applies the departure a
   returned player came back from after that player's gate, a tick ahead of the
   arrival, and closes the new link, leaving the player to the window and a second
@@ -1526,17 +1515,9 @@ behind. What those rules leave:
   relay's first. A next host's record then has that relay away where the person holds
   it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
   the person forks though it is linked to that host.
-- **Telemetry.** A guest that takes a departure from a capture rather than its
-  crossing never marks the source, and it marks no participant it was not carrying:
-  a person whose relay left, playing on behind another guest, counts that relay in
-  `network.barrier_peer_lag_ticks` and `network.barrier_ran_without_peer` for the
-  rest of the run. No code reads either, and two tests the first.
 
-What would close them: under a hold, the first rule below kept to one, the door
-reading as departing a person carried on a link that is (`Carrier`); for one
-tick, the handlers asking what an arrival of that tick is about to make (`rosterDue`
-keeping its holder, and the spawn's refusal reaching the door); for telemetry, the
-capture's rebind marking each Wraith's source.
+What would close the first: the first rule below, kept to a hold, the door reading as
+departing a person carried on a link that is (`Carrier`).
 
 Two rules were weighed against the window and not taken:
 - **Only after another departure.** The authority counts from the departure of the

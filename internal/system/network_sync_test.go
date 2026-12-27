@@ -560,7 +560,8 @@ func TestARestartAResetInterruptedIsCrossedAgain(t *testing.T) {
 }
 
 // TestANoticeDismissesOnlyASeat: a seat its holder dropped is gone for good on the word
-// its carrier brings the authority; a player whose link closed is only ever away.
+// its carrier brings the authority, one whose arrival is still to apply too; a player whose
+// link closed is only ever away.
 func TestANoticeDismissesOnlyASeat(t *testing.T) {
 	for _, tc := range []struct {
 		participant uint32
@@ -573,6 +574,17 @@ func TestANoticeDismissesOnlyASeat(t *testing.T) {
 		want := event.ParticipantDepartedPayload{Participant: tc.participant, Slot: tc.slot, Dismissed: tc.participant == 8}
 		if got := departures(w); len(got) != 1 || got[0] != want {
 			t.Fatalf("a dismissing notice for participant %d crossed %+v, want %+v", tc.participant, got, want)
+		}
+	}
+	for _, holder := range []uint32{7, 0} {
+		w, net, _ := holderWorld(t)
+		net.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: 9, Slot: 4, Holder: holder}})
+		net.CarriedOn(9, 2)
+		net.receiveDeparture(2, mustJSON(t, event.ParticipantDepartedPayload{Participant: 9, Dismissed: true}))
+		want := event.ParticipantDepartedPayload{Participant: 9, Slot: 4, Dismissed: holder != 0}
+		if got := departures(w); len(got) != 1 || got[0] != want {
+			t.Fatalf("a dismissing notice for an arrival still to apply, held by %d, crossed %+v, want %+v", holder, got, want)
 		}
 	}
 }

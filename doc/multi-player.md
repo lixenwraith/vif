@@ -743,7 +743,9 @@ links than an artifact travels is dropped. A guest that took the session over as
 nobody, its door admitting as the host's does into the term it holds. A bot declares its
 holder and dials no peer links, since it shares its holder's fate; its holder's
 departure takes its bot group at the same crossing, to wait with it or to go with it. A
-person declares no holder: it keeps its slot when its relay leaves, and, having no link
+bot whose arrival applies in that tick, ahead of the departure or behind it, or after it,
+goes the same way (`NetworkSystem.holderGone`), but for one whose holder is due back in
+its own tick. A person declares no holder: it keeps its slot when its relay leaves, and, having no link
 then, redials the relay's door for a window, then where the session migrates walks the
 chain like a survivor does and plays on through whichever participant relays for others
 (§5.1), forking when none does
@@ -1227,7 +1229,7 @@ that settles under a lock it goes on holding still meets it, and asks
 `Scheduler.ResetPending`; what is read with no lock, as the run and tick of
 `App.Position`, is the new game's from the settle.
 
-A notice dismisses only a seat, which its holder dropped; a player whose link
+A notice dismisses only a seat, which its holder dropped, its arrival applied or not; a player whose link
 closed is only ever away. A Wraith holds its seat and a dedicated host's clock runs
 while one waits, which is what lets its wait run out; the lifetime policy counts
 it as nobody here, so the empty grace runs beside the last one's wait (§5.4).
@@ -1412,7 +1414,8 @@ the slot it names, a guest flooding its notice with no cursor to name, and the
 departure finds the cursor the arrival is making in the tick both apply
 (`rosterDue.spawning`: a settle runs breadth first, so both handlers run before
 that cursor is made, and what the departure asks of it is queued behind the
-spawn), so the newcomer waits as a Wraith for its key. A departure whose arrival
+spawn), so the newcomer waits as a Wraith for its key. One whose arrival found no free cell on the map has no Wraith to wait
+in, and its place is given up in that tick (`releaseUnplaced`). A departure whose arrival
 stands behind it, or whose place a dial is taking back, tells the session layer
 nothing and closes no link, that dial's among them (`rosterBehind`,
 `NetworkResource.OnDeparture`). The arrival then finds its participant's own cursor

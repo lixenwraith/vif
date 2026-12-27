@@ -313,13 +313,13 @@ func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecor
 		m.sessionMu.Lock()
 		_, dialed := m.returning[id]
 		m.sessionMu.Unlock()
-		if i >= 0 && !dialed && brings != nil {
-			if !l.Gone(uint32(id)) {
-				m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
-			}
-			roster = slices.DeleteFunc(roster, func(p network.RosterEntry) bool { return p.Holder == id })
+		if i < 0 || dialed {
+			return
 		}
-		if back = i >= 0 && l.Waits(uint32(id)) && !dialed; !back {
+		if brings != nil && !l.Gone(uint32(id)) {
+			m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
+		}
+		if back = l.Waits(uint32(id)); !back {
 			return
 		}
 		if brings != nil {
@@ -330,9 +330,10 @@ func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecor
 			m.returning[id] = returnPlace{record: brings} // which the arrival takes
 			m.sessionMu.Unlock()
 		}
+		m.crossArrivalLocked(id, roster[i].Slot)
 		for _, p := range roster {
-			// The holder's departure takes the seats still live, bar one it dropped
-			if p.ID == id || p.Holder == id && (l.Waits(uint32(p.ID)) || !l.Gone(uint32(p.ID))) {
+			// Its departure takes the seats still live, bar one it dropped
+			if brings == nil && p.Holder == id && (l.Waits(uint32(p.ID)) || !l.Gone(uint32(p.ID))) {
 				m.crossArrivalLocked(p.ID, p.Slot)
 			}
 		}

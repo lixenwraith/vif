@@ -912,6 +912,27 @@ func TestWhoIsBehindAParticipantIsTakenWhereItIs(t *testing.T) {
 	}
 }
 
+// TestAWraithIsNoPeerAGuestRunsBehind: a guest that took a participant's departure from a
+// capture, and so never marked it, reads no lag off the last epoch it had of it, and counts
+// no tick run without it; one still in play it does.
+func TestAWraithIsNoPeerAGuestRunsBehind(t *testing.T) {
+	t.Parallel()
+	for _, away := range []bool{true, false} {
+		port := &linkedPort{peers: []uint32{1}}
+		s := sessionSystem(t, 3, 200, port)
+		e := spawnRemoteCursor(t, s.world, 1, 12, 10, 2)
+		s.scheduleCrossings(1, rawBatch(t, 1, 200))
+		s.scheduleCrossings(1, boundsBatch(t, 2, 100, 0, 0, 0))
+		if away {
+			s.world.Components.Wraith.SetComponent(e, component.WraithComponent{})
+		}
+		s.publishBarrierTelemetry(201, port)
+		if lag, without := s.statPeerLag.Load(), s.statRanWithout.Load(); (lag == 0) != away || (without == 0) != away {
+			t.Errorf("a participant silent for 100 ticks, away %t: a lag of %d ticks and %d run without a peer", away, lag, without)
+		}
+	}
+}
+
 // TestAnAuthorityCountsItsNewsOfAParticipant: each epoch of a participant the
 // authority commits is news of it, on whichever link carries one it holds no link
 // to, and so is each roster change of its the authority crosses; a copy of an epoch
