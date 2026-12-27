@@ -459,7 +459,9 @@ func TestTheRoutersCeilingIsOneOverItsPlayersAndSpectators(t *testing.T) {
 	api := newAPIServer(sessions, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
 		allocatorConfig{WebOrigin: "http://" + server.Listener.Addr().String()}, newHolds(4), joins)
 	_, api.ws.route.game, _ = net.SplitHostPort(feeding.addr)
-	api.showSessions(newAudiences(8, 0))
+	watched := newAudiences(8, 0)
+	watched.linger = 20 * time.Millisecond
+	api.showSessions(watched)
 	api.carryUnder(whole)
 	server.Config.Handler = api
 	server.Start()
@@ -491,11 +493,13 @@ func TestTheRoutersCeilingIsOneOverItsPlayersAndSpectators(t *testing.T) {
 
 	_ = player.Close()
 	eventually(t, "the player's charge given back", func() bool { return whole.used.Load() == 0 })
+	// Room for a spectator and its session's feed, and a byte less than a player's beside.
+	whole.bound(carryKinds[carrySpectator].browser+audienceCost+carryKinds[carryPlayer].frontDoor-1, 0)
 	pending, _, err := spectate(addr, routedID, socket)
 	port, _ := fed(t, pending, err)
 	full("a player beside the spectator", join(addr, routedID), network.RefusalFull)
 	_ = port.Close()
-	eventually(t, "the spectator's charge given back", func() bool { return whole.used.Load() == 0 })
+	eventually(t, "the spectator's charge and its feed's given back", func() bool { return whole.used.Load() == 0 })
 }
 
 // TestAnAddressHasOneJoinBudgetOverBothRoutes holds the game's own budget against

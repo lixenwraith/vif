@@ -69,7 +69,7 @@ func derive(n node, capCarry int64, capDoors int, carried int64) limits {
 	// cgroup's limit, the kernel's socket memory taking the rest. The router plans on
 	// the least of that and half of what the machine could give it, the pods yet to
 	// start keeping the other half; the ceiling carries two thirds of the plan, the
-	// router's tables, feeds and collector the rest.
+	// feeds it copies in them, the router's tables and collector the rest.
 	var budget int64
 	switch {
 	case n.runtime > 0:

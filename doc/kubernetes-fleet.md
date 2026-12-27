@@ -284,8 +284,8 @@ per-match leak.
 
 ### The router's own cost
 
-What `vif-router` holds for what it carries, read on 2026-12-17 (Go 1.27.5,
-loopback, four cores) by the reading kept beside it
+What `vif-router` holds for what it carries, read on 2026-12-17 and a spectator again
+on 2026-12-27 (Go 1.27.5, loopback, four cores) by the reading kept beside it
 (`TestWhatTheRouterHoldsOfWhatItCarries`,
 [Development §14](development.md#profiles-and-allocations)): the router's code in one
 process, the pods' stand-ins and 1,000 clients of each kind in others. Each connection
@@ -297,7 +297,7 @@ carries. Go's memory after a collection, heap, stacks and runtime, per one:
                                   Front door   Browser route
 A player's connection to a pod    21 KiB       42 KiB       splice's two 4 KiB copy buffers, three stacks
 A player's connection to a door   25 KiB       45 KiB       its stream beside them
-A spectator                       14 KiB       24 KiB       its queue of 256 records, two stacks
+A spectator                       10 KiB       19 KiB       its queue of 256 pointers, two stacks
 A door's control connection       12 KiB
 A log stream                                   84 KiB
 A connection waiting to speak     5 KiB        22 KiB
@@ -337,21 +337,48 @@ the rate a splice allows (`spliceRate`, 12.8 KiB/s). 1,000 joins of a 200 kB wor
 opened in the same 0.35 s; on a real link 64 KiB should cost that world no round trip,
 which no reading here shows.
 
-A watched session costs the router its copy of the feed beside its spectators: the
-reader's 16 KiB, the newest starting point and the records since, 128 at most. The
-copy inflates nothing, so its reader makes no inflater, 40 KiB a session it held
-unused until 2026-12-13.
+A watched session costs the router its copy of the feed beside its spectators: a
+reader, a hub and their stacks, the session's scenario, the newest starting point, the
+records since, 128 at most, and what only a slow spectator's queue still holds. The
+copy inflates nothing. Read on 2026-12-27, one spectator on a feed with an 8 kB
+starting point, 40 records of 880 bytes past it:
+
+```
+                                       Held      Charged
+A fleet session                        96 KiB    110 KiB
+A routed game                          124 KiB   174 KiB   its stream's window whole
+```
+
+A routed game's feed is held to what a game's needs, not to what a host's own door
+allows (`doorHead`, `doorTail`): 2 MiB for a starting point, the largest a shipped
+scenario was read to write being `td`'s 144 kB and a world of rock end to end 1.3 MiB;
+and 1 MiB for the records after one, 16 players on `fighter` writing 204 kB. A larger
+one ends the router's subscription and no spectator's at the host's own doors. The most
+one game's audience makes the router keep, one slow spectator among them, beside what a
+host's own door may:
+
+```
+                                              A host's door     The router
+Its starting point and the records since      36.7 MiB          3.1 MiB   read by heap
+A starting point on its way in beside them    32 MiB            2 MiB     read
+Its scenario                                  4 MiB             1.1 MiB   worked out
+What only the slow one's queue holds          36 MiB            3 MiB     worked out
+The slow one's own copy of a record           1 to 32 MiB       32 KiB    worked out
+```
 
 The ceiling charges each kind that, rounded up (`carryKinds`, the router's
 [Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 24 and 44
 KiB and 64 more on a door, its stream's window, a spectator 16 and 24, a door 16 and a
 log stream 88, the streams a sixteenth of the ceiling at most; a connection waiting to
 speak is charged nothing, the waiting room bounding them, and the reading fails where
-one holds a sixteenth more than its charge. The game sets the bytes
-([Netcode §3](netcode-design.md#3-readings)): a host sends a guest 1.8 to 2.5 kB/s on
-`fighter` at two to four players and a feed is 0.9 to 1.9 kB/s; a pod's players cross
-the uplink once, a routed game's twice, in from its host and out to each guest. Each
-GiB the ceiling carries is, of one kind alone:
+one holds a sixteenth more than its charge. A watched session is charged 48 KiB as it
+opens (`audienceCost`), 64 more on a door, then its scenario and each record while
+anything holds it, once however many queues do (`FeedConfig.Charge`).
+
+The game sets the bytes ([Netcode §3](netcode-design.md#3-readings)): a host sends a
+guest 1.8 to 2.5 kB/s on `fighter` at two to four players and a feed is 0.9 to 1.9 kB/s;
+a pod's players cross the uplink once, a routed game's twice, in from its host and out
+to each guest. Each GiB the ceiling carries is, of one kind alone:
 
 ```
 23,831 browser players on pods  60 MB/s out
@@ -361,7 +388,7 @@ GiB the ceiling carries is, of one kind alone:
 ```
 
 The fleet's own most, 60 players (ten sessions at `-route-max` 6) and 3,072
-spectators (twelve sessions at 256), is 75 MiB and 6.0 MB/s, in the shared domain; a
+spectators (twelve sessions at 256), is 77 MiB and 6.0 MB/s, in the shared domain; a
 standing session's spectators under the player domain are sent 10 to 15 kB/s each
 (§9). The rest is the routed games'. Memory bounds the router first up to a GiB on a
 gigabit uplink; past it the uplink bounds an audience before the ceiling does, and
@@ -375,8 +402,7 @@ The router reads the limit itself (`resources`, the router's
 four fifths of it; the kernel's socket memory, charged to the unit too, takes the
 rest. It plans on the least of that and half of what the machine has free, the pods
 yet to start keeping the other half. The ceiling carries two thirds of the plan; the
-router's own, 12 MiB at rest, its budgets' tables and each watched session's starting
-point and queued records hold the rest. It carries nothing new while less than an
+router's own, 12 MiB at rest, and its budgets' tables hold the rest. It carries nothing new while less than an
 eighth of the unit's limit or a sixteenth of the machine is free.
 
 ## 7. Verification
@@ -558,7 +584,7 @@ its feed begins from.
 - **Cost.** A session serves one subscriber however many watch, and with nobody
   watching copies nothing. A spectator costs the router a copy: the feed's 0.9 to
   1.9 kB/s, about 10 µs of CPU a record, two records a second
-  ([Netcode design §3.8](netcode-design.md#38-the-feed)), and 12 to 21 KiB (§6).
+  ([Netcode design §3.8](netcode-design.md#38-the-feed)), and 10 to 19 KiB (§6).
 - **Domain.** `-spectate-domain player` (`VIF_ROUTER_SPECTATE_DOMAIN`; `shared`
   unless set) starts each pod in the player domain
   ([Multiplayer §5.8](multi-player.md#58-watching-a-session)): its feed carries what
@@ -576,21 +602,22 @@ its feed begins from.
   (`GameState.Spectators`), and `-spectators-per-address` (4; 0 leaves it to the
   first) one address's share of it, counted as the join budget counts an address,
   and so not at all on the browser route without `-client-address-header`; the
-  router's own ceiling (§6) bounds them with every player's connection. A dial past
-  any of them is refused as `RefusalAudience`, which a client retries when a
-  spectator leaves. A session with no seat free is still shown, a spectator taking
-  none; one that is not live is refused as a join is, and a pod still in its lobby
-  as not started (`ErrUnstarted`), read off its health before it is dialed.
+  router's own ceiling (§6) bounds them, and each session's copy of its feed, with every
+  player's connection. A dial past any of them is refused as `RefusalAudience`, which a
+  client retries when a spectator leaves. A session with no seat free is still shown, a
+  spectator taking none; one that is not live is refused as a join is, and a pod still
+  in its lobby as not started (`ErrUnstarted`), read off its health before it is dialed.
 - **Lifetime.** The subscription is opened or refused within `audienceOpens` (15 s) in
   all, which its dials wait, and dropped `audienceLinger` (15 s) after its last
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
   again, and the redial opens a new subscription, as does a routed game's whose host
-  is away. A dial on one whose name the
-  router keeps for its host meanwhile, or whose door opens nothing for the
-  subscription, is refused as its host away (`ErrHostAway`), charged nothing, for a
-  viewer to dial again until the game is back or its name is no longer kept. A standing session's tells them
-  to watch again either way (below).
+  is away. A feed whose next record the ceiling has no room for ends in the router's own
+  words, to be watched again once there is. A dial on a game whose name the router
+  keeps for its host meanwhile, or whose door opens nothing for the subscription, is
+  refused as its host away (`ErrHostAway`), charged nothing, for a viewer to dial again
+  until the game is back or its name is no longer kept. A standing session's tells its
+  spectators to watch again either way (below).
 - **Listing.** `GET /vif/api/sessions` carries `spectators` and `spectators_max`,
   the most it is shown to (a routed game's at most its host's), in each session,
   `watchable` in a routed game's while its door carries its feed, and the router's

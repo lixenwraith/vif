@@ -60,6 +60,8 @@ const (
 var (
 	ErrFeedFull  = errors.New("the feed has every subscriber it takes")
 	ErrFeedEnded = errors.New("the feed has ended")
+	// ErrFeedNoRoom ends a repeated feed whose next record Charge refused.
+	ErrFeedNoRoom = errors.New("there is no room to keep the feed")
 )
 
 // FeedEnded is how a feed its publisher ended reads: the reason it gave, and Again
@@ -83,6 +85,12 @@ type FeedConfig struct {
 	Keepalive    time.Duration // the longest a live feed stays silent
 	Silence      time.Duration // how long a reader waits on a silent feed before it is lost
 	WriteTimeout time.Duration // how long one write to a subscriber may take
+
+	// Charge is asked for a record's bytes before a hub repeating a feed reads it, which
+	// ends the feed where it says no, and given them back, negative, once neither the hub
+	// nor a subscriber's queue holds it: once a record, however many do. It must not call
+	// the hub. Nil charges nothing.
+	Charge func(bytes int64) bool
 }
 
 func DefaultFeedConfig() FeedConfig {
@@ -124,6 +132,17 @@ func FeedBody(rec []byte) []byte {
 	_, n := binary.Uvarint(rec[1:])
 	return rec[1+max(n, 0):]
 }
+
+// feedKept is one record as a hub keeps it: charged is what it was charged (Charge), 0
+// for nothing, and holds how many of the hub's lists and its subscribers' queues have it.
+type feedKept struct {
+	rec     []byte
+	charged int64
+	holds   atomic.Int32
+}
+
+// feedCharge is what a record held in size bytes is charged, its entries beside it.
+func feedCharge(size int) int64 { return int64(size) + feedHeldItem }
 
 // FeedWriter encodes one feed for its hub. Frames gather under the tick mark that
 // follows them into data records, each deflated against those since the last cut.
@@ -306,9 +325,9 @@ type FeedHub struct {
 
 	mu    sync.Mutex
 	subs  map[*feedSub]bool // true once sent its starting point
-	head  []byte            // the newest starting point, nil until one and once its tail outgrew
-	tail  [][]byte          // the records since head's cut, the cut first
-	pend  [][]byte          // the records since a cut whose starting point has not come
+	head  *feedKept         // the newest starting point, nil until one and once its tail outgrew
+	tail  []*feedKept       // the records since head's cut, the cut first
+	pend  []*feedKept       // the records since a cut whose starting point has not come
 	size  int               // bytes in tail
 	ahead int               // bytes in pend
 	open  bool              // pend is being kept
@@ -338,12 +357,35 @@ func NewFeedHub(cfg FeedConfig) *FeedHub {
 	return h
 }
 
+// hold counts one more list or queue that has k, where it was charged for.
+func (h *FeedHub) hold(k *feedKept) {
+	if k.charged > 0 {
+		k.holds.Add(1)
+	}
+}
+
+// release lets go of each of ks, giving back what the last to hold one was charged.
+func (h *FeedHub) release(ks ...*feedKept) {
+	if h.cfg.Charge == nil {
+		return
+	}
+	for _, k := range ks {
+		if k != nil && k.charged > 0 && k.holds.Add(-1) == 0 {
+			h.cfg.Charge(-k.charged)
+		}
+	}
+}
+
 // Publish copies one whole record to the subscribers it is for, and keeps it where a
 // newcomer needs it. The hub holds rec from here on.
 func (h *FeedHub) Publish(rec []byte) {
-	if len(rec) == 0 {
-		return
+	if len(rec) != 0 {
+		h.publish(&feedKept{rec: rec})
 	}
+}
+
+func (h *FeedHub) publish(k *feedKept) {
+	rec := k.rec
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.ended {
@@ -353,11 +395,11 @@ func (h *FeedHub) Publish(rec []byte) {
 	switch rec[0] {
 	case FeedSync:
 		h.heads.Add(uint64(len(rec)))
-		h.start(rec)
+		h.start(k)
 		for s, started := range h.subs {
 			switch {
 			case started:
-				h.send(s, rec)
+				h.send(s, k)
 			case h.head != nil:
 				h.begin(s)
 			}
@@ -366,13 +408,15 @@ func (h *FeedHub) Publish(rec []byte) {
 	case FeedEnd:
 		h.ended = true
 		close(h.stop)
+		h.forget()
 		for s := range h.subs {
-			if h.send(s, rec) {
+			if h.send(s, k) {
 				close(s.ch)
 			}
 		}
 		return
 	case FeedCut:
+		h.release(h.pend...)
 		h.pend, h.ahead, h.open, h.fresh = nil, 0, true, false
 	}
 	if rec[0] == FeedExtra {
@@ -381,41 +425,54 @@ func (h *FeedHub) Publish(rec []byte) {
 		h.stream.Add(uint64(len(rec)))
 	}
 	if rec[0] != FeedKeep {
-		h.keep(rec)
+		h.keep(k)
 	}
 	for s, started := range h.subs {
 		if started && s.takes(rec) {
-			h.send(s, rec)
+			h.send(s, k)
 		}
 	}
 }
 
-// start makes rec the starting point if the records since its cut are held: a cut
+// start makes k the starting point if the records since its cut are held: a cut
 // whose records outgrew the tail has none a newcomer could begin from.
-func (h *FeedHub) start(rec []byte) {
-	switch {
-	case h.open:
-		h.head, h.tail, h.size = rec, h.pend, h.ahead
-	case h.fresh:
-		h.head, h.tail, h.size = rec, nil, 0
-	default:
-		h.head, h.tail, h.size = nil, nil, 0
+func (h *FeedHub) start(k *feedKept) {
+	begins, tail, size := h.open || h.fresh, h.pend, h.ahead
+	h.pend = nil // the tail's from here
+	h.forget()
+	if begins {
+		h.hold(k)
+		h.head, h.tail, h.size = k, tail, size
 	}
-	h.pend, h.ahead, h.open, h.fresh = nil, 0, false, false
+	h.fresh = false
 }
 
-// keep holds rec for the newcomers that begin before it, under the tail's bounds.
-func (h *FeedHub) keep(rec []byte) {
+// forget lets go of what a newcomer would begin from. Caller holds mu.
+func (h *FeedHub) forget() {
+	h.release(h.head)
+	h.release(h.tail...)
+	h.release(h.pend...)
+	h.head, h.tail, h.size = nil, nil, 0
+	h.pend, h.ahead, h.open = nil, 0, false
+}
+
+// keep holds k for the newcomers that begin before it, under the tail's bounds.
+func (h *FeedHub) keep(k *feedKept) {
 	over := func(n, records int) bool { return n > h.cfg.Tail || records >= h.cfg.Queue/2 }
 	if h.head != nil {
-		h.tail, h.size = append(h.tail, rec), h.size+len(rec)
+		h.hold(k)
+		h.tail, h.size = append(h.tail, k), h.size+len(k.rec)
 		if over(h.size, len(h.tail)) {
+			h.release(h.head)
+			h.release(h.tail...)
 			h.head, h.tail, h.size = nil, nil, 0
 		}
 	}
 	if h.open {
-		h.pend, h.ahead = append(h.pend, rec), h.ahead+len(rec)
+		h.hold(k)
+		h.pend, h.ahead = append(h.pend, k), h.ahead+len(k.rec)
 		if over(h.ahead, len(h.pend)) {
+			h.release(h.pend...)
 			h.pend, h.ahead, h.open = nil, 0, false
 		}
 	}
@@ -427,21 +484,23 @@ func (h *FeedHub) begin(s *feedSub) {
 	if !h.send(s, h.head) {
 		return
 	}
-	for _, rec := range h.tail {
-		if s.takes(rec) && !h.send(s, rec) {
+	for _, k := range h.tail {
+		if s.takes(k.rec) && !h.send(s, k) {
 			return
 		}
 	}
 }
 
-// send queues rec for one subscriber, dropping one whose queue is full, or who would
+// send queues k for one subscriber, dropping one whose queue is full, or who would
 // wait for more bytes than a feed owes.
-func (h *FeedHub) send(s *feedSub, rec []byte) bool {
-	if s.owed.Add(int64(len(rec))) <= h.cfg.owed() {
+func (h *FeedHub) send(s *feedSub, k *feedKept) bool {
+	if s.owed.Add(int64(len(k.rec))) <= h.cfg.owed() {
+		h.hold(k)
 		select {
-		case s.ch <- rec:
+		case s.ch <- k:
 			return true
 		default:
+			h.release(k)
 		}
 	}
 	h.dropped.Add(1)
@@ -453,7 +512,7 @@ func (h *FeedHub) send(s *feedSub, rec []byte) bool {
 // next one when it has none, its extra records too where extra says the subscriber
 // takes them. The hub owns conn from here on.
 func (h *FeedHub) Subscribe(conn net.Conn, extra bool) error {
-	s := &feedSub{conn: conn, ch: make(chan []byte, h.cfg.Queue), gone: make(chan struct{}), extra: extra}
+	s := &feedSub{conn: conn, ch: make(chan *feedKept, h.cfg.Queue), gone: make(chan struct{}), extra: extra}
 	h.mu.Lock()
 	switch {
 	case h.ended:
@@ -512,8 +571,7 @@ func (h *FeedHub) Idle() bool {
 	if len(h.subs) != 0 {
 		return false
 	}
-	h.head, h.tail, h.size = nil, nil, 0
-	h.pend, h.ahead, h.open = nil, 0, false
+	h.forget()
 	return true
 }
 
@@ -543,10 +601,12 @@ func (h *FeedHub) Totals() FeedTotals {
 
 // Repeat publishes the feed conn carries as this hub's own, each record as it came
 // and none inflated, until that feed ends, returning the FeedEnded its end says, or
-// is lost, returning the read's error. each is shown every record before the
-// subscribers are sent it. The caller tells them the end (End) and closes conn.
+// is lost, returning the read's error, or Charge has no room for a record of it,
+// ErrFeedNoRoom. each is shown every record before the subscribers are sent it. The
+// caller tells them the end (End) and closes conn.
 func (h *FeedHub) Repeat(conn net.Conn, each func(rec []byte)) error {
 	r := NewFeedReader(conn, h.cfg)
+	r.charge = h.cfg.Charge
 	for {
 		if h.cfg.Silence > 0 {
 			_ = conn.SetReadDeadline(time.Now().Add(h.cfg.Silence)) // [wall] the link, not the game
@@ -555,13 +615,20 @@ func (h *FeedHub) Repeat(conn net.Conn, each func(rec []byte)) error {
 		if err != nil {
 			return err
 		}
+		k := &feedKept{rec: rec}
+		if r.charge != nil {
+			k.charged = feedCharge(cap(rec))
+			k.holds.Store(1) // this loop's own, until it is published
+		}
 		if each != nil {
 			each(rec)
 		}
 		if rec[0] == FeedEnd {
+			h.release(k)
 			return feedEnded(rec)
 		}
-		h.Publish(rec)
+		h.publish(k)
+		h.release(k)
 	}
 }
 
@@ -617,7 +684,7 @@ func (h *FeedHub) keepalive() {
 // among them where it takes those.
 type feedSub struct {
 	conn  net.Conn
-	ch    chan []byte
+	ch    chan *feedKept
 	gone  chan struct{}
 	once  sync.Once
 	extra bool
@@ -626,44 +693,50 @@ type feedSub struct {
 
 func (s *feedSub) takes(rec []byte) bool { return s.extra || rec[0] != FeedExtra }
 
-// write sends a subscriber its records, small ones gathered into one write.
+// write sends a subscriber its records, small ones gathered into one write and none
+// written in more than feedGather at once, which a link that frames each write copies.
 func (s *feedSub) write(h *FeedHub) {
+	var next *feedKept // taken from the queue, to be written next
 	defer func() {
-		h.drop(s)
+		h.drop(s) // nothing is queued from here on
 		_ = s.conn.Close()
+		h.release(next)
+		for k := s.queued(); k != nil; k = s.queued() {
+			h.release(k)
+		}
 		h.writers.Done()
 	}()
 	var buf []byte
 	for {
-		var rec []byte
-		var ok bool
-		select {
-		case rec, ok = <-s.ch:
-		case <-s.gone:
-			return
+		if next == nil {
+			select {
+			case next = <-s.ch:
+			case <-s.gone:
+			}
+			if next == nil {
+				return
+			}
 		}
-		if !ok {
-			return
-		}
-		out := rec
-		if len(rec) < feedGather {
-			buf = append(buf[:0], rec...)
-		gather:
-			for len(buf) < feedGather {
-				select {
-				case more, ok := <-s.ch:
-					if !ok {
-						break gather
-					}
-					buf = append(buf, more...)
-				default:
-					break gather
-				}
+		k := next
+		next = nil
+		out := k.rec
+		if len(out) < feedGather {
+			buf = append(buf[:0], out...)
+			for next = s.queued(); next != nil && len(buf)+len(next.rec) <= feedGather; next = s.queued() {
+				buf = append(buf, next.rec...)
+				h.release(next)
 			}
 			out = buf
 		}
 		_ = s.conn.SetWriteDeadline(time.Now().Add(h.cfg.WriteTimeout))
-		if err := writeFull(s.conn, out); err != nil {
+		var err error
+		for part := range slices.Chunk(out, feedGather) {
+			if err = writeFull(s.conn, part); err != nil {
+				break
+			}
+		}
+		h.release(k)
+		if err != nil {
 			return
 		}
 		h.out.Add(uint64(len(out)))
@@ -671,6 +744,16 @@ func (s *feedSub) write(h *FeedHub) {
 		if cap(buf) > feedKeep {
 			buf = nil // a catch-up or a starting point grew it
 		}
+	}
+}
+
+// queued is the next record in s's queue, nil for none.
+func (s *feedSub) queued() *feedKept {
+	select {
+	case k := <-s.ch:
+		return k
+	default:
+		return nil
 	}
 }
 
@@ -685,8 +768,9 @@ func (s *feedSub) watch(h *FeedHub) {
 // FeedReader reads a feed's records. A hub copying the feed on publishes each as it
 // came; only a subscriber's own port has data records inflated.
 type FeedReader struct {
-	br   *bufio.Reader
-	head int
+	br     *bufio.Reader
+	head   int
+	charge func(bytes int64) bool // Repeat's, for each record before it is made
 
 	src, xsrc feedSource // the data records' deflate, and the extra records'
 	plain     []byte
@@ -720,10 +804,17 @@ func (r *FeedReader) Next() ([]byte, error) {
 	if n > uint64(limit) {
 		return nil, fmt.Errorf("feed record of kind %d and %d bytes exceeds %d", kind, n, limit)
 	}
-	rec := binary.AppendUvarint(append(make([]byte, 0, 1+binary.MaxVarintLen64+int(n)), kind), n)
+	size := 1 + binary.MaxVarintLen64 + int(n)
+	if r.charge != nil && !r.charge(feedCharge(size)) {
+		return nil, ErrFeedNoRoom
+	}
+	rec := binary.AppendUvarint(append(make([]byte, 0, size), kind), n)
 	body := len(rec)
 	rec = rec[:body+int(n)]
 	if _, err := io.ReadFull(r.br, rec[body:]); err != nil {
+		if r.charge != nil {
+			r.charge(-feedCharge(size))
+		}
 		return nil, err
 	}
 	return rec, nil

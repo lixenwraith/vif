@@ -395,27 +395,35 @@ reports (its `-spectators`, 8 unless set; none behind a passphrase), and
 router's ceiling, refused as a full audience for a retry; a session with no seat
 free is still shown, and a pod still in its lobby is refused as not started before
 it is dialed. The subscription is dropped 15 s after its last spectator left. A
-routed game whose host is away has no feed: its spectators are told the feed was
+routed game's is held to a 2 MiB starting point and 1 MiB of records after one, and a
+feed the router's ceiling has no more room for ends, its spectators told so and shown
+the session again once it has.
+
+A routed game whose host is away has no feed: its spectators are told the feed was
 lost, as a pod's are when its link is, and a host that ends its game tells them in
 its own words. A dial on it meanwhile, to watch or to play, is refused as its host
 away for a retry, charged nothing, until a run takes its name up again, a scenario
 change's rebuilt run included, or the window ends and it is no such session; a door
-that opens nothing for the router's subscription is its host away too. A relay's door carries no feed, nor a routed game whose host shows it
-to nobody, and a dial that only watches one is told so. The design is
+that opens nothing for the router's subscription is its host away too. A relay's door
+carries no feed, nor a routed game whose host shows it to nobody, and a dial that only
+watches one is told so. The design is
 [Fleet §9](../../doc/kubernetes-fleet.md#9-the-session-routes) and
 [Multiplayer §5.8](../../doc/multi-player.md#58-watching-a-session).
 
 ## Ceiling
 
 The ceiling bounds all the router carries at once, every session's and door's players'
-connections and spectators over both routes, each charged what one was measured to
-hold of the router's memory, and one on a door the window its stream may hold beside
+connections and spectators over both routes and the feed of each session watched, each
+charged what one was measured to hold of the router's memory, and one on a door the
+window its stream may hold beside
 ([Fleet §6](../../doc/kubernetes-fleet.md#the-routers-own-cost)):
 
 ```
                         front door   browser route
 a player's connection   24 KiB       44 KiB         and 64 KiB more on a door
 a spectator             16 KiB       24 KiB
+a session watched       48 KiB                      and 64 KiB more on a door, its scenario
+                                                    and each record of its feed while kept
 a door                  16 KiB
 a log stream                         88 KiB
 ```
@@ -426,17 +434,19 @@ The memory the Go runtime may hold is the unit's `GOMEMLIMIT`, else four fifths 
 tightest memory limit over the router's cgroup (cgroup v2), which the router then has
 its runtime collect toward. The router plans on the least of that and half of what the
 machine could still give it, the pods yet to start keeping the other half; the ceiling
-carries two thirds of the plan, the router's tables, feeds and collector the rest.
+carries two thirds of the plan, the router's tables and collector the rest.
 `-carry` caps it and never raises it, and where the node tells nothing is the ceiling
 itself, 128 MiB with none. Short of an eighth of its limit free, or of a sixteenth of
 the machine, the router carries nothing new until memory is given back. The
 descriptors the process may hold open, less 256 of the router's own and the waiting
 room's places, bound it beside the bytes: a player on a pod holds two, and one on a
-door, a spectator, a door's control connection and a connection of the API's one each;
-past them the API closes the next. A connection is held to its charge: the kernel
-keeps 64 KiB unsent for each (`socketBuffer`), and a splice ends once a write to one end
-stalls ten seconds, or once the writes to it have waited twenty more than an end reading
-12.8 KiB/s would have them, the slowest a door sends a scenario at. The charges but a door's window are readings, taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+door, a spectator, a watched pod's feed, a door's control connection and a connection
+of the API's one each; past them the API closes the next. A connection is held to its
+charge: the kernel keeps 64 KiB unsent for each (`socketBuffer`), and a splice ends once
+a write to one end stalls ten seconds, or once the writes to it have waited twenty more
+than an end reading 12.8 KiB/s would have them, the slowest a door sends a scenario at.
+The charges but a door's window and a session watched are readings taken again with
+`VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
 TestWhatTheRouterHoldsOfWhatItCarries -v`, which fails where one holds a sixteenth
 more than it is charged. A change of an eighth of the ceiling is recorded (`router
 limits`), and one of what bounds it once a minute at most.
