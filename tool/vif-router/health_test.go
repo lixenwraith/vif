@@ -39,7 +39,7 @@ func TestParseHealthReadsTheBodyTheProbeWrites(t *testing.T) {
 func TestAPodsReportIsBoundedAsARoutedGamesIs(t *testing.T) {
 	long := strings.Repeat("x", link.PlainLineMax+1)
 	got, err := parseHealth([]byte("live=true ready=false reason=closing\x1b[2J \u202esoon\n" +
-		"bots=120\nbuild=" + long + "\ncapacity=99\nclock=<b>\nguests=99\nmap=wide\nphase=<i>open</i>\ntick=18446744073709551615\n"))
+		"bots=120\nbuild=" + long + "\ncapacity=99\nclock=<b>\nexpires_in=<b>soon</b>\nguests=99\nmap=wide\nphase=<i>open</i>\ntick=18446744073709551615\n"))
 	want := sessionHealth{Live: true, Reason: "closing[2J soon", Build: long[1:], Tick: maxListedTick,
 		Capacity: parameter.MaxPlayers, Guests: parameter.MaxPlayers, Bots: parameter.MaxPlayers}
 	if err != nil || got != want {

@@ -200,8 +200,8 @@ func parseHealth(data []byte) (sessionHealth, error) {
 
 // bounded is a report as the listing may show it, whoever wrote it, a pod or a player's
 // own host: a word that is neither the lifetime's nor the probe's is dropped, as a map
-// not WxH is, a count is a roster's, a tick one a page reads exactly, and a build and a
-// reason are one printable line.
+// not WxH and a countdown that is no duration are, a count is a roster's, a tick one a
+// page reads exactly, and a build and a reason are one printable line.
 func (h sessionHealth) bounded() sessionHealth {
 	phase := lifecycle.PhaseUnstarted
 	for phase < lifecycle.PhaseExpired && phase.String() != h.Phase {
@@ -215,6 +215,9 @@ func (h sessionHealth) bounded() sessionHealth {
 	}
 	if !sizePattern.MatchString(h.Map) {
 		h.Map = ""
+	}
+	if _, err := time.ParseDuration(h.ExpiresIn); err != nil {
+		h.ExpiresIn = ""
 	}
 	h.Tick = min(h.Tick, maxListedTick)
 	h.Capacity = min(max(h.Capacity, 0), parameter.MaxPlayers)
