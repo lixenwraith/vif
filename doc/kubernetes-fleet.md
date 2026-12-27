@@ -580,7 +580,8 @@ its feed begins from.
   spectator leaves. A session with no seat free is still shown, a spectator taking
   none; one that is not live is refused as a join is, and a pod still in its lobby
   as not started (`ErrUnstarted`), read off its health before it is dialed.
-- **Lifetime.** The subscription is dropped `audienceLinger` (15 s) after its last
+- **Lifetime.** The subscription is opened or refused within `audienceOpens` (15 s) in
+  all, which its dials wait, and dropped `audienceLinger` (15 s) after its last
   spectator left, so a page that reloads finds it. A feed the pod ends reaches each
   spectator with the pod's reason; one whose link is lost tells each to find it
   again, and the redial opens a new subscription, as does a routed game's whose host

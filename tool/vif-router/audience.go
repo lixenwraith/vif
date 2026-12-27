@@ -15,11 +15,11 @@ const (
 	// audienceLinger is how long a session's feed is kept once its last spectator
 	// left: a page that reloads finds it, and its pod is not asked for a world again.
 	audienceLinger = 15 * time.Second
-	// audienceOpens bounds a dial's wait on the subscription another's is opening:
-	// the lookup, the pod's connect and its handshake, each at its worst.
+	// audienceOpens bounds the opening of a session's feed, however its far end spreads
+	// the connect, the handshake and the scenario, and a dial's wait on it.
 	audienceOpens = 3 * routeTimeout
-	// standingWait bounds the lookups of a standing session made anew, inside
-	// audienceOpens and the 15 s a spectator waits for its first answer.
+	// standingWait bounds when the last lookup of a standing session made anew begins,
+	// so it ends inside audienceOpens and the 15 s a spectator waits for its first answer.
 	standingWait = 2 * routeTimeout
 	// feedSubject is whom the router's own ticket names, which its pod budgets.
 	feedSubject = "router:feed"
@@ -40,6 +40,7 @@ type audiences struct {
 	perAddress int // of them from one address; 0 leaves it to max
 	linger     time.Duration
 	retry      time.Duration // between the lookups of a standing session made anew
+	opens      time.Duration // how long a feed may take to open
 
 	mu sync.Mutex
 	m  map[string]*audience
@@ -77,7 +78,7 @@ func newAudiences(max, perAddress int) *audiences {
 		return nil
 	}
 	return &audiences{max: max, perAddress: perAddress, linger: audienceLinger, retry: time.Second,
-		m: make(map[string]*audience)}
+		opens: audienceOpens, m: make(map[string]*audience)}
 }
 
 // most is how many spectators a session is shown to at once: a pod's as many as the
@@ -268,7 +269,7 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 		select {
 		case <-a.ready:
 			err = a.err
-		case <-time.After(audienceOpens):
+		case <-time.After(r.audiences.opens):
 			err = errSessionUnroutable
 		}
 		if err != nil {
@@ -328,6 +329,8 @@ func (r *tcpRouter) subscribe(a *audience) {
 // session's refusal, or no more than that its pod is out of reach or its host away,
 // a door watched being a routed game's.
 func (r *tcpRouter) open(a *audience) error {
+	began := time.Now()
+	ends := began.Add(r.audiences.opens)
 	door := r.tunnels != nil && r.tunnels.Has(a.id)
 	a.door = door
 	if door {
@@ -356,7 +359,8 @@ func (r *tcpRouter) open(a *audience) error {
 		if err != nil {
 			return nil, err
 		}
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
+		dialer := net.Dialer{Timeout: podDialTimeout, Deadline: ends}
+		conn, err := dialer.Dial("tcp", net.JoinHostPort(podIP, r.game))
 		if err != nil {
 			return nil, fail("dial", err)
 		}
@@ -376,7 +380,7 @@ func (r *tcpRouter) open(a *audience) error {
 		// A standing session's dials wait for its pod rather than spend a budget asking,
 		// its places given back between the looks and one that finds none waited out.
 		waits := err == errFeedOver
-		for deadline := time.Now().Add(standingWait); waits && time.Now().Before(deadline); {
+		for waits && time.Since(began)+r.audiences.retry <= standingWait {
 			time.Sleep(r.audiences.retry)
 			conn, err = look()
 			waits = err == errFeedOver || err == errPlacing
@@ -385,6 +389,9 @@ func (r *tcpRouter) open(a *audience) error {
 			return err
 		}
 	}
+	// Each step renews its own deadline, a frame at a time where the scenario comes.
+	cut := time.AfterFunc(time.Until(ends), func() { _ = conn.Close() })
+	defer cut.Stop()
 	cfg := network.DefaultConfig()
 	cfg.SessionName, cfg.ConnectTimeout, cfg.Keys = name, routeTimeout, []network.Key{network.NewKey()}
 	if r.ticket.Valid() {

@@ -589,6 +589,62 @@ func TestAStandingSessionsWaitHoldsNoPlaceBetweenItsLooks(t *testing.T) {
 	})
 }
 
+// lookingSessions keeps a standing session whose every lookup takes look and finds it
+// being made anew.
+type lookingSessions struct {
+	*fakeSessionAllocator
+	look time.Duration
+}
+
+func (s lookingSessions) routeSession(context.Context, string, network.AdmissionKind) (string, error) {
+	time.Sleep(s.look)
+	return "", errFeedOver
+}
+
+// TestOpeningAFeedEndsWithinItsDeadline: a feed is opened or refused within
+// audienceOpens, however long each look for its pod takes and however long its far
+// end keeps the handshake going a frame at a time.
+func TestOpeningAFeedEndsWithinItsDeadline(t *testing.T) {
+	for _, look := range []time.Duration{time.Millisecond, 4400 * time.Millisecond, routeTimeout} {
+		synctest.Test(t, func(t *testing.T) {
+			router := newTCPRouter(lookingSessions{&fakeSessionAllocator{kept: routedID}, look}, newHolds(1), nil,
+				slog.New(slog.NewTextHandler(io.Discard, nil)))
+			router.audiences = newAudiences(8, 0)
+			began := time.Now()
+			if err := router.open(&audience{id: routedID}); !errors.Is(err, errFeedOver) || time.Since(began) > audienceOpens {
+				t.Errorf("with looks of %v a feed's opening ended %v after %v, want a retry within %v", look, err, time.Since(began), audienceOpens)
+			}
+		})
+	}
+
+	pod, ended := startFeedingPod(t, network.Key{}), make(chan struct{})
+	pod.serve = func(conn net.Conn) error {
+		return network.WatchAcceptor(network.Coordinator{
+			Name:  routedID,
+			Watch: func(network.Admission) (network.SessionOffer, error) { return game(1), nil },
+			Feed:  func(net.Conn, network.Admission) error { return nil },
+			Scenario: func(string) ([]byte, error) {
+				defer close(ended)
+				for link.NewMessage(network.MsgDisconnect, nil).Encode(conn) == nil {
+					time.Sleep(time.Millisecond)
+				}
+				return nil, errors.New("the dial is gone")
+			},
+		}, time.Minute)(conn)
+	}
+	watched := newAudiences(8, 0)
+	watched.opens = 100 * time.Millisecond
+	addr := watchingDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, pod, watched, network.Key{})
+	if _, _, err := spectate(addr, routedID, nil); err == nil || !strings.Contains(err.Error(), errSessionUnroutable.Error()) {
+		t.Fatalf("a spectator of a pod that never sends its scenario was answered %v", err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a far end that keeps the handshake going holds the feed's opening past its deadline")
+	}
+}
+
 // TestAWatchDialNobodyFeedsIsToldSo: a router that shows no session, a relay's
 // door, which is a guest's and writes no feed, and a routed game whose host shows
 // it to nobody each answer a dial that only watches as a door with no feed does,
