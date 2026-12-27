@@ -1597,6 +1597,62 @@ func TestAGuestFollowsItsHostIntoTheNextGame(t *testing.T) {
 	}
 }
 
+// TestAGuestThatMissedGamesFollowsItsHostIntoTheLast: a guest that hears nothing while its
+// host starts one game after another, as one whose relay stalls and then goes, is more than
+// a game behind once it hears its host again, on the link it had or on a path it finds. It
+// ends each game in turn and converges on the one its host plays.
+func TestAGuestThatMissedGamesFollowsItsHostIntoTheLast(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		links [][2]int
+		goes  int // the relay that goes meanwhile, none at zero
+	}{
+		{"on the link it had", [][2]int{{1, 2}}, 0},
+		{"on a path it finds", [][2]int{{1, 2}, {1, 3}, {2, 4}, {3, 4}}, 2},
+	} {
+		apps := meshSession(t, 0xA1AC, tc.links[len(tc.links)-1][1], tc.links)
+		localCursors(t, apps)
+		host, guest := apps[0], apps[len(apps)-1]
+		for _, a := range apps {
+			a.ctx.Relaying.Store(true)
+		}
+		step := func(n int) {
+			for range n {
+				for i, a := range apps {
+					if i+1 == tc.goes && !transportOf(t, a).IsRunning() {
+						continue
+					}
+					if a.Tick(1); a == host {
+						_ = host.corrections.PublishDue()
+					} else {
+						a.ApplyPendingCorrections()
+					}
+				}
+			}
+		}
+		step(20)
+		transportOf(t, guest).SetShape(link.LinkShape{LossEvery: 1})
+		for range 3 {
+			mode.ExecuteCommand(host.Context(), "n")
+			host.Settle()
+			step(10)
+		}
+		if tc.goes != 0 {
+			closeParticipant(apps[tc.goes-1])
+		}
+		transportOf(t, guest).SetShape(link.LinkShape{})
+		step(60)
+		if h, g := host.Position().Run, guest.Position().Run; h != 3 || g != h {
+			t.Fatalf("%s: the host plays game %d and its guest %d; want both in the third since", tc.name, h, g)
+		}
+		proofs := statOf(guest, "snapshot.corrections_hash_only")
+		if step(60); statOf(guest, "snapshot.corrections_hash_only") == proofs {
+			t.Fatalf("%s: the guest never proved it holds its host's world of the new game", tc.name)
+		}
+	}
+}
+
 // TestOnlyTheHostHoldsALiveSession: what a hold stops is everyone, so starting one is
 // the host's alone, as ending one is. A guest asking is told so and nothing crosses.
 func TestOnlyTheHostHoldsALiveSession(t *testing.T) {

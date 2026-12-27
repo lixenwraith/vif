@@ -197,7 +197,8 @@ guest whose reset is still on its way, so the chunk header carries the run, the
 assembly orders transfers by run, then tick, then the term they were made under, since
 a held tick is described again by the next host, then a whole world after a difference,
 whose baseline a receiver may not hold, `Apply` keeps such a body at the head of its
-inbox until the reset enters it, and the barrier keeps the epochs and syncs for it, and
+inbox until the reset enters it, the index of a held game's first tick waits for it as
+one ahead of the clock does (§2.1), and the barrier keeps the epochs and syncs for it, and
 ends the run itself on the authority's word where no reset comes (multi-player §3.2).
 
 A body or a repair leaves in `SnapshotCorrectionChunkBytes` chunks while the link's
