@@ -508,7 +508,8 @@ under `-tunnels` where it is set, `-doors-per-address` bounds those one address,
 an IPv6 one's /64, holds, a publication waits while the router's ceiling (§6) has
 no room for its first guest, and a name is resumed only by the run it was issued to,
 within `NetworkTunnelResumeWindow` of losing its control connection, so no run takes
-a pod's name or another's. A relay's door is no session; a host's own is a **routed
+a pod's name or another's, and no resume turns a relay's door into a game. A relay's
+door is no session; a host's own is a **routed
 game**, published where `-host-target` names where, its new name spending its
 address's create budget, and a public one is listed beside the pods
 ([Router: Doors](../tool/vif-router/README.md#doors)). The node's operator ends a

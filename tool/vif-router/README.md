@@ -345,7 +345,8 @@ first guest; the ceiling, and `-tunnels` under it, bound the doors carried at on
 those one address, an IPv6 one's /64, holds; a name is resumed only by the run it
 was issued to, live or within the away window of losing its control connection, a host
 restarted within them by the token it kept, so no run takes a pod's name or
-another's, and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume,
+another's, a relay's door is resumed by a relay alone, a game naming one publishing
+anew for a create, and a run that ends its door (`MsgTunnelEnd`) leaves no name to resume,
 which the log's `door closed` says (`ended`). The listing's `limits` count doors
 (`doors`, `doors_max`).
 

@@ -106,8 +106,9 @@ var ErrDoorTaken = &Refusal{Code: RefusalIdentity, Reason: "this door is publish
 // ErrNoDoor is a name no door is published under.
 var ErrNoDoor = errors.New("no door is published under this name")
 
-// ErrNoDoorToResume refuses a run resuming a name this router never issued, or one
-// it issued longer ago than NetworkTunnelResumeWindow: a pod's name, or anyone's.
+// ErrNoDoorToResume refuses a run resuming a name this router never issued, a pod's or
+// anyone's, one it issued longer ago than NetworkTunnelResumeWindow, or, for a game, a
+// relay's door: the run publishes anew.
 var ErrNoDoorToResume = &Refusal{Code: RefusalIdentity, Reason: "no door of this name was published here to resume"}
 
 // ErrDoorDropped refuses a run resuming a name the router's operator dropped
@@ -304,6 +305,11 @@ func (h *TunnelHub) admit(control net.Conn, from string, req PublishRequest) (*P
 				return nil, ErrDoorDropped
 			}
 			game, n = l.listing, l.n
+		}
+		// A new game costs its address a create and a resume a join, so a relay's door,
+		// published for a join, is none a game takes up.
+		if req.Game != nil && game == nil {
+			return nil, ErrNoDoorToResume
 		}
 		if game != nil {
 			since = game.since

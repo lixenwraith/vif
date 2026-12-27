@@ -394,6 +394,51 @@ func TestADoorNameIsResumedOnlyByItsRun(t *testing.T) {
 	refused(ans, "a name lost longer ago than the window")
 }
 
+// TestAResumeTurnsNoRelaysDoorIntoAGame: a game that names a relay's door with its
+// token, live or lost, is told no door is kept for it, on which its run publishes anew
+// as a new game; the door and its name stay the relay's, a wrong token and a dropped
+// name are refused as they are for any run, and a game's own name is still resumed.
+func TestAResumeTurnsNoRelaysDoorIntoAGame(t *testing.T) {
+	t.Parallel()
+	hub := NewTunnelHub(func(id string) string { return id }, 8, 0)
+	game := &GameState{Phase: "occupied"}
+	publish := func(req PublishRequest) *PublishedDoor {
+		t.Helper()
+		d, err := publishTo(t, hub, "", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	refused := func(what string, d *PublishedDoor, token string, want error) {
+		t.Helper()
+		if _, err := publishTo(t, hub, "", PublishRequest{ID: d.id, Resume: token, Game: game}); !errors.Is(err, want) || err.Error() != want.Error() {
+			t.Fatalf("a game resuming %s was answered %v, want %v", what, err, want)
+		}
+	}
+	live, lost, dropped := publish(PublishRequest{}), publish(PublishRequest{}), publish(PublishRequest{})
+	hub.remove(lost)
+	hub.Drop(dropped.id, "")
+	refused("a relay's live door", live, live.resume, ErrNoDoorToResume)
+	refused("a relay's lost door", lost, lost.resume, ErrNoDoorToResume)
+	refused("a relay's live door with another token", live, "0000", ErrDoorTaken)
+	refused("a relay's dropped door", dropped, dropped.resume, ErrDoorDropped)
+	live.mux.mu.Lock()
+	ended := live.mux.err
+	live.mux.mu.Unlock()
+	if _, _, routed := hub.Game(live.id); !hub.Has(live.id) || ended != nil || routed {
+		t.Fatalf("the relay's live door is carried %t, ended by %v and a game %t; want it untouched", hub.Has(live.id), ended, routed)
+	}
+	if back := publish(PublishRequest{ID: lost.id, Resume: lost.resume}); back.id != lost.id {
+		t.Fatalf("the relay resumed its lost door as %q, want %q", back.id, lost.id)
+	}
+	hosted := publish(PublishRequest{Game: game})
+	hub.remove(hosted)
+	if back := publish(PublishRequest{ID: hosted.id, Resume: hosted.resume, Game: game}); back.id != hosted.id {
+		t.Fatalf("a game resumed its own name as %q, want %q", back.id, hosted.id)
+	}
+}
+
 // heldWrite is a connection whose first write waits for its gate.
 type heldWrite struct {
 	net.Conn
