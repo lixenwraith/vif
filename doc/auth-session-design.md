@@ -936,8 +936,8 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   loopback request, 170 a second at that rate and nothing at steady state, since a
   sign-in lasts 30 days.
 - **Splices.** Each placed connection costs three goroutines and two 4 KiB copy
-  buffers (`spliceBuffer`), 21 KiB on the front door and 42 on the browser route as
-  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 210 to 420 MiB at
+  buffers (`spliceBuffer`), 25 KiB on the front door and 43 on the browser route as
+  read ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), 240 to 420 MiB at
   10,000; through 32 KiB buffers it held 81 and 97. The `stallBounded` wrapper keeps
   Go from its kernel `splice(2)` path between two TCP sockets: moving the stall
   deadline off the writer would run a pod's copies in the kernel with no user buffer,
@@ -953,7 +953,7 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   pool is ten connections. All in the tens of megabytes together.
 - **The budget**: the router holds under 1 GiB at 10,000 quiet connections with the edge
   terminating TLS, and is charged more, since each on a door is charged the 64 KiB
-  window its stream may hold: 860 MiB of ceiling on the front door and 1,055 on the
+  window its stream may hold: 898 MiB of ceiling on the front door and 1,055 on the
   browser route, which a unit limit of 1.6 to 1.9 GiB gives. The identity service takes
   under 256 MiB, PostgreSQL is in its jail, and the pods have what remains, about 5 GiB,
   ten sessions at 480 MiB each; past them the site offers a hosted session through a

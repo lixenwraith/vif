@@ -420,7 +420,7 @@ window its stream may hold beside
 
 ```
                         front door   browser route
-a player's connection   24 KiB       44 KiB         and 64 KiB more on a door
+a player's connection   28 KiB       44 KiB         and 64 KiB more on a door
 a spectator             16 KiB       24 KiB
 a session watched       48 KiB                      and 64 KiB more on a door, its scenario
                                                     and each record of its feed while kept

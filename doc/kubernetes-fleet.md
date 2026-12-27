@@ -284,8 +284,8 @@ per-match leak.
 
 ### The router's own cost
 
-What `vif-router` holds for what it carries, read on 2026-12-17 and a spectator again
-on 2026-12-27 (Go 1.27.5, loopback, four cores) by the reading kept beside it
+What `vif-router` holds for what it carries, read on 2026-12-27 (Go 1.27.5,
+loopback, four cores) by the reading kept beside it
 (`TestWhatTheRouterHoldsOfWhatItCarries`,
 [Development §14](development.md#profiles-and-allocations)): the router's code in one
 process, the pods' stand-ins and 1,000 clients of each kind in others. Each connection
@@ -295,12 +295,12 @@ carries. Go's memory after a collection, heap, stacks and runtime, per one:
 
 ```
                                   Front door   Browser route
-A player's connection to a pod    21 KiB       42 KiB       splice's two 4 KiB copy buffers, three stacks
+A player's connection to a pod    25 KiB       43 KiB       splice's two 4 KiB copy buffers, three stacks
 A player's connection to a door   25 KiB       45 KiB       its stream beside them
-A spectator                       10 KiB       19 KiB       its queue of 256 pointers, two stacks
-A door's control connection       12 KiB
+A spectator                       11 KiB       19 KiB       its queue of 256 pointers, two stacks
+A door's control connection       14 KiB
 A log stream                                   84 KiB
-A connection waiting to speak     5 KiB        22 KiB
+A connection waiting to speak     6 KiB        22 KiB
 ```
 
 A budget's key holds 147 bytes for an IPv4 host and 230 for an IPv6 /64. A splice
@@ -367,7 +367,7 @@ The slow one's own copy of a record           1 to 32 MiB       32 KiB    worked
 ```
 
 The ceiling charges each kind that, rounded up (`carryKinds`, the router's
-[Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 24 and 44
+[Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 28 and 44
 KiB and 64 more on a door, its stream's window, a spectator 16 and 24, a door 16 and a
 log stream 88, the streams a sixteenth of the ceiling at most; a connection waiting to
 speak is charged nothing, the waiting room bounding them, and the reading fails where
@@ -584,7 +584,7 @@ its feed begins from.
 - **Cost.** A session serves one subscriber however many watch, and with nobody
   watching copies nothing. A spectator costs the router a copy: the feed's 0.9 to
   1.9 kB/s, about 10 µs of CPU a record, two records a second
-  ([Netcode design §3.8](netcode-design.md#38-the-feed)), and 10 to 19 KiB (§6).
+  ([Netcode design §3.8](netcode-design.md#38-the-feed)), and 11 to 19 KiB (§6).
 - **Domain.** `-spectate-domain player` (`VIF_ROUTER_SPECTATE_DOMAIN`; `shared`
   unless set) starts each pod in the player domain
   ([Multiplayer §5.8](multi-player.md#58-watching-a-session)): its feed carries what

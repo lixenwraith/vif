@@ -120,7 +120,7 @@ var carryKinds = [...]struct {
 	frontDoor, browser, door int64
 	full                     *network.Refusal
 }{
-	carryPlayer:    {24 << 10, 44 << 10, parameter.NetworkTunnelStreamWindow, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
+	carryPlayer:    {28 << 10, 44 << 10, parameter.NetworkTunnelStreamWindow, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
 	carrySpectator: {16 << 10, 24 << 10, 0, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
 }
 
