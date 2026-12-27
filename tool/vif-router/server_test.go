@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,11 +18,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
 type fakeSessionAllocator struct {
@@ -814,6 +817,62 @@ func TestTheBrowserRouteRefusesEverythingButAnUpgradeFromItsOrigin(t *testing.T)
 	if response.Code != http.StatusNotImplemented {
 		t.Errorf("unconfigured route status = %d", response.Code)
 	}
+}
+
+// TestTheAPIsConnectionsAreCounted: a connection of the API's listener holds one of the
+// ceiling's descriptors from its opening to its close, one past them is closed, whatever
+// bytes are charged, and one the browser route takes over is given back, that route
+// charging it as a player's.
+func TestTheAPIsConnectionsAreCounted(t *testing.T) {
+	api := testWebServer(&fakeSessionAllocator{})
+	whole := newCeiling(1<<20, 2)
+	api.carryUnder(whole)
+	server := httptest.NewUnstartedServer(api)
+	server.Config.ConnState = api.countConn
+	api.ws.origin = "http://" + server.Listener.Addr().String()
+	server.Start()
+	t.Cleanup(server.Close)
+	open := func(want int64) { // waits until want are charged
+		t.Helper()
+		eventually(t, fmt.Sprintf("a count of %d connections", want), func() bool { return whole.open.Load() == want })
+	}
+	dial := func() net.Conn {
+		t.Helper()
+		conn, err := net.Dial("tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		return conn
+	}
+	answers := func(conn net.Conn) bool {
+		_, _ = io.WriteString(conn, "GET /healthz HTTP/1.1\r\nHost: router\r\n\r\n")
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		return err == nil && response.StatusCode == http.StatusOK
+	}
+	_, _ = whole.charge(1, 0)
+	whole.bound(0, 2) // more carried than there is room for, as memory runs short
+	first := dial()
+	open(1)
+	second := dial()
+	open(2)
+	if past := dial(); answers(past) {
+		t.Fatal("a connection past the ceiling's descriptors was answered")
+	}
+	if !answers(first) || whole.open.Load() != 2 {
+		t.Fatalf("a connection within them was not answered, %d charged", whole.open.Load())
+	}
+	_ = second.Close()
+	open(1)
+	socket, err := websocket.Dial(t.Context(), "ws://"+server.Listener.Addr().String()+wsRoutePrefix+routedID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = socket.Close() })
+	open(1)
+	_ = first.Close()
+	open(0)
 }
 
 // TestTheListingSaysWhatRoomTheRouterHas: the listing's limits carry the fleet's

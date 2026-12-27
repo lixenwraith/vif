@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -267,7 +268,8 @@ func TestLogProxyAnswersHeadWithoutOpeningAStream(t *testing.T) {
 // TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged: an address holds
 // logStreamsEach streams open and is refused another until one ends, another
 // address's are its own, one the edge names nobody on is no address's, each is charged
-// to the router's ceiling, and one past it is refused as the router's own.
+// to the router's ceiling, a sixteenth of it theirs together at most, and one past
+// either is refused as the router's own.
 func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -278,7 +280,7 @@ func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	target, _ := url.Parse(upstream.URL + "/stream")
 	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), target,
 		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
-	whole := newCeiling(64*logStreamCost, 0)
+	whole := newCeiling(1<<30, 0)
 	api.carryUnder(whole)
 	router := httptest.NewServer(api)
 	// Closed after the streams the test opens, which a server's Close waits out.
@@ -305,8 +307,10 @@ func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	if past := open("10.0.0.1"); past.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("a stream past the address's share answered %d", past.StatusCode)
 	}
-	if other := open("10.0.0.2"); other.StatusCode != http.StatusOK || whole.used.Load() != int64(logStreamsEach+1)*logStreamCost {
-		t.Fatalf("another address's stream answered %d, with %d bytes charged", other.StatusCode, whole.used.Load())
+	if other := open("10.0.0.2"); other.StatusCode != http.StatusOK || whole.used.Load() != int64(logStreamsEach+1)*logStreamCost ||
+		whole.open.Load() != logStreamsEach+1 {
+		t.Fatalf("another address's stream answered %d, with %d bytes and %d descriptors charged; want LogWisp's one a stream",
+			other.StatusCode, whole.used.Load(), whole.open.Load())
 	}
 	_ = streams[0].Body.Close()
 	eventually(t, "the ended stream's place given back", func() bool { return whole.used.Load() == int64(logStreamsEach)*logStreamCost })
@@ -318,8 +322,110 @@ func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 			t.Fatalf("a stream the edge named nobody on answered %d", nobodys.StatusCode)
 		}
 	}
-	whole.bound(whole.used.Load(), 0)
+	streaming := whole.used.Load()
+	whole.bound(logStreamsShare*(streaming+logStreamCost)-1, 0)
+	if past := open("10.0.0.3"); past.StatusCode != http.StatusServiceUnavailable || whole.used.Load() != streaming {
+		t.Fatalf("a stream past the streams' share of the ceiling answered %d", past.StatusCode)
+	}
+	whole.bound(1<<30, 0)
+	if _, ok := whole.charge(1<<30-streaming, 0); !ok {
+		t.Fatal("the rest of the ceiling was not charged")
+	}
 	if full := open("10.0.0.3"); full.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("a stream the ceiling has no room for answered %d", full.StatusCode)
+	}
+}
+
+// oneConn is a listener that hands out one connection.
+type oneConn struct {
+	net.Listener // Addr alone, which a server asks for
+	conn         chan net.Conn
+	closed       chan struct{}
+}
+
+func (l oneConn) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conn:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l oneConn) Close() error { return nil }
+
+const oneRecord = "data: record\n\n"
+
+// records is an event stream's body, a record every so often until its request ends.
+type records struct {
+	io.Closer
+	asked context.Context
+	every time.Duration
+}
+
+func (r records) Read(p []byte) (int, error) {
+	select {
+	case <-r.asked.Done():
+		return 0, r.asked.Err()
+	case <-time.After(r.every):
+		return copy(p, oneRecord), nil
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestALogStreamNobodyReadsIsEnded: a stream whose reader takes nothing past its header
+// ends once a write has stalled as a splice's does, its charge given back, and one that
+// is read goes on however long its records are apart.
+func TestALogStreamNobodyReadsIsEnded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		every time.Duration
+		reads bool
+		held  int64
+	}{
+		"unread": {time.Millisecond, false, 0},
+		"read":   {4 * spliceStall, true, logStreamCost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				api := proxyTestServer(t, "http://127.0.0.1:1/stream")
+				whole := newCeiling(1<<30, 0)
+				api.carryUnder(whole)
+				api.logProxy.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r,
+						Body: records{io.NopCloser(nil), r.Context(), tc.every}}, nil
+				})
+				reader, conn := net.Pipe()
+				listener := oneConn{conn: make(chan net.Conn, 1), closed: make(chan struct{})}
+				listener.conn <- conn
+				server := http.Server{Handler: api, WriteTimeout: spliceStall}
+				go func() { _ = server.Serve(listener) }()
+				_, _ = io.WriteString(reader, "GET /vif/api/logs HTTP/1.1\r\nHost: router\r\n\r\n")
+				response, err := http.ReadResponse(bufio.NewReader(reader), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := make(chan int64, 1)
+				go func() {
+					n := int64(0)
+					if tc.reads {
+						n, _ = io.Copy(io.Discard, response.Body)
+					}
+					got <- n
+				}()
+				time.Sleep(3*tc.every + spliceStall + time.Second)
+				synctest.Wait()
+				if held := whole.used.Load(); held != tc.held {
+					t.Errorf("the ceiling is charged %d, want %d", held, tc.held)
+				}
+				_ = reader.Close()
+				if n := <-got; tc.reads && n != 3*int64(len(oneRecord)) {
+					t.Errorf("a stream read all along was sent %d bytes, want its three records", n)
+				}
+				close(listener.closed)
+			})
+		})
 	}
 }

@@ -87,8 +87,8 @@ var carryKinds = [...]struct {
 
 // ceiling bounds the router's whole: every player's connection and spectator over
 // both routes, each charged its kind's cost, within the bytes the node's memory and
-// -carry give them, and the descriptors they, the doors and the log streams hold open
-// within the process's. Both bounds move as the router runs (resources.follow).
+// -carry give them, and the descriptors they, the doors, the log streams and the API's
+// connections hold open within the process's. Both bounds move as the router runs (resources.follow).
 type ceiling struct {
 	max, used   atomic.Int64 // bytes
 	files, open atomic.Int64 // descriptors

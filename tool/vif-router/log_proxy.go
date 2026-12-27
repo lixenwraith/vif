@@ -53,3 +53,22 @@ func newLogStreamProxy(target *url.URL, logger *slog.Logger) *httputil.ReversePr
 		},
 	}
 }
+
+// stallBoundedStream renews a response's write deadline before each write and flush, as
+// stallBounded does a splice's; see spliceStall.
+type stallBoundedStream struct {
+	http.ResponseWriter
+	control *http.ResponseController
+}
+
+func (s stallBoundedStream) renew() { _ = s.control.SetWriteDeadline(time.Now().Add(spliceStall)) }
+
+func (s stallBoundedStream) Write(p []byte) (int, error) {
+	s.renew()
+	return s.ResponseWriter.Write(p)
+}
+
+func (s stallBoundedStream) FlushError() error {
+	s.renew()
+	return s.control.Flush()
+}

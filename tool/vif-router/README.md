@@ -58,7 +58,7 @@ follow no redirect. See
 | `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below), the oldest first, 100 of them: `next`, where more follow, is what `?after=<next>` asks the following page by, which holds routed games alone, and `?limit=N` asks for 1 to 200 a page. One reading answers every request for 2 s, encoded once for each second of its age, its `expires_in` counted down to each by whole seconds, and a create discards it. `create_wait_s`, beside them, is the seconds until the caller's address may create again, `0` while it may now; an account's own budget is said by the create it refuses. The response is `private, no-store`. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
-| `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte, asking for it with the caller's `Accept` and `Last-Event-ID` alone. An unavailable upstream returns `503 log_stream_unavailable`. One address, an IPv6 one's /64, holds four streams at once, `429 log_streams` past them, and each is charged to the router's ceiling (below), 88 KiB and two descriptors, `503 router_full` where it has no room. |
+| `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte, asking for it with the caller's `Accept` and `Last-Event-ID` alone. An unavailable upstream returns `503 log_stream_unavailable`. One address, an IPv6 one's /64, holds four streams at once, `429 log_streams` past them, and each is charged to the router's ceiling (below), 88 KiB and LogWisp's descriptor beside its connection's, `503 router_full` where it has no room or the streams hold a sixteenth of it between them. A stream ends once a write to it stalls ten seconds. |
 | `HEAD /vif/api/logs` | `200` and the stream's headers, answered here: upstream refuses a HEAD on the stream path, and a probe should not open a stream. Only the `GET` reports upstream availability. |
 | `GET /vif/ws/<session-id>` | `101` and one browser participant, whose socket this router terminates and splices to the resolved pod's game port or a published door (Doors, below), or one spectator, which it feeds itself (Spectators, below). Published only where `-web-origin` is set; elsewhere `501 web_route_not_configured`. |
 
@@ -430,7 +430,8 @@ itself, 128 MiB with none. Short of an eighth of its limit free, or of a sixteen
 the machine, the router carries nothing new until memory is given back. The
 descriptors the process may hold open, less 256 of the router's own and the waiting
 room's places, bound it beside the bytes: a player on a pod holds two, and one on a
-door, a spectator and a door's control connection one each. The charges are readings,
+door, a spectator, a door's control connection and a connection of the API's one each;
+past them the API closes the next. The charges are readings,
 taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
 TestWhatTheRouterHoldsOfWhatItCarries -v`, which fails where one holds a sixteenth
 more than it is charged. A change of an eighth of the ceiling is recorded (`router

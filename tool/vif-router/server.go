@@ -39,9 +39,10 @@ const (
 
 // logStreamCost is what one log stream is charged of the ceiling, its two
 // connections' buffers and the proxy's copy, as read (doc/kubernetes-fleet.md §6),
-// beside their two descriptors; logStreamsEach is how many one address, an IPv6
-// one's /64, holds.
-const logStreamCost, logStreamsEach = 88 << 10, 4
+// beside LogWisp's descriptor, the player's being its connection's (countConn);
+// logStreamsEach is how many one address, an IPv6 one's /64, holds, and
+// logStreamsShare the part of the ceiling, one in so many, all of them hold.
+const logStreamCost, logStreamsEach, logStreamsShare = 88 << 10, 4, 16
 
 // routedPage is how many routed games a list holds where it asks for no other
 // count (limit), and routedPageMax the most it may ask for: the rest are read a page
@@ -80,11 +81,13 @@ type apiServer struct {
 	held         *holds     // the connections each session carries, both routes'; nil counts none
 	announcer    *announcer // tells the sessions an operator's word; nil where no ticket key signs an order
 	list         fleetList
-	// logs counts the log streams each address holds open (handleLogs).
+	// logs counts the log streams open, and those each address holds (handleLogs).
 	logs struct {
 		mu   sync.Mutex
+		open int64
 		from map[string]int
 	}
+	conns sync.Map // the API's connections charged a descriptor (countConn)
 }
 
 // fleetList is the latest reading of the fleet and the one replacing it, which
@@ -651,13 +654,17 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusTooManyRequests, "log_streams", "This address has as many log streams open as it may")
 		return
 	}
-	charged, ok := s.ceiling.charge(logStreamCost, 2)
+	charged, ok := func() {}, s.ceiling == nil || (s.logs.open+1)*logStreamCost <= s.ceiling.max.Load()/logStreamsShare
+	if ok {
+		charged, ok = s.ceiling.charge(logStreamCost, 1)
+	}
 	if !ok {
 		s.logs.mu.Unlock()
 		w.Header().Set("Retry-After", "10")
 		writeAPIError(w, http.StatusServiceUnavailable, "router_full", "This router carries all it can; try again later")
 		return
 	}
+	s.logs.open++
 	if from != "" {
 		s.logs.from[from]++
 	}
@@ -666,6 +673,7 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		charged()
 		s.logs.mu.Lock()
 		defer s.logs.mu.Unlock()
+		s.logs.open--
 		if from == "" {
 			return
 		}
@@ -674,11 +682,32 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// The server keeps a finite WriteTimeout for create/list/health responses.
-	// Clear it only for this long-lived SSE response; request cancellation and
-	// router shutdown still cancel the upstream request.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
-	s.logProxy.ServeHTTP(w, r)
+	// The server's WriteTimeout bounds a response that ends, and this one is held as
+	// long as it is read: each write is given its own time.
+	stream := stallBoundedStream{w, http.NewResponseController(w)}
+	s.logProxy.ServeHTTP(stream, r)
+	stream.renew() // for the end the server writes
+}
+
+// countConn is the API server's ConnState: a connection holds one of the ceiling's
+// descriptors, and no bytes, until it closes or the browser route takes it over, which
+// charges it as a player's; one past them is closed.
+func (s *apiServer) countConn(conn net.Conn, state http.ConnState) {
+	if s.ceiling == nil {
+		return
+	}
+	switch state {
+	case http.StateNew:
+		if !reserve(&s.ceiling.open, &s.ceiling.files, 1) {
+			_ = conn.Close()
+			return
+		}
+		s.conns.Store(conn, struct{}{})
+	case http.StateClosed, http.StateHijacked:
+		if _, counted := s.conns.LoadAndDelete(conn); counted {
+			s.ceiling.open.Add(-1)
+		}
+	}
 }
 
 // refuseCreate turns away a create past a budget, which has wait left to run.

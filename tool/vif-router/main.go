@@ -191,6 +191,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 		WriteTimeout:      createDeadline(cfg),
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
+		ConnState:         handler.countConn,
 		BaseContext: func(net.Listener) context.Context {
 			// Cancel in-flight allocations before Shutdown waits, so their
 			// background rollback can finish inside TimeoutStopSec.

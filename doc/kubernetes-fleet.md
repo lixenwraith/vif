@@ -325,7 +325,8 @@ unused until 2026-12-13.
 
 The ceiling charges each kind that, rounded up (`carryKinds`, the router's
 [Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 24 and 44
-KiB and 12 more on a door, a spectator 16 and 24, a door 16 and a log stream 88; a
+KiB and 12 more on a door, a spectator 16 and 24, a door 16 and a log stream 88, the
+streams a sixteenth of the ceiling at most; a
 connection waiting to speak is charged nothing, the waiting room bounding them, and
 the reading fails where one holds a sixteenth more than its charge. The game sets
 the bytes
