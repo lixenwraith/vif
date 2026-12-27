@@ -376,16 +376,19 @@ func TestAPlaceTheMapHasNoCellForIsGivenUpAtOnce(t *testing.T) {
 
 // TestALinkBackIsHeard: a participant marked departed is heard on a link open again, and
 // marked no more where no departure crossed for it, at a guest and at one that took the
-// term since; one crossed out stays so until its arrival, and off that link is not heard.
+// term since; one crossed out stays so until its arrival, and off that link is not heard,
+// but in again at a guest's own door it is in the session its authority admits it to.
 func TestALinkBackIsHeard(t *testing.T) {
 	for name, tc := range map[string]struct {
 		changes []rosterChange
 		away    bool
+		door    bool
 		marked  bool
 	}{
 		"noticed, and nothing crossed": {},
 		"crossed out":                  {changes: []rosterChange{leaves}, marked: true},
 		"a Wraith":                     {away: true, marked: true},
+		"a Wraith in at this door":     {away: true, door: true, marked: true},
 		"on its way back":              {away: true, changes: []rosterChange{arrives}},
 	} {
 		for _, authority := range []uint32{1, 9} { // this run, or a host it is linked to no more
@@ -401,15 +404,20 @@ func TestALinkBackIsHeard(t *testing.T) {
 			port := mesh.Node(1)
 			mesh.Node(7).Disconnect(1)
 			net.drainWith(port, port.Drain)
-			mesh.Peer(1, 7)
+			if tc.door {
+				mesh.Link(1, 7)
+			} else {
+				mesh.Peer(1, 7)
+			}
 			net.drainWith(port, port.Drain)
-			if net.departed[7] != tc.marked {
-				t.Errorf("%s, under participant %d: marked departed %t with its link back, want %t", name, authority, net.departed[7], tc.marked)
+			marked := tc.marked && (!tc.door || authority == 1)
+			if net.departed[7] != marked {
+				t.Errorf("%s, under participant %d: marked departed %t with its link back, want %t", name, authority, net.departed[7], marked)
 			}
 			net.receiveAuthority(network.MsgAuthorityReport, 7, nil)
 			mesh.Node(7).Disconnect(1)
 			net.receiveAuthority(network.MsgAuthorityReport, 7, nil)
-			if want := map[bool]int{true: 1, false: 2}[tc.marked]; heard != want {
+			if want := map[bool]int{true: 1, false: 2}[marked]; heard != want {
 				t.Errorf("%s, under participant %d: heard %d time(s) on its link and off it, want %d", name, authority, heard, want)
 			}
 		}

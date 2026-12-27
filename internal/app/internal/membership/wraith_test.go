@@ -163,8 +163,9 @@ func (l *leaving) Waits(id uint32) bool { return id != l.dropped && l.Gone(id) }
 
 // TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt: a participant given its place back brings
 // the seats its departure takes, or took, one that arrived since included, and not one that
-// left before it, whose run ended, or that it dropped. A place a dial has taken back, or
-// one promised to a newcomer, is not given.
+// left before it, whose run ended, or that it dropped. Its run back in another's stead, with
+// what it held, brings none. A place a dial has taken back, or one promised to a newcomer,
+// is not given.
 func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 	t.Parallel()
 	const live = -1
@@ -172,6 +173,7 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 		person, seat, late, before time.Duration
 		departs                    bool
 		dropped                    uint32
+		brings                     *event.CursorRecord
 		held                       func(*Membership)
 		want                       []uint32
 	}{
@@ -179,6 +181,7 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 		"its departure to apply":                 {person: live, seat: live, late: live, before: time.Second, departs: true, want: []uint32{2, 3, 4}},
 		"its departure to apply, a seat dropped": {person: live, seat: live, late: live, before: time.Second, departs: true, dropped: 3, want: []uint32{2, 4}},
 		"in play":                                {person: live, seat: live, late: live, before: time.Second},
+		"away, for a run in its stead":           {person: 4 * time.Second, seat: 4 * time.Second, late: time.Second, before: 9 * time.Second, brings: &event.CursorRecord{}, want: []uint32{2}},
 		"taken back by a dial":                   {person: 4 * time.Second, held: func(m *Membership) { m.returning = map[link.PeerID]returnPlace{2: {}} }},
 		"promised to a newcomer":                 {person: 4 * time.Second, held: func(m *Membership) { m.yielding = 2 }},
 	} {
@@ -197,7 +200,7 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 		if tc.held != nil {
 			tc.held(m)
 		}
-		back := m.CrossReturn(2, nil)
+		back := m.CrossReturn(2, tc.brings)
 		var got []uint32
 		for _, ev := range m.world.Resources.Event.Queue.Consume() {
 			if p, ok := ev.Payload.(*event.ParticipantJoinedPayload); ok {

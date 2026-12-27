@@ -1566,6 +1566,32 @@ func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 	}
 }
 
+// TestARunsOwnArrivalBringsWhatItHeld: the arrival that puts a run back in its own place
+// brings what its cursor held at its last sync, but one that names a record brings that.
+func TestARunsOwnArrivalBringsWhatItHeld(t *testing.T) {
+	t.Parallel()
+	last, named := &event.CursorRecord{Energy: 1}, &event.CursorRecord{Energy: 2}
+	for want, brings := range map[*event.CursorRecord]*event.CursorRecord{last: nil, named: named} {
+		s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+		s.ownRecord = last
+		frame, fault := event.NewWireFrame(event.GameEvent{Type: event.EventParticipantJoined, Domain: core.DomainPlayer, Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5, Record: brings}})
+		if fault != "" {
+			t.Fatal(fault)
+		}
+		s.scheduled = append(s.scheduled, barrierArtifact{frame: frame, source: 1, authored: true, applyTick: 101})
+		var got *event.CursorRecord
+		s.world.RunSafe(func() { s.dispatch(101, false) })
+		for _, ev := range s.world.Resources.Event.Queue.Consume() {
+			if p, ok := ev.Payload.(*event.ParticipantJoinedPayload); ok {
+				got = p.Record
+			}
+		}
+		if got == nil || got.Energy != want.Energy {
+			t.Errorf("an own arrival naming the record %v brings %v, want %v", brings, got, want)
+		}
+	}
+}
+
 // TestARunThatComesInStartsItsIdentitysWindowsOver: the last run under an identity may
 // have left its epochs, raw or committed, its sequences and its fence ahead of the session,
 // where the first of the next, which numbers from one, would read as repeats. An arrival

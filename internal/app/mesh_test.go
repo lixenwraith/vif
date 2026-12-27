@@ -568,11 +568,11 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 
 // TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack: a person retired as unheard, whose run
 // has since linked to its authority itself and plays on asking for nothing, is in its
-// place again on both, with what its cursor held. The authority took the session over,
-// so its door's roster names them all.
+// place again on both, with what its cursor held, and on the chain. The authority took the
+// session over, so its door's roster names them all.
 func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 	t.Parallel()
-	apps := meshSession(t, 0xA3A6, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2)
+	apps := meshSession(t, 0xA3A6, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2, 4)
 	own := localCursors(t, apps)[3]
 	host, person := apps[1], apps[3]
 	person.World().RunSafe(func() {
@@ -586,6 +586,7 @@ func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 	if !settleAuthority(t, apps[1:], func() bool { return authorityOf(person).Authority == 2 && !person.Context().TimeCtl.Held() }) {
 		t.Fatalf("the person never followed its next host: %+v", authorityOf(person))
 	}
+	chain := host.authority.Chain()
 	closeParticipant(apps[2])
 	for n := 0; !wraithIn(host, 3); n++ {
 		if n > 3*int(parameter.NetworkSilenceWindow/parameter.GameUpdateInterval) {
@@ -615,6 +616,9 @@ func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 	}
 	if !ownsCursor(person, own) {
 		t.Fatal("the person drives no cursor in the place it has back")
+	}
+	if got := host.authority.Chain(); !slices.Equal(got, chain) {
+		t.Fatalf("the host's chain is %v with the person back, want it named as before, %v", got, chain)
 	}
 }
 
