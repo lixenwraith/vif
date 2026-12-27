@@ -2552,25 +2552,6 @@ A scenario change tells the guests where the session reopens, and two notices mi
   a tcp door, a `wss` one and a router with a long name is dropped unread. An address's
   bound (`link.PlainLineMax`) holds it.
 
-### Have each door behind the router name the certificate its dials are shown
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/network/tunnel.go` (`DoorTunnel`),
-  `internal/network/admission.go` (`leafOf`), `tool/vif-router/tcp_proxy.go`
-  (`exchange`)
-- Guide: [Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)
-
-A door published through the router names the leaf its tunnel was shown as it opened,
-and a native dial binds its proofs to the one it is shown itself. Where the two
-differ the dial stops, and says so (`errOtherLeaf`): on a `wss` route that serves a
-certificate of its own always, and once the edge renewed its own under a standing
-tunnel until the control connection is dialed anew. A page, which reads no leaf,
-joins. A pod, which the router dials in the clear, names none, so a dial's proofs
-there are bound to none. Owed: a question that names the certificate each route shows
-its dials now, which the door or the router learns, with a test over two leaves and
-over the route.
-
 ### Drop a participant and drain from the router
 
 - Priority: P3

@@ -415,8 +415,10 @@ What a cluster has not yet been put through is
   its game port from the node alone, so every budget is keyed where the player's
   address is known, the host forwards one port, and `-sessions-max` bounds the fleet
   beside the quota in the pool's place.
-- **The front door is the router's, and reads one frame.** Placing a join needs
-  the lookup the browser route already makes; past the route frame it copies bytes.
+- **The front door is the router's, and reads two frames.** Placing a join needs the
+  lookup the browser route already makes, and admitting it one question and one answer
+  ([auth design §3.3](auth-session-design.md#33-the-admission-exchange)); past them it
+  copies bytes.
 - **Admission is the router's.** Per-player budgets and rate limits for every
   proxied route live where the player's address is still known, never at the pod.
 - **A thin router, not a second scheduler.** It exposes only the fixed session
@@ -485,8 +487,8 @@ alone, so no dial goes around the router's checks.
 | Tunnel | `vif://<site>:7777/<session-id>`, a door's, `vifs://` as the front door's | as the front door, then the control connection the door's run holds open to the router, the run's door | the router: as the front door, then a run that takes no stream within the route timeout |
 
 Any of these links joins from either client, a native one at a published door where
-the routes serve one certificate
-([Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
+the routes serve one certificate or the router is told what each shows (`-route-leaves`,
+[Auth and session design §3.3](auth-session-design.md#33-the-admission-exchange)). A
 browser cannot dial a `vif://` link, and a link can be typed onto another route's
 port, so a client that no route answers looks the name up in the site's
 `GET /vif/api/sessions` and dials the routes listed for it, or, for a name the list

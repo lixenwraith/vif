@@ -1770,7 +1770,7 @@ func TestAMachineInTheMiddleCannotUnbindAPassphraseExchange(t *testing.T) {
 				if tt.ans != nil {
 					tt.ans(a)
 				}
-				if binding, err := DoorBinding(a.Bound, q.Leaf); err == nil {
+				if binding, err := DoorBinding(a.Bound, a.Leaf, q.Leaves...); err == nil {
 					a.Keys = []Proof{own.Prove(q.Nonce, binding)}
 				}
 			})
@@ -1894,8 +1894,8 @@ type unbinding struct {
 // unbindings is what a stranger between a dial and a door ending its own TLS may do to
 // how the two bind, relaying their frames under own, its leaf.
 func unbindings(own *tls.Config) map[string]unbinding {
-	unbind := func(ask *AuthResponse) { ask.Leaf = nil }
-	rename := func(ask *AuthResponse) { ask.Leaf = LeafBinding(own) }
+	unbind := func(ask *AuthResponse) { ask.Leaves = nil }
+	rename := func(ask *AuthResponse) { ask.Leaves = [][]byte{LeafBinding(own)} }
 	claim := func(bound string) func(*AuthRequest) { return func(ans *AuthRequest) { ans.Bound = bound } }
 	return map[string]unbinding{
 		"as they are":                                 {stops: true},

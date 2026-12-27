@@ -86,13 +86,13 @@ const (
 // AuthResponse is the MsgAuthResponse body: the door's question, the nonce every proof of
 // this dial signs and the methods it takes; the session's first authority key, so the
 // dialer shows the pass it holds for this session and no other, whatever name the route
-// gave it; Leaf, the digest of the certificate its dials are shown, which each binds to
-// where it was shown that one (bindTo); then a SCRAM step or a refusal.
+// gave it; Leaves, the digests of the certificates its dials are shown, MaxLeaves at most,
+// one of which each binds to where it was shown it (bindTo); then a SCRAM step or a refusal.
 type AuthResponse struct {
 	Methods   []string        `json:"methods,omitempty"`
 	Nonce     string          `json:"nonce,omitempty"`
 	Authority string          `json:"authority,omitempty"`
-	Leaf      []byte          `json:"leaf,omitempty"`
+	Leaves    [][]byte        `json:"leaves,omitempty"`
 	Scram     json.RawMessage `json:"scram,omitempty"`
 	refusalField
 }
@@ -101,7 +101,8 @@ type AuthResponse struct {
 // proves over the door's nonce, its own first, then the places it may come back to,
 // one of which the door seats it in. Pass is the one it holds for the session the
 // question named (ChoosePass); it or Ticket admits a key, neither at an open door.
-// SignIn the router reads and strips; Bound says how Keys and Scram's exchange are bound.
+// SignIn the router reads and strips; Bound says how Keys and Scram's exchange are bound,
+// and Leaf to which of the leaves the question named.
 type AuthRequest struct {
 	Keys   []Proof         `json:"keys,omitempty"`
 	Pass   *Signed         `json:"pass,omitempty"`
@@ -109,26 +110,53 @@ type AuthRequest struct {
 	SignIn string          `json:"sign_in,omitempty"`
 	Scram  json.RawMessage `json:"scram,omitempty"`
 	Bound  string          `json:"bound,omitempty"`
+	Leaf   []byte          `json:"leaf,omitempty"`
+}
+
+// MaxLeaves is how many certificates one route may show its dials at a time: an edge
+// serves an ECDSA and an RSA one, and through a renewal the next of each.
+const MaxLeaves = 4
+
+// validLeaves reports leaves a route may name: MaxLeaves digests at most.
+func validLeaves(leaves [][]byte) bool {
+	return len(leaves) <= MaxLeaves && !slices.ContainsFunc(leaves, func(l []byte) bool { return len(l) != sha256.Size })
+}
+
+// RelayQuestion is a door's question as a router between sends it on where the door sees
+// no TLS of the dial's: each field as the door wrote it, with the leaves the router's own
+// route shows the dial, which the ticket it adds then says to the door (TicketBody.Leaves).
+func RelayQuestion(payload []byte, leaves [][]byte) ([]byte, error) {
+	return relayed(payload, "leaves", leaves, func(name string) bool { return strings.EqualFold(name, "leaves") })
 }
 
 // RelayAnswer is a dial's answer as a router between sends it on: each field as the
 // dial wrote it, one this build does not know among them, but the sign-in, kept back,
 // and the ticket where the router adds its own.
 func RelayAnswer(payload []byte, ticket *Signed) ([]byte, error) {
+	drop := func(name string) bool {
+		return strings.EqualFold(name, "sign_in") || ticket != nil && strings.EqualFold(name, "ticket")
+	}
+	if ticket == nil {
+		return relayed(payload, "", nil, drop)
+	}
+	return relayed(payload, "ticket", ticket, drop)
+}
+
+// relayed is a frame's object with the fields drop names left out and one of the router's
+// own set, none for an empty name; every other goes on byte for byte.
+func relayed(payload []byte, name string, value any, drop func(name string) bool) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &fields); err != nil {
 		return nil, err
 	}
-	// Folded as the door's decoder folds a name, so no spelling of either slips by.
-	maps.DeleteFunc(fields, func(name string, _ json.RawMessage) bool {
-		return strings.EqualFold(name, "sign_in") || ticket != nil && strings.EqualFold(name, "ticket")
-	})
-	if ticket != nil {
-		raw, err := json.Marshal(ticket)
+	// Folded as the far decoder folds a name, so no spelling of a dropped one slips by.
+	maps.DeleteFunc(fields, func(name string, _ json.RawMessage) bool { return drop(name) })
+	if name != "" {
+		raw, err := json.Marshal(value)
 		if err != nil {
 			return nil, err
 		}
-		fields["ticket"] = raw
+		fields[name] = raw
 	}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
@@ -483,38 +511,43 @@ func exchangeBinding(bound string, leaf []byte) []byte {
 	return sum[:]
 }
 
-// errOtherLeaf stops a dial whose door names another leaf than the dial was shown, and so
-// refuses all it would prove: a route that serves its own stands between, one renewed
-// since the door's tunnel opened, or a stranger.
+// errOtherLeaf stops a dial whose door names no leaf the dial was shown, and so refuses all
+// it would prove: a route whose certificate its router was not told of stands between, one
+// renewed since, or a stranger.
 var errOtherLeaf = &Refusal{Code: RefusalCredential, Reason: "this address shows another certificate than the game's door names; join by the link its host shares, or have the host reopen its door"}
 
-// bindTo is a dial's half on conn: how it answers ask as bound, and what its proofs and
-// its exchange sign for it. Shown a leaf, it binds to it where the door names the same,
-// goes no further where the door names another, and says it declined where the door names
-// none, which a door that has one refuses: its question lost it on the way.
-func (ask AuthResponse) bindTo(conn net.Conn) (bound string, binding []byte, err error) {
+// bindTo is a dial's half on conn: how its answer to ask says it is bound, and what its
+// proofs and its exchange sign for it. Shown a leaf, it binds to it where the door names it
+// among its own, goes no further where the door names others alone, and says it declined
+// where the door names none, which one that has some refuses: its question lost them on the way.
+func (ask AuthResponse) bindTo(conn net.Conn) (ans AuthRequest, binding []byte, err error) {
 	leaf := bindingOf(conn)
 	switch {
-	case leaf != nil && len(ask.Leaf) != 0 && !bytes.Equal(leaf, ask.Leaf):
-		return "", nil, errOtherLeaf
-	case leaf != nil && len(ask.Leaf) != 0:
-		bound = BoundLeaf
-	case leaf != nil:
-		bound, leaf = BoundDeclined, nil
+	case leaf == nil:
+	case len(ask.Leaves) == 0:
+		ans.Bound, leaf = BoundDeclined, nil
+	case !namesLeaf(ask.Leaves, leaf):
+		return ans, nil, errOtherLeaf
+	default:
+		ans.Bound, ans.Leaf = BoundLeaf, leaf
 	}
-	return bound, exchangeBinding(bound, leaf), nil
+	return ans, exchangeBinding(ans.Bound, leaf), nil
+}
+
+func namesLeaf(leaves [][]byte, leaf []byte) bool {
+	return slices.ContainsFunc(leaves, func(l []byte) bool { return bytes.Equal(l, leaf) })
 }
 
 // DoorBinding is the binding a dial's proofs and its exchange are verified under, from
-// the dial's claim and the leaf the door named in its question, none for none: by the
-// door, and by a router the dial passes on the way. A claim to have bound needs that
-// leaf, and one to have declined a door that names none; a dial shown no leaf binds to
-// none at any door.
-func DoorBinding(bound string, leaf []byte) ([]byte, error) {
+// the dial's claim and the leaf it names, and the leaves the door named in its question,
+// none for none: by the door, and by a router the dial passes on the way. A claim to have
+// bound needs one of those, and one to have declined a door that names none; a dial shown
+// no leaf binds to none at any door.
+func DoorBinding(bound string, leaf []byte, named ...[]byte) ([]byte, error) {
 	switch {
-	case bound == BoundLeaf && len(leaf) != 0:
+	case bound == BoundLeaf && len(leaf) != 0 && namesLeaf(named, leaf):
 		return exchangeBinding(bound, leaf), nil
-	case bound == "", bound == BoundDeclined && len(leaf) == 0:
+	case bound == "", bound == BoundDeclined && len(named) == 0:
 		return exchangeBinding(bound, nil), nil
 	}
 	return nil, &Refusal{Code: RefusalCredential, Reason: "the dial did not bind what it proved as this door binds it"}
@@ -560,19 +593,26 @@ func LeafBinding(cfg *tls.Config) []byte {
 	return ChannelBinding(cfg.Certificates[0].Certificate[0])
 }
 
-// tlsOf is the TLS stream under conn, a websocket's unwrapped; nil over plain tcp.
-func tlsOf(conn net.Conn) *tls.Conn {
+// under is the first stream of kind T beneath conn, itself first, a websocket's or a
+// tunnel's unwrapped; false for none. It looks no further down than a TLS stream.
+func under[T net.Conn](conn net.Conn) (found T, ok bool) {
 	for conn != nil {
-		if t, ok := conn.(*tls.Conn); ok {
-			return t
+		if found, ok = conn.(T); ok {
+			return found, true
 		}
-		w, ok := conn.(interface{ NetConn() net.Conn })
-		if !ok {
-			return nil
+		w, wraps := conn.(interface{ NetConn() net.Conn })
+		if _, ended := conn.(*tls.Conn); ended || !wraps {
+			return found, false
 		}
 		conn = w.NetConn()
 	}
-	return nil
+	return found, false
+}
+
+// tlsOf is the TLS stream under conn; nil over plain tcp.
+func tlsOf(conn net.Conn) *tls.Conn {
+	t, _ := under[*tls.Conn](conn)
+	return t
 }
 
 // bindingOf is the leaf a TLS stream conn dialed was shown, a dial's or a door's
@@ -586,15 +626,22 @@ func bindingOf(conn net.Conn) []byte {
 	return nil
 }
 
-// leafOf is the leaf a dial on conn was shown as its door knows it: served where the
-// door ends TLS itself, the one its stream was shown where that is a tunnel it dialed
-// under TLS, the router's; nil over a plain stream. No door asks a dial for a
-// certificate, so a stream it serves shows it none.
-func leafOf(conn net.Conn, served []byte) []byte {
-	if leaf := bindingOf(conn); leaf != nil || tlsOf(conn) == nil {
-		return leaf
+// leavesOf are the leaves a dial on conn may have been shown as its door knows them:
+// served where the door ends TLS itself; on a tunnel, those its router says that dial's
+// route shows, else the one the tunnel itself was shown under TLS; none over a plain
+// stream. No door asks a dial for a certificate, so a stream it serves shows it none.
+func leavesOf(conn net.Conn, served []byte) [][]byte {
+	if s, ok := under[*muxStream](conn); ok && len(s.leaves) != 0 {
+		return s.leaves
 	}
-	return served
+	leaf := bindingOf(conn)
+	if leaf == nil && tlsOf(conn) != nil {
+		leaf = served
+	}
+	if leaf == nil {
+		return nil
+	}
+	return [][]byte{leaf}
 }
 
 // ChannelBinding is the binding a TLS door and its dialer agree on: the SHA-256 of
@@ -776,7 +823,8 @@ func TermKey(keys []string, term AuthorityTerm) []byte {
 // Session as Kind, once, within its minute. A door published through the router answers
 // to the name its run wrote, so Door is the router's own id for it; a pod's has none. Key
 // is the participant key the dialer proved to the router, so the ticket admits that key
-// alone; ID is spent once.
+// alone; Leaves are what the router's route showed the dial, for a pod that sees no TLS of
+// its own; ID is spent once.
 type TicketBody struct {
 	Session string        `json:"session"`
 	Door    string        `json:"door,omitempty"`
@@ -784,6 +832,7 @@ type TicketBody struct {
 	Subject string        `json:"sub"`
 	Name    string        `json:"name,omitempty"`
 	Key     []byte        `json:"key,omitempty"`
+	Leaves  [][]byte      `json:"leaves,omitempty"`
 	ID      string        `json:"jti"`
 	Issued  int64         `json:"iat"`
 	Expires int64         `json:"exp"`
@@ -810,6 +859,8 @@ func SignTicket(router Key, body TicketBody, now time.Time) (*Signed, error) {
 		return nil, errors.New("a ticket names its subject and its kind")
 	case body.Key != nil && !ValidPublicKey(body.Key):
 		return nil, errors.New("a ticket's key is a public key")
+	case !validLeaves(body.Leaves):
+		return nil, fmt.Errorf("a ticket names %d certificates at most, by their digests", MaxLeaves)
 	}
 	body.ID = NewNonce()
 	body.Issued = now.Unix()
@@ -826,7 +877,7 @@ func VerifyTicket(s *Signed, now time.Time, routerKeys ...[]byte) (TicketBody, e
 	if err := tokens("ticket", parameter.TicketLifetime, routerKeys...).Open(s, &body, now); err != nil {
 		return TicketBody{}, refusalOf("ticket", err)
 	}
-	if body.ID == "" || body.Subject == "" || !body.Kind.Valid() || (body.Key != nil && !ValidPublicKey(body.Key)) {
+	if body.ID == "" || body.Subject == "" || !body.Kind.Valid() || (body.Key != nil && !ValidPublicKey(body.Key)) || !validLeaves(body.Leaves) {
 		return TicketBody{}, errors.New("the ticket names nobody")
 	}
 	return body, nil
@@ -851,18 +902,10 @@ type TicketGate struct {
 // more than the dial showed.
 func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*TicketBody, error) {
 	now := time.Now() // [wall] the ticket's window
-	body, err := VerifyTicket(shown, now, g.Keys...)
-	door := ""
-	if g.Door != nil {
-		door = g.Door()
-	}
+	body, err := g.read(shown, now)
 	switch {
 	case err != nil:
-		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket was refused: " + err.Error()}
-	case body.Session != g.Session:
-		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket is another session's"}
-	case body.Door != door:
-		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket is another door's"}
+		return nil, err
 	case body.Kind != kind:
 		return nil, &Refusal{Code: RefusalCredential, Reason: fmt.Sprintf("the ticket is to %s, and this door is to %s", body.Kind, kind)}
 	case body.Key == nil || !slices.Contains(keys, EncodeKey(body.Key)):
@@ -871,6 +914,32 @@ func (g *TicketGate) Admit(shown *Signed, keys []string, kind AdmissionKind) (*T
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the ticket was spent"}
 	}
 	return &body, nil
+}
+
+// Leaves are the certificates a ticket says the router's route showed its dial
+// (Coordinator.Leaves), read ahead of the proofs they bind, a redial's too, which a pass
+// admits; it spends nothing.
+func (g *TicketGate) Leaves(shown *Signed) ([][]byte, error) {
+	body, err := g.read(shown, time.Now()) // [wall] the ticket's window
+	return body.Leaves, err
+}
+
+// read is a ticket good under one of the router's keys, this session's and this door's.
+func (g *TicketGate) read(shown *Signed, now time.Time) (TicketBody, error) {
+	body, err := VerifyTicket(shown, now, g.Keys...)
+	door := ""
+	if g.Door != nil {
+		door = g.Door()
+	}
+	switch {
+	case err != nil:
+		return TicketBody{}, &Refusal{Code: RefusalCredential, Reason: "the ticket was refused: " + err.Error()}
+	case body.Session != g.Session:
+		return TicketBody{}, &Refusal{Code: RefusalCredential, Reason: "the ticket is another session's"}
+	case body.Door != door:
+		return TicketBody{}, &Refusal{Code: RefusalCredential, Reason: "the ticket is another door's"}
+	}
+	return body, nil
 }
 
 // OrderBody is what a router tells a session it made, signed with the key its

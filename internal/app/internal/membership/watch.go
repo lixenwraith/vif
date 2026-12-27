@@ -62,6 +62,7 @@ func (m *Membership) watchAcceptor(admit func(net.Addr) error, routed bool) func
 		Binding:    network.LeafBinding(m.cfg.TLS),
 		Passphrase: m.passphraseDoor,
 		Ticket:     m.ticketHook(network.AdmitWatch),
+		Leaves:     m.ticketLeaves(),
 		Gated:      m.gated,
 	}, network.DefaultConfig().ConnectTimeout)
 	return func(conn net.Conn) error {

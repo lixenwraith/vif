@@ -641,15 +641,16 @@ func (h *TunnelHub) Count() int {
 
 // Open opens a stream to the door's run and returns it with the name the run's door
 // answers to: ErrDoorUnanswered where the run took none within timeout, ErrDoorFull
-// past the streams a door carries at once.
-func (h *TunnelHub) Open(id string, timeout time.Duration) (net.Conn, string, error) {
+// past the streams a door carries at once. leaves are the certificates the route its dial
+// came by shows, MaxLeaves at most, which the door's question then names.
+func (h *TunnelHub) Open(id string, timeout time.Duration, leaves ...[]byte) (net.Conn, string, error) {
 	h.mu.Lock()
 	d := h.doors[id]
 	h.mu.Unlock()
 	if d == nil {
 		return nil, "", ErrNoDoor
 	}
-	s, err := d.mux.open(timeout)
+	s, err := d.mux.open(timeout, leaves...)
 	if err != nil {
 		return nil, "", err
 	}

@@ -452,6 +452,10 @@ the edge in front of 9080:
   router reads the edge's PROXY header (version 1, the one nginx writes) ahead of
   the route frame and budgets the player's address; without it the edge's address
   would be every player's. The links it hands out then read `vifs://`.
+  A native dial binds what it proves to the certificate it was shown, so whatever renews
+  the edge's writes the next one's `sha256:<hex>` line to the node file
+  `VIF_ROUTER_ROUTE_LEAVES` names before the edge serves it
+  ([Auth design §4](auth-session-design.md#4-the-router-and-the-deployment)).
   `VIF_ROUTER_ROUTE_PROXY_FROM` names the edge's address as the node sees it, so no
   other peer that reaches 7777 names an address of its choosing. The env file holds
   `any`, which believes whoever reaches the port, and the node's own value is given once,

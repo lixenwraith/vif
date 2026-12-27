@@ -346,14 +346,17 @@ type Coordinator struct {
 	// arrives, since a run sets it after its port is made; Gated says the session's
 	// doors take no bare key, for a door with none to check, which then admits a pass
 	// alone; Binding is the leaf this door serves where it ends TLS (LeafBinding),
-	// which every dial's proofs are bound to there, as to a tunnel's (leafOf).
+	// which every dial's proofs are bound to there, as to a tunnel's (leavesOf).
 	Passphrase func() *PassphraseDoor
 	Gated      func() bool
 	Binding    []byte
 
 	// Ticket verifies the site's ticket a dial carried, for a fleet pod's doors,
-	// which then take no bare key (TicketGate.Admit); nil takes none.
+	// which then take no bare key (TicketGate.Admit); nil takes none. Leaves reads off
+	// it what the router's route showed the dial, where this door sees no TLS of the
+	// dial's (TicketGate.Leaves); nil reads none.
 	Ticket func(shown *Signed, keys []string) (*TicketBody, error)
+	Leaves func(shown *Signed) ([][]byte, error)
 
 	// PressWindow is the ready period a prepared dialer has to seat in; zero is
 	// parameter.NetworkJoinPressWindow.
@@ -942,7 +945,7 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		door = c.Passphrase()
 	}
 	open := door == nil && c.Ticket == nil && (c.Gated == nil || !c.Gated())
-	question := AuthResponse{Nonce: nonce, Leaf: leafOf(conn, c.Binding)}
+	question := AuthResponse{Nonce: nonce, Leaves: leavesOf(conn, c.Binding)}
 	if door != nil {
 		question.Methods = append(question.Methods, MethodScram)
 	}
@@ -973,7 +976,14 @@ func askAdmission(conn net.Conn, c Coordinator, timeout time.Duration) (Admissio
 		return Admission{}, fmt.Errorf("join handshake admission: %w", err)
 	}
 	var keys []string
-	binding, err := DoorBinding(ans.Bound, question.Leaf)
+	var binding []byte
+	named := question.Leaves
+	if len(named) == 0 && c.Leaves != nil && ans.Ticket != nil {
+		named, err = c.Leaves(ans.Ticket)
+	}
+	if err == nil {
+		binding, err = DoorBinding(ans.Bound, ans.Leaf, named...)
+	}
 	if err == nil {
 		keys, err = VerifyProofs(ans.Keys, nonce, binding)
 	}
@@ -1031,7 +1041,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 	if ask.Nonce == "" {
 		return nil, &Refusal{Code: RefusalSignIn, Reason: "this door asks for a credential this build cannot show"}
 	}
-	bound, binding, err := ask.bindTo(conn)
+	answer, binding, err := ask.bindTo(conn)
 	if err != nil {
 		return nil, err
 	}
@@ -1051,7 +1061,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 			proofs = append(proofs, k.Prove(ask.Nonce, binding))
 		}
 	}
-	answer := AuthRequest{Keys: proofs, Bound: bound}
+	answer.Keys = proofs
 	if slices.Contains(ask.Methods, MethodPass) && !base.PassphraseForJoin {
 		answer.Pass = ChoosePass(passes, ask.Authority, keys, time.Now()) // [wall] the pass's window
 		base.shown = answer.Pass

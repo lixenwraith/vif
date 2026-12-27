@@ -2,12 +2,14 @@ package network
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
 	"math"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -166,7 +168,7 @@ func (m *mux) take(msg *link.Message, control func(*link.Message) error, taken f
 	}
 	id, body := binary.BigEndian.Uint32(msg.Payload), msg.Payload[muxID:]
 	if msg.Type == MsgTunnelOpen {
-		return m.opened(id, taken)
+		return m.opened(id, body, taken)
 	}
 	m.mu.Lock()
 	s, never := m.streams[id], id > m.last
@@ -187,13 +189,15 @@ func (m *mux) take(msg *link.Message, control func(*link.Message) error, taken f
 
 // opened takes the stream the peer opened under id, at a run's end alone, and hands
 // it to taken once the peer is told; past the most a door carries it is reset
-// instead. An id that does not rise is no stream's, which ends the connection.
-func (m *mux) opened(id uint32, taken func(net.Conn)) error {
+// instead. An id that does not rise is no stream's, which ends the connection, as leaves
+// of another form do.
+func (m *mux) opened(id uint32, leaves []byte, taken func(net.Conn)) error {
 	if taken == nil {
 		return nil
 	}
+	shown := slices.Collect(slices.Chunk(slices.Clone(leaves), sha256.Size))
 	m.mu.Lock()
-	if id <= m.last {
+	if id <= m.last || !validLeaves(shown) {
 		m.mu.Unlock()
 		return errMuxFrame
 	}
@@ -201,7 +205,7 @@ func (m *mux) opened(id uint32, taken func(net.Conn)) error {
 	var s *muxStream
 	if m.err == nil && len(m.streams) < parameter.NetworkTunnelStreams {
 		s = m.addLocked(id)
-		s.accepted = true
+		s.accepted, s.leaves = true, shown
 	}
 	m.mu.Unlock()
 	if s == nil {
@@ -216,11 +220,11 @@ func (m *mux) opened(id uint32, taken func(net.Conn)) error {
 	return nil
 }
 
-// open opens a stream, at a router's end alone, and waits timeout for the peer to
-// take it: ErrDoorFull past the most a door carries, ErrDoorUnanswered where the
-// peer did not take it in time, or cannot.
-func (m *mux) open(timeout time.Duration) (*muxStream, error) {
-	s, err := m.next()
+// open opens a stream, at a router's end alone, for a dial whose route shows it leaves,
+// and waits timeout for the peer to take it: ErrDoorFull past the most a door carries,
+// ErrDoorUnanswered where the peer did not take it in time, or cannot.
+func (m *mux) open(timeout time.Duration, leaves ...[]byte) (*muxStream, error) {
+	s, err := m.next(leaves...)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +237,7 @@ func (m *mux) open(timeout time.Duration) (*muxStream, error) {
 
 // next registers a stream under the next id and tells the peer, the writer held
 // from the one to the other so that opens reach the peer in the order of their ids.
-func (m *mux) next() (*muxStream, error) {
+func (m *mux) next(leaves ...[]byte) (*muxStream, error) {
 	m.write.Lock()
 	defer m.write.Unlock()
 	m.mu.Lock()
@@ -253,7 +257,7 @@ func (m *mux) next() (*muxStream, error) {
 	m.mu.Unlock()
 	var id [muxID]byte
 	binary.BigEndian.PutUint32(id[:], s.id)
-	if m.sendLocked(MsgTunnelOpen, id[:], nil) != nil {
+	if m.sendLocked(MsgTunnelOpen, id[:], slices.Concat(leaves...)) != nil {
 		return nil, ErrDoorUnanswered
 	}
 	return s, nil
@@ -299,8 +303,9 @@ func (m *mux) fail(cause error) error {
 // muxStream is one dial on a door, a net.Conn whose bytes ride the door's control
 // connection: it has that connection's addresses and TLS state, and ends with it.
 type muxStream struct {
-	m  *mux
-	id uint32
+	m      *mux
+	id     uint32
+	leaves [][]byte // what the router says its dial was shown, at the run's end; none unsaid
 
 	writing sync.Mutex // one Write at a time, so two writers' chunks never interleave
 

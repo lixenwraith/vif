@@ -445,10 +445,9 @@ func TrustTLS(spec string) (*tls.Config, error) {
 // 64 hex digits. It takes no other form and opens no file, so it is what reads a
 // fingerprint a site answers (pinDoor). A browser's is none, as TrustTLS's is.
 func PinTLS(fingerprint string) (*tls.Config, error) {
-	digest, tagged := strings.CutPrefix(fingerprint, "sha256:")
-	want, err := hex.DecodeString(digest)
-	if !tagged || err != nil || len(want) != sha256.Size {
-		return nil, fmt.Errorf("%q: a fingerprint is sha256: and 64 hex digits", fingerprint[:min(len(fingerprint), 80)])
+	want, err := ParseFingerprint(fingerprint)
+	if err != nil {
+		return nil, err
 	}
 	if !buildDialsTCP {
 		return nil, nil
@@ -463,6 +462,17 @@ func PinTLS(fingerprint string) (*tls.Config, error) {
 			return nil
 		},
 	}, nil
+}
+
+// ParseFingerprint is the digest a certificate's fingerprint names, as Fingerprint
+// writes it.
+func ParseFingerprint(fingerprint string) ([]byte, error) {
+	digest, tagged := strings.CutPrefix(fingerprint, "sha256:")
+	sum, err := hex.DecodeString(digest)
+	if !tagged || err != nil || len(sum) != sha256.Size {
+		return nil, fmt.Errorf("%q: a fingerprint is sha256: and 64 hex digits", fingerprint[:min(len(fingerprint), 80)])
+	}
+	return sum, nil
 }
 
 // DoorPin is a front door and the certificate its site named for it by fingerprint,

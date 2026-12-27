@@ -209,6 +209,14 @@ func (s *apiServer) admitWith(key network.Key) {
 	}
 }
 
+// behindEdge has the browser route name what its edge shows a dial, as the front door
+// does what its own shows; nil names none.
+func (s *apiServer) behindEdge(leaves *edgeLeaves) {
+	if s.ws != nil {
+		s.ws.route.edge = leaves
+	}
+}
+
 // handleKeys lists the public keys the router's tickets verify under, the current
 // first, for a host that admits the site's players by them (-admit ticket).
 func (s *apiServer) handleKeys(w http.ResponseWriter, r *http.Request) {

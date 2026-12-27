@@ -343,7 +343,7 @@ step it replaced, so an open door pays no round trip it did not pay before:
 ```
 dialer                                   door
 MsgSessionRoute                          -->
-                                         <--  MsgAuthResponse{methods, nonce, leaf}
+                                         <--  MsgAuthResponse{methods, nonce, leaves}
 MsgAuthRequest{keys, bound}              -->  an open door: done
 MsgAuthRequest{keys, bound, pass}        -->  a returning participant: done
 MsgAuthRequest{keys, bound, ticket}      -->  a fleet join: done
@@ -369,34 +369,44 @@ join handshake's two fuzz targets script them.
 Over TLS both ends bind what a dial proves, its keys and its passphrase exchange
 (§3.5), to the leaf certificate it was shown, wherever the door's question names one,
 so what a stranger who ends the dial's TLS carries on is refused there. The question
-names the door's leaf (`AuthResponse.Leaf`): the one it serves where it ends TLS
-itself (`LeafBinding`), and where its stream is a tunnel it dialed under TLS, a
-relay's or a routed game's door, the one the tunnel was shown (`leafOf`), the front
-door's, which a dial over that TLS is shown too, the site's edge serving one
-certificate on 7777 and 443. A dial shown another stops there, before it proves
+names the leaves its dials are shown (`AuthResponse.Leaves`, `leavesOf`), one or, at an
+edge that serves two kinds or is renewing, up to `MaxLeaves`:
+
+- the one the door serves where it ends TLS itself (`LeafBinding`);
+- at a door published through a router, those the router says the dial's own route shows,
+  which come with the stream it opens for that dial (`MsgTunnelOpen`), and where it says
+  none the one the door's tunnel was shown;
+- at a pod, which the router dials in the clear, those the router writes into the
+  question on its way (`RelayQuestion`) and signs into the dial's ticket
+  (`TicketBody.Leaves`), by which the pod checks the proofs (`TicketGate.Leaves`).
+
+The router knows a route's leaves by the certificate it ends TLS with there
+(`-route-cert`, `-route-selfsign`), or by the file that names an edge's (`-route-leaves`,
+§4), so two routes may show two certificates and a renewal leaves a standing tunnel as
+it is. A dial shown a leaf the question does not name stops there, before it proves
 anything, and says so and what to do: join by the link the host shares, or have the
-host reopen its door (`errOtherLeaf`). A route that serves a certificate of its own
-stops every one, and so does an edge that renewed its own under a standing tunnel,
-until that tunnel is dialed anew
-([todo](todo.md#have-each-door-behind-the-router-name-the-certificate-its-dials-are-shown)).
+host reopen its door (`errOtherLeaf`).
+
 The dial says how it bound (`AuthRequest.Bound`), as SCRAM's channel-binding flag
-does: `leaf`, to the leaf it was shown; `declined`, shown one where the question
-names none; nothing, shown none, over tcp and ws and from a page, which reads no
-leaf. Both ends take the digest of the claim and the leaf (`exchangeBinding`): the
-door refuses `leaf` where it has none and `declined` where it has one
-(`DoorBinding`), and a claim flipped or stripped on the way fails the proof, so a
-machine in the middle cannot have both ends skip binding where the dial can bind. A
-door that sees no TLS, as a pod behind a front door that ends it, takes a dial shown
-a leaf as declined, its proofs unbound: that dial goes by the certificate it takes, the
-one `-ca` or the site's pin names, else one the system trusts or a self-signed one as
-it is (`dialTLS`). A page's dial is unbound too, its browser's check of the
+does: `leaf`, to the leaf it was shown, which it names (`AuthRequest.Leaf`); `declined`,
+shown one where the question names none; nothing, shown none, over tcp and ws and from a
+page, which reads no leaf. Both ends take the digest of the claim and the leaf
+(`exchangeBinding`): the door refuses `leaf` where it names not that one and `declined`
+where it names any (`DoorBinding`), and a claim flipped or stripped on the way fails the
+proof, so a machine in the middle cannot have both ends skip binding where the dial can
+bind. A door that knows no leaf, as a pod whose router names none, takes a dial shown one
+as declined, its proofs unbound: that dial goes by the certificate it takes, the one `-ca`
+or the site's pin names, else one the system trusts or a self-signed one as it is
+(`dialTLS`). A page's dial is unbound too, its browser's check of the
 certificate standing in. The leaf is read from under a websocket (`tlsOf`), stopping
 at the `*tls.Conn`, which has a `NetConn` of its own.
 
 Through the router (D5) the same frames run end to end, the router placing itself
 between the question and the answer for one frame each way (`tcpRouter.exchange`): it
-reads the dialer's answer, checks its proofs over the leaf the question named, its
-own stream showing it none behind an edge, forwards a pass whole, and turns a sign-in
+names this route's leaves in a pod's question, reads the dialer's answer, checks its
+proofs over the leaves the question named, its own stream showing it none behind an
+edge, forwards a pass whole, with a ticket beside it only to say what the dial was shown,
+and turns a sign-in
 or nothing into a ticket (§3.6), every other field going on as the dial wrote it, one
 its build does not know among them (`RelayAnswer`); a passphrase door's later steps
 it splices. A stand-in pod in a test hands its connection to `HostAcceptor` whole,
@@ -529,15 +539,15 @@ passphrases against offline, at Argon2's cost a guess: a generated code is past
 guessing, a chosen phrase must be long. A door published through the router is
 reached over the front door, and holds its tunnel open over it, under TLS to the
 site's edge where TLS fronts it (`vifs://`) and plaintext where none does: it serves
-no certificate of its own there, and binds to the one its tunnel is shown, the
-edge's or the router's own, or, where no TLS fronts it, to none (§4). The KDF's cost
+no certificate of its own there, and binds to the one the dial was shown, the edge's or
+the router's own, as §3.3 has it, or, where no TLS fronts it, to none (§4). The KDF's cost
 on a page and a phone is a reading still to take (§9).
 
 ### 3.6 Admission tickets and accounts
 
 The router mints tickets in band (D5), signed by a key it alone holds, with
-`SignTicket`: the session, the door, the kind, the subject, the dialer's key and a
-minute. A pod verifies it with the public key its Job's arguments carry
+`SignTicket`: the session, the door, the kind, the subject, the dialer's key, what a pod's
+dial was shown (§3.3) and a minute. A pod verifies it with the public key its Job's arguments carry
 (`-admit ticket:<key>`), holds its session to the pod's own name, spends its id
 once (`SpentTickets`) and checks the dialer's proof over the key the ticket names. The
 name a door's run publishes under is that run's own word, so a ticket for a dial placed
@@ -707,6 +717,12 @@ to wait.
   TLS itself; the
   game's `vifs://` dials TLS with the system's roots or what `-ca` names, as a wss door
   is dialed, or pins the fingerprint the sessions API carries.
+- A native dial binds what it proves to the certificate it was shown (§3.3), so the
+  router is told what an edge that ends TLS serves: `-route-leaves` names a file of
+  `sha256:<hex>` lines, one a certificate, read for each dial. Whatever renews the edge's
+  certificate adds the next one's line before the edge serves it and drops the last one's
+  after; a line missing stops native dials, and with no file at all a pod's go unbound and
+  a published door's bind to its tunnel's leaf. The route it ends TLS on itself needs none.
 - The ticket key is a file in `/etc/vif-router`, `root:vif-router` 0640 as
   `router.env` is, made once on the node (`vif-router keygen`) by the first install
   ([Deploying §11](kube-docker-deploy.md#11-the-router)) and by
@@ -982,7 +998,7 @@ The session layer, `internal/network`:
 
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,
-  `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leafOf`, `exchangeBinding`,
+  `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leavesOf`, `exchangeBinding`,
   `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
 - `protocol.go`: the kinds, `MsgAuthRequest`, `MsgAuthResponse`, `MsgSessionRoute`,
   `MsgConnect`/`MsgAck`, the tunnel's kinds.

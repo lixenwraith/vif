@@ -204,6 +204,15 @@ func (m *Membership) ticketHook(kind network.AdmissionKind) func(*network.Signed
 	}
 }
 
+// ticketLeaves reads off a ticket what the router's route showed its dial, since a pod
+// sees no TLS of its own; nil for doors that take none.
+func (m *Membership) ticketLeaves() func(*network.Signed) ([][]byte, error) {
+	if len(m.cfg.TicketKeys) == 0 {
+		return nil
+	}
+	return m.ticketGate().Leaves
+}
+
 // Order carries out what the router that made this session tells it, a signed
 // network.OrderBody checked at the gate its tickets are: a line said to everyone.
 // A host whose doors take no tickets has no router to take one from.

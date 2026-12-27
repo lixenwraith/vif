@@ -172,6 +172,8 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	handler.waitIn(room)
 	handler.admitWith(ticket)
 	handler.serveAccounts(accounts)
+	leaves := &edgeLeaves{path: cfg.RouteLeavesFile, log: logger}
+	handler.behindEdge(leaves)
 	if ticket.Valid() {
 		handler.announcer = newAnnouncer(controller.sessionPods, ticket, logger)
 	}
@@ -215,6 +217,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 			"image", cfg.Allocator.Workload.Image, "proxy_protocol", cfg.RouteProxyProtocol,
 			"proxy_from", cfg.settings.Lookup("route-proxy-from").Value.String(),
 			"route_tls", routeTLS != nil, "door_fingerprint", cfg.Allocator.DoorFingerprint,
+			"edge_leaves", len(leaves.read()),
 			"tickets", ticket.Valid(), "accounts", accounts != nil, "spectators", cfg.Allocator.Spectators,
 			"host_target", cfg.Allocator.HostTarget)
 		errCh <- server.Serve(listener)
@@ -226,7 +229,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	frontDoor.hostTarget, frontDoor.creates = cfg.Allocator.HostTarget, handler.creates
 	frontDoor.ticket, frontDoor.proxyProtocol, frontDoor.tls = ticket, cfg.RouteProxyProtocol, routeTLS
 	frontDoor.proxyFrom = cfg.RouteProxyFrom
-	frontDoor.accounts = accounts
+	frontDoor.accounts, frontDoor.edge = accounts, leaves
 	go frontDoor.serve(routeListener)
 	keeping, stopKeeping := context.WithCancel(context.Background())
 	defer stopKeeping()

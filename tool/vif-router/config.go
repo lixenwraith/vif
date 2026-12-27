@@ -79,6 +79,7 @@ type runtimeConfig struct {
 	RouteProxyFrom      []netip.Prefix // the peers whose PROXY header is taken, every one under any
 	RouteCert, RouteKey string
 	RouteSelfSign       bool
+	RouteLeavesFile     string // names the certificates an edge that ends TLS shows a dial (edgeLeaves)
 	TicketKeyFile       string
 	// IdentityURL is the identity service's listener /vif/api/auth/ is forwarded to,
 	// and IntrospectURL the one asked which account a sign-in names; both loopback.
@@ -115,6 +116,8 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.StringVar(&cfg.RouteKey, "route-key", "", "the certificate's private key, a PEM file; default the -route-cert file")
 	set.BoolVar(&cfg.RouteSelfSign, "route-selfsign", false,
 		"end TLS on the front door with a certificate made for this run, in place of -route-cert: encrypted, taken as it is by a dial, and pinned by the fingerprint the sessions API carries")
+	set.StringVar(&cfg.RouteLeavesFile, "route-leaves", "",
+		"file naming the certificates an edge that ends TLS shows this router's dials, a sha256:<hex> line each, read again for each dial: a native dial binds what it proves to the one it was shown, so the next one's line goes in before the edge serves it; empty, or no such file, names none")
 	set.StringVar(&cfg.IdentityURL, "identity-url", "",
 		"loopback URL of the identity service's /vif/api/auth/ listener, which needs -ticket-key; empty publishes no accounts")
 	set.StringVar(&cfg.IntrospectURL, "introspect-url", "",
@@ -439,7 +442,7 @@ func validateConfig(cfg runtimeConfig) error {
 		return fmt.Errorf("-wad %q must be an absolute path", cfg.Allocator.WadDir)
 	}
 	for name, path := range map[string]string{"-ticket-key": cfg.TicketKeyFile, "-route-cert": cfg.RouteCert,
-		"-route-key": cfg.RouteKey, "-kube-ca": cfg.KubeCAFile, "-kube-token": cfg.KubeTokenFile} {
+		"-route-key": cfg.RouteKey, "-route-leaves": cfg.RouteLeavesFile, "-kube-ca": cfg.KubeCAFile, "-kube-token": cfg.KubeTokenFile} {
 		if path != "" && !filepath.IsAbs(path) {
 			return fmt.Errorf("%s %q must be an absolute path", name, path)
 		}

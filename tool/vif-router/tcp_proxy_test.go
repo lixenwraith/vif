@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -605,8 +608,10 @@ type askingPod struct {
 	addr    string
 	tickets chan network.TicketBody
 	keys    chan []string
+	bound   chan network.Admission
 	ended   chan error // how each handshake it answered ended
 	gate    *network.TicketGate
+	passes  network.Key // the session's authority, whose passes it takes; empty takes none
 }
 
 func startAskingPod(t *testing.T, router network.Key) *askingPod {
@@ -617,7 +622,7 @@ func startAskingPod(t *testing.T, router network.Key) *askingPod {
 	}
 	t.Cleanup(func() { _ = listener.Close() })
 	pod := &askingPod{addr: listener.Addr().String(), tickets: make(chan network.TicketBody, 8), keys: make(chan []string, 8),
-		ended: make(chan error, 32), gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
+		bound: make(chan network.Admission, 32), ended: make(chan error, 32), gate: &network.TicketGate{Keys: [][]byte{router.Public()}, Session: routedID}}
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -643,9 +648,18 @@ func (pod *askingPod) answer(conn net.Conn) {
 			}
 			return body, err
 		},
-		Assign: func(network.Admission) (network.SessionOffer, error) {
+		Leaves: pod.gate.Leaves,
+		Assign: func(a network.Admission) (network.SessionOffer, error) {
+			pod.bound <- a
 			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
 		},
+	}
+	if pod.passes.Valid() {
+		c.Authority = pod.passes.ID
+		c.Pass = func(shown *network.Signed, _ []string) (*network.PassBody, error) {
+			body, err := network.VerifyPass(shown, func(network.AuthorityTerm) []byte { return pod.passes.Public() }, time.Now())
+			return &body, err
+		}
 	}
 	_, err := network.HostAcceptor(c, 2*time.Second)(conn)
 	pod.ended <- err
@@ -837,7 +851,7 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	router := network.NewKey()
 	run := startAskingPod(t, router)
 	addr, _ := startDoorFrontDoor(t, startPod(t), 2, nil, func(r *tcpRouter) { r.ticket, r.holds = router, newHolds(4) })
-	edge := edgeBefore(t, addr)
+	edge, _ := edgeBefore(t, addr)
 	id := run.publish(t, &network.DoorTunnel{Router: "vifs://" + edge, Session: routedID})
 
 	if err := join("vifs://"+edge, id); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
@@ -858,8 +872,9 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 	if err != nil || json.Unmarshal(question.Payload, &ask) != nil {
 		t.Fatalf("the door asked %+v, %v", question, err)
 	}
-	elsewhere, _ := network.DoorBinding(network.BoundLeaf, []byte("another leaf"))
-	answer, _ := json.Marshal(network.AuthRequest{Bound: network.BoundLeaf, Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, elsewhere)}})
+	other := []byte("another leaf")
+	elsewhere, _ := network.DoorBinding(network.BoundLeaf, other, other)
+	answer, _ := json.Marshal(network.AuthRequest{Bound: network.BoundLeaf, Leaf: ask.Leaves[0], Keys: []network.Proof{network.NewKey().Prove(ask.Nonce, elsewhere)}})
 	_ = link.NewMessage(network.MsgAuthRequest, answer).Encode(conn)
 	if reply, err := link.Decode(conn); err != nil || reply.Type != network.MsgJoinReply {
 		t.Fatalf("a proof over another leaf was answered %+v, %v; want it refused", reply, err)
@@ -870,8 +885,8 @@ func TestTheExchangeChecksAProofAsItsDoorWill(t *testing.T) {
 }
 
 // edgeBefore ends TLS under a certificate of its own ahead of the front door at addr and
-// splices on in the clear, as a site's edge does; it returns its address.
-func edgeBefore(t *testing.T, addr string) string {
+// splices on in the clear, as a site's edge does; it returns its address and its leaf.
+func edgeBefore(t *testing.T, addr string) (edge string, leaf []byte) {
 	t.Helper()
 	own, err := link.SelfSignedTLS([]string{"127.0.0.1"})
 	if err != nil {
@@ -898,7 +913,103 @@ func edgeBefore(t *testing.T, addr string) string {
 			}()
 		}
 	}()
-	return listener.Addr().String()
+	return listener.Addr().String(), network.LeafBinding(own)
+}
+
+// TestADialIsBoundToTheCertificateItsRouteShowsIt: at a pod and at a published door alike,
+// a dial binds what it proves to the leaf its own route showed it: the front door's, a
+// browser route's with another, and one the edge renewed under a standing tunnel, once the
+// router's file names each. One the file does not name stops the dial, which proves
+// nothing; with no file a pod's dial is bound to none, and a door's to its tunnel's leaf.
+func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
+	router, named := network.NewKey(), &edgeLeaves{path: filepath.Join(t.TempDir(), "leaves"), log: slog.New(slog.DiscardHandler)}
+	pod, run := startAskingPod(t, router), startAskingPod(t, router)
+	sessions, joins := &fakeSessionAllocator{podIP: "127.0.0.1"}, network.NewSiteLimiter(time.Minute, 64, keysMin)
+	addr, hub := startDoorFrontDoor(t, &testPod{addr: pod.addr}, 2, nil, func(r *tcpRouter) {
+		r.ticket, r.holds, r.sessions, r.admit, r.edge = router, newHolds(4), sessions, joins, named
+	})
+	server := httptest.NewUnstartedServer(nil)
+	web, webLeaf := edgeBefore(t, server.Listener.Addr().String())
+	api := newAPIServer(sessions, slog.New(slog.DiscardHandler), nil, allocatorConfig{WebOrigin: "https://" + web}, newHolds(4), joins)
+	api.routeDoors(hub)
+	api.admitWith(router)
+	_, api.ws.route.game, _ = net.SplitHostPort(pod.addr)
+	api.behindEdge(named)
+	server.Config.Handler = api
+	server.Start()
+	t.Cleanup(server.Close)
+
+	front, frontLeaf := edgeBefore(t, addr)
+	renewed, renewedLeaf := edgeBefore(t, addr)
+	door := run.publish(t, &network.DoorTunnel{Router: "vifs://" + front, Session: routedID})
+	names := func(leaves ...[]byte) {
+		t.Helper()
+		text := "# the edge's\n\n"
+		for _, leaf := range leaves {
+			text += "sha256:" + hex.EncodeToString(leaf) + "\n"
+		}
+		if err := os.WriteFile(named.path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const stops = "join by the link its host shares"
+	dials := func(when, route, base string, atPod, atDoor []byte) {
+		t.Helper()
+		for id, at := range map[string]struct {
+			far  *askingPod
+			leaf []byte
+		}{routedID: {pod, atPod}, door: {run, atDoor}} {
+			err := join(base+id, id)
+			if at.leaf == nil {
+				if !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) || !strings.Contains(err.Error(), stops) {
+					t.Errorf("%s, a dial on %s of %s ended %v; want it stopped", when, route, id, err)
+				}
+				<-at.far.ended
+				continue
+			}
+			if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+				t.Errorf("%s, a dial on %s of %s ended %v; want the stand-in's refusal past its proofs", when, route, id, err)
+				<-at.far.ended
+				continue
+			}
+			want, _ := network.DoorBinding(network.BoundLeaf, at.leaf, at.leaf)
+			if len(at.leaf) == 0 {
+				want, _ = network.DoorBinding(network.BoundDeclined, nil)
+			}
+			if got := <-at.far.bound; !bytes.Equal(got.Binding, want) {
+				t.Errorf("%s, a dial on %s of %s was not bound to the leaf it was shown", when, route, id)
+			}
+			<-at.far.ended
+		}
+	}
+	unbound := []byte{}
+	dials("with no file", "the front door", "vifs://"+front+"/", unbound, frontLeaf)
+	names(frontLeaf, webLeaf)
+	dials("with both named", "the front door", "vifs://"+front+"/", frontLeaf, frontLeaf)
+	dials("with both named", "the browser route", "wss://"+web+wsRoutePrefix, webLeaf, webLeaf)
+	dials("before its next is named", "the front door", "vifs://"+renewed+"/", nil, nil)
+	names(frontLeaf, renewedLeaf, webLeaf)
+	dials("through its renewal", "the front door", "vifs://"+renewed+"/", renewedLeaf, renewedLeaf)
+	dials("through its renewal", "the front door", "vifs://"+front+"/", frontLeaf, frontLeaf)
+
+	// A redial shows its pass, which admits it with no ticket: the one it comes with says
+	// what it was shown and is spent by nobody.
+	pod.passes = network.NewKey()
+	kept := network.NewKey()
+	pass, err := network.SignPass(pod.passes, network.PassBody{Session: routedID, Authority: pod.passes.Public(),
+		Key: kept.Public(), Kind: network.AdmitPlay, Term: network.FirstTerm}, time.Now(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.SessionName, cfg.Keys, cfg.Passes = routedID, []network.Key{kept}, []*network.Signed{pass}
+	if _, _, err := network.DialSession("vifs://"+front, cfg); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
+		t.Fatalf("a redial by its pass ended %v; want the stand-in's refusal past its proofs", err)
+	}
+	want, _ := network.DoorBinding(network.BoundLeaf, frontLeaf, frontLeaf)
+	if got := <-pod.bound; got.Pass == nil || got.Ticket != nil || !bytes.Equal(got.Binding, want) {
+		t.Errorf("a redial came admitted by pass %v and ticket %v, bound to its leaf %t", got.Pass, got.Ticket, bytes.Equal(got.Binding, want))
+	}
 }
 
 // TestTheFrontDoorReadsTheEdgesHeaderAndEndsTLS: with -route-proxy-protocol the

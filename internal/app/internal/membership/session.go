@@ -98,7 +98,8 @@ func (m *Membership) sessionAcceptor(admit func(net.Addr) error, door bool) func
 		PressWindow: m.wiring.ReadyPeriod,
 	}
 	if door {
-		c.Passphrase, c.Ticket, c.Gated, c.Pass = m.passphraseDoor, m.ticketHook(network.AdmitPlay), m.gated, m.checkPass
+		c.Passphrase, c.Gated, c.Pass = m.passphraseDoor, m.gated, m.checkPass
+		c.Ticket, c.Leaves = m.ticketHook(network.AdmitPlay), m.ticketLeaves()
 	}
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
 }

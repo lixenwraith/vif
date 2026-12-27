@@ -1,6 +1,7 @@
 package network
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -24,9 +25,10 @@ import (
 // publication becomes a control connection, and a route frame opens a stream on the
 // one of the door it names, which the dial is spliced to.
 type doorRouter struct {
-	addr string
-	hub  *TunnelHub
-	open time.Duration
+	addr   string
+	hub    *TunnelHub
+	open   time.Duration
+	leaves [][]byte // what it says a dial's route shows it
 }
 
 func startDoorRouter(t *testing.T, max int) *doorRouter {
@@ -64,7 +66,7 @@ func (r *doorRouter) place(conn net.Conn) {
 			r.hub.Serve(d)
 		}
 	case MsgSessionRoute:
-		upstream, session, err := r.hub.Open(string(first.Payload), r.open)
+		upstream, session, err := r.hub.Open(string(first.Payload), r.open, r.leaves...)
 		if err != nil {
 			RefuseJoin(conn, err, time.Second)
 			_ = conn.Close()
@@ -173,6 +175,41 @@ func TestADoorPublishedThroughARouterTakesADial(t *testing.T) {
 	_ = dial.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := io.ReadFull(dial, buf); err != nil || string(buf) != "pong" {
 		t.Fatalf("the dialer read %q, %v", buf, err)
+	}
+}
+
+// TestADoorNamesTheLeavesItsRouterSaysADialWasShown: a door published over TLS asks a
+// dial placed on it to bind to what its router says that dial's route shows, and where the
+// router says nothing to the leaf its own tunnel was shown, one certificate then being
+// every route's.
+func TestADoorNamesTheLeavesItsRouterSaysADialWasShown(t *testing.T) {
+	t.Parallel()
+	served, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := ChannelBinding([]byte("one route's leaf")), ChannelBinding([]byte("the next of it"))
+	for name, tt := range map[string]struct{ said, named [][]byte }{
+		"a router that says none": {nil, [][]byte{LeafBinding(served)}},
+		"a router that says two":  {[][]byte{first, second}, [][]byte{first, second}},
+	} {
+		r := startDoorRouter(t, 1)
+		r.leaves = tt.said
+		tunnel := &DoorTunnel{Router: "vifs://" + tlsListen(t, served, r.place)}
+		published := make(chan string, 1)
+		ctx, cancel := context.WithCancel(t.Context())
+		go tunnel.Run(ctx, func(door string) { published <- door }, func(conn net.Conn) {
+			_, _ = HostAcceptor(Coordinator{}, 2*time.Second)(conn)
+		}, nil)
+		door, _ := link.ParseEndpoint(<-published)
+		dial, _ := dialDoor(t, r.addr, door.Name)
+		msg, err := link.Decode(dial)
+		var ask AuthResponse
+		if err != nil || json.Unmarshal(msg.Payload, &ask) != nil || !slices.EqualFunc(ask.Leaves, tt.named, bytes.Equal) {
+			t.Errorf("behind %s the door asked %+v, %v; want the leaves %x", name, ask, err, tt.named)
+		}
+		_ = dial.Close()
+		cancel()
 	}
 }
 

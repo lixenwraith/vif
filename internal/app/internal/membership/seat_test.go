@@ -412,8 +412,8 @@ func TestEveryDoorNamesTheLeafItServes(t *testing.T) {
 		if err != nil || msg.Type != network.MsgAuthResponse || json.Unmarshal(msg.Payload, &ask) != nil {
 			t.Fatalf("%s answered %v, %v; want its question", name, msg, err)
 		}
-		if !bytes.Equal(ask.Leaf, network.LeafBinding(served)) {
-			t.Errorf("%s names the leaf %x, not the one it serves", name, ask.Leaf)
+		if len(ask.Leaves) != 1 || !bytes.Equal(ask.Leaves[0], network.LeafBinding(served)) {
+			t.Errorf("%s names the leaves %x, not the one it serves", name, ask.Leaves)
 		}
 		_ = near.Close()
 	}

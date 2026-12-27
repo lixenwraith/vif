@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -240,6 +242,7 @@ type tcpRouter struct {
 	proxyProtocol bool
 	proxyFrom     []netip.Prefix // the edge; none takes any peer's header
 	tls           *tls.Config
+	edge          *edgeLeaves // the certificates an edge shows this route's dials; nil names none
 	// accounts asks which account a sign-in names, so a ticket names the account
 	// in place of the address; nil mints anonymous tickets alone.
 	accounts *identityClient
@@ -346,6 +349,64 @@ func fromEdge(peer net.Addr, edge []netip.Prefix) bool {
 	return slices.ContainsFunc(edge, func(p netip.Prefix) bool { return p.Contains(addr) })
 }
 
+// edgeLeaves is the file naming the certificates an edge that ends TLS shows a dial, a
+// sha256:<hex> line each: the one it serves and, ahead of a renewal, the next. It is read
+// for each dial, so a renewal restarts nothing. An absent one names none, and a dial
+// is then bound where its door alone knows its leaf, a tunnel's.
+type edgeLeaves struct {
+	path string
+	log  *slog.Logger
+	said atomic.Pointer[string] // the last fault recorded, once until it changes
+}
+
+func (e *edgeLeaves) read() [][]byte {
+	if e == nil || e.path == "" {
+		return nil
+	}
+	leaves, err := parseLeaves(e.path)
+	fault := ""
+	if err != nil {
+		fault = plain(err)
+	}
+	if said := e.said.Swap(&fault); said == nil && err != nil || said != nil && *said != fault {
+		e.log.Warn("the edge's certificates", "named", len(leaves), "error", fault)
+	}
+	return leaves
+}
+
+// parseLeaves reads the digests a file of fingerprints names, blank lines and # ones
+// passed over: all of them, or none where one is malformed or there are too many.
+func parseLeaves(path string) ([][]byte, error) {
+	data, err := paths.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var leaves [][]byte
+	for line := range strings.Lines(string(data)) {
+		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
+			continue
+		}
+		leaf, err := link.ParseFingerprint(line)
+		if err == nil && len(leaves) == network.MaxLeaves {
+			err = fmt.Errorf("more than %d certificates", network.MaxLeaves)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		leaves = append(leaves, leaf)
+	}
+	return leaves, nil
+}
+
+// shows is what this route's dials are shown: the certificate the front door ends TLS
+// with, else those its edge does.
+func (r *tcpRouter) shows() [][]byte {
+	if leaf := network.LeafBinding(r.tls); leaf != nil {
+		return [][]byte{leaf}
+	}
+	return r.edge.read()
+}
+
 // carry runs the admission through the router, then splices and accounts for the
 // connection as it ends. signIn is the token a browser's upgrade carried, which the
 // exchange reads where the dial itself sent none.
@@ -361,11 +422,11 @@ func (r *tcpRouter) carry(client, upstream net.Conn, at placement, from net.Addr
 	r.closed(at, in, out, started)
 }
 
-// exchange runs the door's exchange through the router: the question goes to the dialer
-// and its answer comes back, its proofs checked as the door will (DoorBinding). A router
-// that signs tickets gives a dial showing no pass one naming the first key it proved and
-// the account its sign-in names, else its address. The sign-in never reaches the door, the
-// rest goes on as written (RelayAnswer), and a door that asked nothing is passed on.
+// exchange runs the door's exchange through the router: the question goes to the dialer,
+// a pod's naming what this route shows it, and its answer comes back, its proofs checked as
+// the door will (DoorBinding). A router that signs tickets gives a dial showing no pass one
+// naming the first key it proved and the account its sign-in names, else its address. The
+// sign-in never reaches the door, the rest goes on as written (RelayAnswer).
 func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.Addr, signIn string) error {
 	deadline := time.Now().Add(routeTimeout)
 	_ = client.SetDeadline(deadline)
@@ -378,11 +439,25 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 	if err != nil {
 		return err
 	}
-	if err := question.Encode(client); err != nil || question.Type != network.MsgAuthResponse {
-		return err
+	if question.Type != network.MsgAuthResponse {
+		return question.Encode(client)
 	}
 	var ask network.AuthResponse
 	if err := json.Unmarshal(question.Payload, &ask); err != nil {
+		return err
+	}
+	// A pod sees no TLS of the dial's, so its question names no leaf and its ticket does.
+	// A door's stream carried them, and one that takes no ticket would refuse a bound dial.
+	var shown [][]byte
+	if !at.door && len(ask.Leaves) == 0 && r.ticket.Valid() && slices.Contains(ask.Methods, network.MethodTicket) {
+		if shown = r.shows(); len(shown) != 0 {
+			ask.Leaves = shown
+			if question.Payload, err = network.RelayQuestion(question.Payload, shown); err != nil {
+				return err
+			}
+		}
+	}
+	if err := question.Encode(client); err != nil {
 		return err
 	}
 	answer, err := link.DecodeWithin(client, network.MaxAuthFrame)
@@ -396,7 +471,7 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 	if err := json.Unmarshal(answer.Payload, &ans); err != nil {
 		return err
 	}
-	binding, err := network.DoorBinding(ans.Bound, ask.Leaf)
+	binding, err := network.DoorBinding(ans.Bound, ans.Leaf, ask.Leaves...)
 	if err == nil {
 		_, err = network.VerifyProofs(ans.Keys, ask.Nonce, binding)
 	}
@@ -404,19 +479,24 @@ func (r *tcpRouter) exchange(client, upstream net.Conn, at placement, from net.A
 		network.RefuseJoin(client, err, routeTimeout)
 		return err
 	}
+	// A pass admits its dial by itself, and comes with a ticket only to say what it was shown.
 	var ticket *network.Signed
-	if r.ticket.Valid() && ans.Pass == nil {
+	if r.ticket.Valid() && (ans.Pass == nil || len(shown) != 0) {
 		// The subject names the player as the budgets key it, or the connection's
 		// peer where the edge named no player: the router can name no better.
 		subject := network.SubjectOf(from)
 		if subject == network.SubjectOf(nil) {
 			subject = network.SubjectOf(client.RemoteAddr())
 		}
-		body := network.TicketBody{Session: at.name, Kind: network.AdmitPlay, Subject: subject, Key: ans.Keys[0].Key}
+		body := network.TicketBody{Session: at.name, Kind: network.AdmitPlay, Subject: subject, Key: ans.Keys[0].Key, Leaves: shown}
 		if at.door {
 			body.Door = at.id
 		}
-		if who := r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn)); who != nil {
+		var who *account
+		if ans.Pass == nil {
+			who = r.accounts.whose(context.Background(), cmp.Or(ans.SignIn, signIn))
+		}
+		if who != nil {
 			// A signed-in player's dials count against the account, not the address
 			// it shares, so the address's charge at the route frame is given back.
 			if err := r.admit.AdmitKey(link.NameKey("acct:" + who.ID)); err != nil {
@@ -576,7 +656,7 @@ func (r *tcpRouter) placeDoor(client net.Conn, id string, number uint64, most in
 	if !ok {
 		return refuse(errRouteBusy)
 	}
-	upstream, session, err := r.tunnels.Open(id, r.opens)
+	upstream, session, err := r.tunnels.Open(id, r.opens, r.shows()...)
 	if err == nil {
 		_ = upstream.SetWriteDeadline(time.Now().Add(routeTimeout))
 		if err = link.NewMessage(network.MsgSessionRoute, []byte(session)).Encode(upstream); err != nil {

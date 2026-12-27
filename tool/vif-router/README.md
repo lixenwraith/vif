@@ -294,11 +294,11 @@ neither the dialer nor a door's name ([Logs](#logs)).
 With `-ticket-key` the router admits in band ([auth design D5, D6](../../doc/auth-session-design.md#0-decisions)):
 after placing a connection it reads the door's question, sends it to the dialer,
 reads the dialer's answer, checks the proofs over the door's nonce and the
-certificate its question names, if any, and, where the answer shows no pass, adds a
-ticket under its key naming the dialer's address, the first key it proved and, at a
-published door, that door's id; every frame after is spliced. With none it runs the same
-exchange, keeps a sign-in back from the door as ever and adds nothing. Each session's Job carries
-the router's public key (`-admit ticket:<key>`), so its doors take that ticket and no
+certificate the dial was shown, where the question names any (`-route-leaves`), and,
+where the answer shows no pass, adds a ticket under its key naming the dialer's address,
+the first key it proved and, at a published door, that door's id; every frame after is
+spliced. With none it runs the same exchange, keeps a sign-in back from the door as ever
+and adds nothing. Each session's Job carries the router's public key (`-admit ticket:<key>`), so its doors take that ticket and no
 bare key, and `GET /vif/api/keys` lists the key for a host that admits the site's
 players by it. Behind an edge that ends TLS for 7777, as this deployment's front
 door is, `-route-proxy-protocol` reads the edge's PROXY header first, from the
@@ -575,8 +575,8 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
   refuses; the deploy scripts read it, not router.env.
 - A refused flag or variable stops the router with one record and exit 78, which its
   unit does not restart on (`RestartPreventExitStatus=78`).
-- `-ticket-key`, `-route-cert`, `-route-key`, `-kube-ca` and `-kube-token` are
-  absolute paths. A key file, the ticket seed, the route key and the Kubernetes token,
+- `-ticket-key`, `-route-cert`, `-route-key`, `-route-leaves`, `-kube-ca` and
+  `-kube-token` are absolute paths. A key file, the ticket seed, the route key and the Kubernetes token,
   is read only when it is a regular file of at most 64 KiB, owned by root or the
   router's user, that no group or other may write and no other may read.
 
@@ -589,6 +589,7 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 | `-route-secure` | off, on with `-route-cert` or `-route-selfsign` | the front door is reached over TLS, so `join_target` and door links read `vifs://` |
 | `-ticket-key` | empty | the file holding the Ed25519 seed admission tickets are signed with, which `vif-router keygen` writes; empty mints none and sessions run open |
 | `-route-selfsign` | off | end TLS on the front door with a certificate made for this run, in place of `-route-cert`; the sessions API carries its fingerprint (`door_fingerprint`), which a dial pins |
+| `-route-leaves` | empty | a file naming the certificates an edge that ends TLS shows this router's dials, `sha256:<hex>` a line, a `#` line passed over, four at most, which a native dial binds what it proves to: one it is shown that the file does not name stops the dial. It is read again for each dial, so a renewal adds the next one's line before the edge serves it (`openssl x509 -in <certificate> -outform der \| sha256sum`) and restarts nothing. With no such file a pod's dials go unbound and a door's bind to its tunnel's certificate; a route the router ends TLS on itself needs no line |
 | `-identity-url`, `-introspect-url` | empty | the identity service's two loopback listeners: `/vif/api/auth/` is forwarded to the first, the second is asked which account a sign-in names, for the ticket `-ticket-key` signs, without which both are refused; empty publishes no accounts |
 | `-join-host` | required | the host every `join_target` and door link names, a host name or an address, with no scheme or port |
 | `-web-origin` | empty | the origins the browser route answers, comma-separated: the site's first, which `ws_url` is built from and whose page alone signs in by its cookie, then any other site's or an extension's `chrome-extension://<id>`; empty publishes no browser route |

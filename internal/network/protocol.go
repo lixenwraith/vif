@@ -134,7 +134,7 @@ const (
 	// its game on it, and a run ends its door there for good.
 	MsgSessionPublish   link.MessageType = 0x32 // Live: a run publishing its door
 	MsgSessionPublished link.MessageType = 0x33 // Live: the router's answer, on the same stream
-	MsgTunnelOpen       link.MessageType = 0x34 // Live: the router opening a stream for a dial: its id
+	MsgTunnelOpen       link.MessageType = 0x34 // Live: the router opening a stream for a dial: its id, then the leaves its route shows it
 	MsgTunnelAccept     link.MessageType = 0x35 // Live: the run taking the stream: its id
 	MsgTunnelKeep       link.MessageType = 0x36 // Live: either end keeping the control connection alive
 	MsgTunnelState      link.MessageType = 0x38 // Live: a host's game as it stands, for the router's listing
