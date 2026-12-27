@@ -751,7 +751,8 @@ a cursorless coordinator (remote cursors show their slots as `0`–`F`) — colo
 green, amber or red by the worst of the round trip and its qualifier. At most one
 qualifier shows, worst first:
 
-- `slow!`: no feasible cadence satisfies the keyframe floor;
+- `slow!`: no feasible cadence satisfies the keyframe floor, or none of the
+  authority's worlds came here inside it;
 - `desync t`: this instance is t ticks out of step with the authority's epochs,
   beyond what its pacing trims quietly;
 - `loss p%`: probes went unanswered often enough for the link to be the cause;

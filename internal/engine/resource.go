@@ -1572,7 +1572,8 @@ type NetworkResource struct {
 	CommitLate [parameter.MaxPlayers + 2]atomic.Uint64
 
 	// Heard counts, per participant, the epochs this instance admitted while it was
-	// authoring and the roster changes it crossed: its news of one it holds no link to.
+	// authoring and the roster changes it crossed, its news of one it holds no link to,
+	// and as a guest its authority's epochs, its news of that one's loop.
 	Heard [parameter.MaxPlayers + 2]atomic.Uint64
 
 	// OnTickClosed runs under the world lock after every completed tick, so the

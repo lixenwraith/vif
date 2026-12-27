@@ -491,6 +491,13 @@ long before, so it dismisses a participant every two `NetworkShedWindow`s until 
 its tick, a lone guest within 30 s; with `-shed-window 0` the guest plays on so
 ([readings](netcode-design.md#35-the-divergence-harness)).
 
+A host whose loop stalls sends nothing while its port still answers probes. A guest whose
+floor stands breached, and that took none of its authority's epochs for
+`NetworkLinkDeadAfter`, wall time over its own ticks at the rate played, while the link
+answered, closes that link (`Authority.watchStall`), and what follows is a silent link's
+loss (§5.1). A host only slow is kept, since its epochs still come, however long the floor
+stands breached.
+
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
 ticks that advances, and at each tick its pace has it stand out. One that crosses needs
@@ -873,7 +880,8 @@ The procedure on each survivor is:
 
 1. **Stop, and flood a loss notice.** Nobody plays on in a world the next host is
    about to replace, so a survivor freezes its clock when it sees its authority go,
-   by its own link, a notice or a record reaching it first (`engine.HoldFreeze`);
+   by its own link, which a host that stalls loses as one gone silent does (§3.5), a
+   notice or a record reaching it first (`engine.HoldFreeze`);
    a session pinned to its host has no next host, and its survivor plays on (step 2).
    The freeze is the hold the session itself asks for, settled at once as the end
    of one is (§3.6), so a replay stands still in the pass the run did. Only a direct
@@ -1268,6 +1276,9 @@ not heard through it: it goes on alone as its walk ends, and its key takes the p
 back. Over a link of its own to the authority it has its place back at once: a departure
 closes its participant's link as it applies, so an epoch off one opened since is of a run
 that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
+The person watches its relay by the same window: one that takes none of its authority's
+epochs that long over a link that answers closes that relay's link and looks for another
+path (`Authority.watchStall`), its relay's own word on a host that stalled coming first.
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the
 participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose public

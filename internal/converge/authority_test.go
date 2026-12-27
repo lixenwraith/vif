@@ -15,6 +15,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/pkg/linkpace"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -2721,6 +2722,82 @@ func TestAnAuthorityRetiresAPersonItNeitherLinksNorHears(t *testing.T) {
 	} {
 		look(idle, 0, 0, name)
 		look(idle, window, 0, name)
+	}
+}
+
+// answering is a port whose links each answered so many probes.
+type answering struct {
+	*link.MeshPort
+	probes *int
+}
+
+func (p answering) LinkMetric(uint32) linkpace.Metrics { return linkpace.Metrics{Samples: *p.probes} }
+
+// TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn: a guest whose floor stands breached
+// closes the link to its authority, one still answering probes, once none of that one's
+// epochs came for as long as a silent link is given, or its relay's after a silence window.
+// The wait is wall time over its own ticks; an epoch, a new rate or a new run starts it
+// over, and a bot seat, a viewer and an authority judge nobody.
+func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
+	t.Parallel()
+	const probeTicks = uint64(parameter.NetworkProbeInterval / parameter.GameUpdateInterval)
+	following := func(relay link.PeerID, links ...[2]link.PeerID) *run {
+		mesh := network.NewMesh()
+		for _, l := range links {
+			mesh.Link(l[0], l[1])
+		}
+		r := newRun(t, 3, answering{mesh.Node(3), new(int)}, roster(3))
+		r.openThrough(relay, 1, nil, true)
+		r.world.heard = map[uint32]uint64{1: 7}
+		r.c.SetBaseline(r.world.world, 0)
+		return r
+	}
+	look := func(r *run, ticks uint64, when string, want ...uint32) {
+		t.Helper()
+		r.world.advance(ticks)
+		r.c.observeFloor()
+		if got := r.world.dropped; !slices.Equal(got, want) {
+			t.Fatalf("%s: closed the links to %v, want %v", when, got, want)
+		}
+	}
+	answers := func(r *run, probes uint64) { *r.world.port.(answering).probes += int(probes) }
+	dead := uint64(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
+	silent := uint64(parameter.NetworkSilenceWindow / parameter.GameUpdateInterval)
+
+	guest := following(0, [2]link.PeerID{1, 3})
+	look(guest, 0, "first seen")
+	answers(guest, dead/probeTicks)
+	look(guest, dead, "a tick short of a breach")
+	guest.world.heard[1]++
+	look(guest, dead, "breached, an epoch having come")
+	answers(guest, dead/probeTicks)
+	look(guest, dead-1, "a tick short of the bound")
+	guest.world.rate = engine.TimeScale{Num: 8, Den: 1}
+	look(guest, 1, "the rate changed as the bound ran out")
+	answers(guest, dead/probeTicks)
+	look(guest, 8*dead-1, "a tick short of the bound at 8x")
+	guest.world.mu.Lock()
+	guest.world.stamp.Run++
+	guest.world.mu.Unlock()
+	look(guest, 1, "a new run as the bound ran out")
+	look(guest, 8*dead, "past the bound over a link that answers nothing")
+	answers(guest, dead/probeTicks)
+	look(guest, 0, "that link answering again, and no epoch", 1)
+
+	relayed := following(2, [2]link.PeerID{1, 2}, [2]link.PeerID{2, 3})
+	look(relayed, 0, "behind a relay")
+	answers(relayed, silent/probeTicks)
+	look(relayed, silent-1, "behind a relay, a tick short of its bound")
+	look(relayed, 1, "behind a relay, past it", 2)
+
+	seat, viewer, host := following(0, [2]link.PeerID{1, 3}), following(0, [2]link.PeerID{1, 3}), following(0, [2]link.PeerID{1, 3})
+	seat.world.seated = true
+	viewer.u.Open(network.SessionOffer{Host: 1, Term: network.FirstTerm, Roster: roster(3)}, 0)
+	host.u.Open(network.SessionOffer{Host: 3, Assigned: 3, Term: network.FirstTerm, Roster: roster(3)}, 3)
+	for what, r := range map[string]*run{"a bot seat": seat, "a viewer": viewer, "an authority": host} {
+		look(r, 0, what)
+		answers(r, silent)
+		look(r, 2*silent, what)
 	}
 }
 

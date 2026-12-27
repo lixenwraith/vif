@@ -97,8 +97,9 @@ type Instance interface {
 
 	// DropParticipant closes one participant's link; the departure that follows is
 	// the ordinary one. CommitLate is how many of a participant's crossings reached
-	// this instance late while it authored, and Heard its news of one then: each
-	// epoch of its admitted and each roster change of its crossed.
+	// this instance late while it authored, and Heard its news of one: each epoch of
+	// its admitted and each roster change of its crossed as it authors, and as a guest
+	// each epoch of its authority's.
 	DropParticipant(id uint32) bool
 	CommitLate(id uint32) uint64
 	Heard(id uint32) uint64

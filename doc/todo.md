@@ -2058,27 +2058,6 @@ file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
 
-### Tell a host that stalls from one that is gone
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/converge/authority.go` (`peerLost`),
-  `internal/converge/correction.go` (`observeFloor`), `internal/converge/reach.go`
-  (`Reach.cutOff`), `internal/render/renderer/status_bar.go`
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A guest reads its host's silence from its link alone: one that stops answering is
-dead at `NetworkLinkDeadAfter`, and the guest redials or walks (§5.1). A host whose
-loop stalls while its transport answers, a deadlock on the world lock or a
-pathological tick, falls between that and a host that only slows: the probe is
-answered on transport goroutines, so the link stays up and the guest predicts alone
-for as long as the stall lasts. Its badge stays green, since `slow!` needs a cadence
-only a publisher writes, and the one sign is the floor's alert, 5 s at the default
-tick. What would close
-it: a floor that stays breached over a link that answers counts as the authority's
-loss and opens the walk `Reach.cutOff` opens, and the badge shows a breach with no
-cadence.
-
 ### Carry what no capture holds to a guest that lost its frame
 
 - Priority: P3
@@ -2409,7 +2388,8 @@ that misses it changes `-route-max`, `MemoryMax` or the splice before anything e
 A link that goes silent is declared lost about five seconds on, and the floor is
 counted in ticks from the last world installed, so its line ("No authoritative
 world within the convergence floor") can be said a fraction of a second before
-"Host lost", which replaces it; once the authority is lost it is not said again.
+"Host lost", which replaces it; once the authority is lost it is not said again. A
+host that stalls is said the same way, its link closed as the floor stands breached.
 Options: say the breach only while the authority's link still delivers frames, or
 wait out the link's own silence bound before saying it.
 

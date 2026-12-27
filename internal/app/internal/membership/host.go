@@ -1649,7 +1649,11 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 			reg.Ints.Get("network.link_loss_pct").Load())
 	}
 	cadence := reg.Ints.Get("snapshot.cadence_ticks").Load()
-	if cadence == 0 {
+	if cadence == 0 { // a guest publishes none, and says a breach of its own
+		if reg.Bools.Get("snapshot.cadence_floor_breached").Load() {
+			line += fmt.Sprintf("; BELOW THE CONVERGENCE FLOOR, no authoritative world for %d ticks",
+				reg.Ints.Get("snapshot.cadence_keyframe_age_ticks").Load())
+		}
 		return line
 	}
 	links := reg.Ints.Get("snapshot.cadence_links").Load()

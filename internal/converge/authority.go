@@ -45,6 +45,10 @@ type Authority struct {
 	// stood; see driveSilence. Touched only by the correction loop.
 	silent map[link.PeerID]silenceWatch
 
+	// stall is where this guest's authority stood at the last epoch of its here; see
+	// watchStall. Touched only by the correction loop.
+	stall stallWatch
+
 	// shed is when this authority drops what it cannot carry and shedFrom the window
 	// its own tick keeping is judged over; see driveShedding.
 	shed        ShedPolicy
@@ -409,11 +413,17 @@ func (u *Authority) driveIngress(now time.Time) {
 	}
 }
 
-// silenceWatch is where an unlinked person stood at this authority's last news of
-// it: the count by then, and the run, tick and rate that was read at.
+// silenceWatch is where a participant stood at this instance's last news of it: the
+// count by then, and the run, tick and rate that was read at.
 type silenceWatch struct {
 	heard, run, tick uint64
 	rate             engine.TimeScale
+}
+
+// silentAt is how long none of w's news has come by now, in wall time over this instance's
+// own ticks, so a hold or a stand costs none; false where news, a run or a rate is new.
+func (w silenceWatch) silentAt(now silenceWatch, tick time.Duration) (time.Duration, bool) {
+	return time.Duration(now.tick-w.tick) * now.rate.Wall(tick), w.heard == now.heard && w.run == now.run && w.rate == now.rate
 }
 
 // driveSilence crosses the departure of each person this authority holds no link to
@@ -434,7 +444,6 @@ func (u *Authority) driveSilence() {
 		return
 	}
 	at, played, local, peers := u.inst.Position(), u.inst.Rate(), link.PeerID(u.inst.LocalParticipant()), port.Peers()
-	perTick := played.Wall(u.inst.TickInterval())
 	seen := make(map[link.PeerID]bool, len(u.silent))
 	for _, e := range u.currentRoster() {
 		if e.ID == local || e.Holder != 0 || e.Away || slices.Contains(peers, uint32(e.ID)) {
@@ -442,9 +451,9 @@ func (u *Authority) driveSilence() {
 		}
 		seen[e.ID] = true
 		now := silenceWatch{heard: u.inst.Heard(uint32(e.ID)), run: at.Run, tick: at.Tick, rate: played}
-		w, ok := u.silent[e.ID]
-		quiet := ok && w.heard == now.heard && w.run == now.run && w.rate == now.rate
-		if quiet && time.Duration(now.tick-w.tick)*perTick < parameter.NetworkSilenceWindow {
+		w := u.silent[e.ID]
+		silent, quiet := w.silentAt(now, u.inst.TickInterval())
+		if quiet && silent < parameter.NetworkSilenceWindow {
 			continue
 		}
 		u.silent[e.ID] = now
@@ -459,6 +468,53 @@ func (u *Authority) driveSilence() {
 			delete(u.silent, id)
 		}
 	}
+}
+
+// stallWatch is where a guest's authority stood at the last epoch of its, the link that
+// one is heard on, and the probes that link had answered by then.
+type stallWatch struct {
+	silenceWatch
+	holder  link.PeerID
+	on      uint32
+	answers int
+}
+
+// watchStall closes the link this guest hears its authority on once its floor stands
+// breached and none of that one's epochs came for as long as a silent link is given, while
+// the link answered probes: a port answers off the tick and an echo overtakes no epoch, so
+// its loop stalled, where one only slow, or behind a full link, still sends some. One a
+// relay carries leaves that relay's own word a silence window to come first.
+func (u *Authority) watchStall(breached bool) {
+	port, ok := u.inst.Transport().(engine.LinkMeasuringPort)
+	holder := u.Holder()
+	if !ok || holder == 0 || holder == u.Local() || u.inst.Seated() {
+		return // a seat shares its holder's fate, and stands still beside one that pauses
+	}
+	at, peers := u.inst.Position(), port.Peers()
+	on, bound := uint32(holder), parameter.NetworkLinkDeadAfter
+	if !slices.Contains(peers, on) {
+		bound = parameter.NetworkSilenceWindow
+		if i := slices.IndexFunc(peers, u.inst.WayUp); i >= 0 {
+			on = peers[i]
+		}
+	}
+	now := stallWatch{
+		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: u.inst.Rate()},
+		holder:       holder, on: on, answers: port.LinkMetric(on).Samples,
+	}
+	w := u.stall
+	silent, quiet := w.silentAt(now.silenceWatch, u.inst.TickInterval())
+	if !quiet || w.holder != now.holder || w.on != now.on || now.answers < w.answers {
+		u.stall = now
+		return
+	}
+	answered := time.Duration(now.answers-w.answers) * parameter.NetworkProbeInterval
+	if !breached || silent < bound || answered < parameter.NetworkProbeLostAfter || !u.inst.DropParticipant(on) {
+		return
+	}
+	u.stall = stallWatch{}
+	u.log.Warn("session", "msg", "link closed, its authority's epochs having stopped", "peer", on,
+		"authority", uint64(holder), "ticks", now.tick-w.tick, "speed", now.rate.String(), "window", bound.String())
 }
 
 // Open records the term and membership this instance enters a session under. It

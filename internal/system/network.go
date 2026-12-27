@@ -1309,8 +1309,9 @@ func (s *NetworkSystem) crossSettled(completedTick uint64, active bool) {
 	}
 }
 
-// heard counts the authority's news of a participant: an epoch of its admitted, or a
-// roster change of its crossed, which speaks for it until it applies.
+// heard counts this instance's news of a participant: an epoch of its admitted, by the
+// authority or, its authority's, by a guest, or a roster change of its the authority
+// crossed, which speaks for it until it applies.
 func (s *NetworkSystem) heard(participant uint32) {
 	if r := s.world.Resources.Network; r != nil && int(participant) >= 0 && int(participant) < len(r.Heard) {
 		r.Heard[participant].Add(1)
@@ -3073,6 +3074,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 	s.mu.Unlock()
 	if admitted && batch.Source == authority {
 		s.observeAuthorityEpoch(batch.ProducedTick)
+		s.heard(authority) // a guest's news of it, which one whose loop stalled sends none of
 		if r := s.world.Resources.Network; r != nil && r.OnAuthorityAhead != nil && batch.ProducedTick > s.localTick() {
 			r.OnAuthorityAhead()
 		}

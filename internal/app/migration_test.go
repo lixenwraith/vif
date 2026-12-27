@@ -372,6 +372,41 @@ func TestTheFirstGuestSucceedsAHostThatLeaves(t *testing.T) {
 	}
 }
 
+// TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow: a host whose loop stands still, its
+// port answering all the while, is lost to its guest a silent link's wait on, and the guest
+// takes the session over. One at 30% of its rate is not, however long its guest's floor
+// stands breached, since its epochs keep coming.
+func TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow(t *testing.T) {
+	t.Parallel()
+	const window = int(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
+	apps := meshSession(t, stormWorldSeed, 2, [][2]int{{1, 2}})
+	guest := apps[1]
+	fight, _ := pacedFightOf(t, apps, link.LinkShape{LatencyTicks: 1})
+	breached := 0
+	for range 12 * window {
+		if fight(30, 1); statBoolOf(guest, "snapshot.cadence_floor_breached") {
+			breached++
+		}
+	}
+	if got := authorityOf(guest); breached < window || got.Authority != 1 || got.Fork || !transportOf(t, guest).Connected(1) {
+		t.Fatalf("beside a slow host, its floor breached at %d of %d intervals, the guest holds %+v; want %d at least and its host",
+			breached, 12*window, got, window)
+	}
+
+	fight(100, 4*window)
+	if statBoolOf(guest, "snapshot.cadence_floor_breached") {
+		t.Fatal("beside a host back at its rate the guest's floor stands breached")
+	}
+	fight(0, window/2)
+	if got := authorityOf(guest); got.Authority != 1 || !transportOf(t, guest).Connected(1) {
+		t.Fatalf("half the wait into its host's stall the guest holds %+v; want its host", got)
+	}
+	fight(0, 2*window)
+	if got := authorityOf(guest); got.Authority != 2 || got.Term != network.FirstTerm+1 {
+		t.Fatalf("past the wait beside a host that stalled the guest holds %+v; want the next term, its own", got)
+	}
+}
+
 // TestAGuestNoCandidateReachesForks: the center of a star goes and its guests share
 // no link. The first candidate takes the term alone; the other guest walks the list
 // without reaching it and forks once its turn is over (what a fork does with its

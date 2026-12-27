@@ -376,9 +376,9 @@ const (
 
 	// NetworkLinkDeadAfter is how long a session stream may go without a frame
 	// before it is closed as lost. The far end answers each probe on receipt, off its
-	// tick, so a live link is never this quiet, a paused or stalled run's included:
-	// only a dropped network, an expired NAT mapping, a sleeping machine or a frozen
-	// tab is.
+	// tick, so a live link is never this quiet, a paused or stalled run's included,
+	// but a dropped network's or a sleeping machine's is. A guest gives its authority's
+	// epochs as long over a link that answers (Authority.watchStall).
 	NetworkLinkDeadAfter = 5 * time.Second
 
 	// SnapshotFloorGraceTicks is how far past the floor a receiver waits before
