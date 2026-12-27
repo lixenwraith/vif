@@ -39,8 +39,8 @@ type identityClient struct {
 	clientHeader string
 }
 
-// playerAddr keys the player's address in a forwarded request's context.
-type playerAddr struct{}
+// forwardedFor keys the address a forwarded request names, in its context.
+type forwardedFor struct{}
 
 // account is what introspection names for a live sign-in: the ticket's subject
 // (acct:<id>) and the name the coordinator copies onto the roster.
@@ -75,7 +75,7 @@ func newIdentityClient(forwardURL, introspectURL string, logger *slog.Logger) (*
 				return
 			}
 			r.Out.Header.Del(c.clientHeader)
-			if from, ok := r.In.Context().Value(playerAddr{}).(string); ok {
+			if from, ok := r.In.Context().Value(forwardedFor{}).(string); ok {
 				r.Out.Header.Set(c.clientHeader, from)
 			}
 		},
@@ -146,7 +146,7 @@ func (s *apiServer) serveAccounts(c *identityClient) {
 func (s *apiServer) handleAuth(w http.ResponseWriter, r *http.Request) {
 	if from := s.clientAddr(r); from != nil {
 		if host, _, err := net.SplitHostPort(from.String()); err == nil {
-			r = r.WithContext(context.WithValue(r.Context(), playerAddr{}, host))
+			r = r.WithContext(context.WithValue(r.Context(), forwardedFor{}, host))
 		}
 	}
 	s.accounts.forward.ServeHTTP(w, r)

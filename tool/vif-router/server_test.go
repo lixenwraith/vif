@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,8 +265,8 @@ func TestATerminalIsOfferedTheScenariosTheFleetHolds(t *testing.T) {
 
 // TestSessionCreationIsBudgetedPerAddress: a create spends its address's budget,
 // one that started nothing (a full fleet) gives it back, another address is
-// unaffected, a request the edge did not attribute is bounded by the edge alone,
-// and a refusal names the seconds left in the window.
+// unaffected, a request naming no address spends its peer's, and a refusal names the
+// seconds left in the window.
 func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 	backend := &fakeSessionAllocator{created: session{ID: "abc"}}
 	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
@@ -276,11 +277,12 @@ func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 		full   bool
 		want   int
 	}{
-		{"192.0.2.1", true, http.StatusServiceUnavailable},
-		{"192.0.2.1", false, http.StatusCreated},
-		{"192.0.2.1", false, http.StatusTooManyRequests},
-		{"192.0.2.2", false, http.StatusCreated},
+		{"198.51.100.1", true, http.StatusServiceUnavailable},
+		{"198.51.100.1", false, http.StatusCreated},
+		{"198.51.100.1", false, http.StatusTooManyRequests},
+		{"198.51.100.2", false, http.StatusCreated},
 		{"", false, http.StatusCreated},
+		{"", false, http.StatusTooManyRequests},
 	} {
 		backend.createErr = nil
 		if tc.full {
@@ -407,6 +409,40 @@ func TestACreateIsHeldToTheReadingAListShows(t *testing.T) {
 		if got := ask(http.MethodPost, path); got.Code != http.StatusBadGateway ||
 			!strings.Contains(got.Body.String(), `"code":"kubernetes_error"`) || backend.creates != 1 {
 			t.Errorf("a create at %s whose reading failed answered %d %s with %d begun", path, got.Code, got.Body, backend.creates)
+		}
+	}
+}
+
+// TestTheClientAddressIsBelievedFromTheEdgeAlone: a request's address is the header's
+// only where the edge, or the node's own loopback, sent it, any peer being the edge
+// where none is named; every other request is its peer's, but the node's own, which
+// is nobody's, as is any with no header configured.
+func TestTheClientAddressIsBelievedFromTheEdgeAlone(t *testing.T) {
+	edge := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
+	for name, tc := range map[string]struct {
+		edge   []netip.Prefix
+		header string
+		peer   string
+		named  []string
+		want   string
+	}{
+		"the edge's":                     {edge, "X-Real-IP", "203.0.113.7:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"the edge's, a dual-stack peer":  {edge, "X-Real-IP", "[::ffff:203.0.113.7]:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"the node's own":                 {edge, "X-Real-IP", "127.0.0.1:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"none from the node":             {edge, "X-Real-IP", "127.0.0.1:4000", nil, "<nil>"},
+		"another peer's":                 {edge, "X-Real-IP", "192.0.2.50:4000", []string{"198.51.100.1"}, "192.0.2.50:4000"},
+		"any peer's where none is named": {nil, "X-Real-IP", "192.0.2.50:4000", []string{"198.51.100.1"}, "198.51.100.1:0"},
+		"none from the edge":             {edge, "X-Real-IP", "203.0.113.7:4000", nil, "203.0.113.7:4000"},
+		"two from the edge":              {edge, "X-Real-IP", "203.0.113.7:4000", []string{"198.51.100.1", "198.51.100.2"}, "203.0.113.7:4000"},
+		"one where no header is read":    {edge, "", "203.0.113.7:4000", []string{"198.51.100.1"}, "<nil>"},
+	} {
+		api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+			allocatorConfig{ClientAddressHeader: tc.header}, nil, nil)
+		api.edge = tc.edge
+		request := httptest.NewRequest(http.MethodGet, "/vif/api/sessions", nil)
+		request.RemoteAddr, request.Header["X-Real-Ip"] = tc.peer, tc.named
+		if got := fmt.Sprint(api.clientAddr(request)); got != tc.want {
+			t.Errorf("%s address reads as %s, want %s", name, got, tc.want)
 		}
 	}
 }
@@ -578,7 +614,7 @@ func introspecting(t *testing.T, accounts map[string]string) *identityClient {
 // TestAnAccountRequestCarriesThePlayersAddress: the identity service budgets by the
 // address the router names in the header the edge wrote, the player's, one value and a
 // valid one, whatever the request's Connection names; a request the edge named no
-// single address on carries none, never the client's own.
+// single address on carries its peer's, never the client's own.
 func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
 	seen := make(chan []string, 1)
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -608,8 +644,8 @@ func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
 	if got := ask("203.0.113.9"); !slices.Equal(got, []string{"203.0.113.9"}) {
 		t.Fatalf("the identity service was named %q as the player; want the address the edge wrote", got)
 	}
-	if got := ask("203.0.113.9", "198.51.100.7"); len(got) != 0 {
-		t.Fatalf("a request naming two addresses reached the identity service as %q; want none", got)
+	if got := ask("203.0.113.9", "198.51.100.7"); !slices.Equal(got, []string{"192.0.2.1"}) {
+		t.Fatalf("a request naming two addresses reached the identity service as %q; want its peer's", got)
 	}
 	hopByHop = "X-Real-IP"
 	if got := ask("203.0.113.9"); !slices.Equal(got, []string{"203.0.113.9"}) {

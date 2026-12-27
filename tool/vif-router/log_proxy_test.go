@@ -238,8 +238,8 @@ func TestLogProxyAnswersHeadWithoutOpeningAStream(t *testing.T) {
 
 // TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged: an address holds
 // logStreamsEach streams open and is refused another until one ends, another
-// address's are its own, each is charged to the router's ceiling, and one the
-// ceiling has no room for is refused as the router's own.
+// address's are its own, one the edge names nobody on is no address's, each is charged
+// to the router's ceiling, and one past it is refused as the router's own.
 func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -258,7 +258,9 @@ func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	open := func(from string) *http.Response {
 		t.Helper()
 		request, _ := http.NewRequest(http.MethodGet, router.URL+"/vif/api/logs", nil)
-		request.Header.Set("X-Real-IP", from)
+		if from != "" {
+			request.Header.Set("X-Real-IP", from)
+		}
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -282,6 +284,11 @@ func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	eventually(t, "the ended stream's place given back", func() bool { return whole.used.Load() == int64(logStreamsEach)*logStreamCost })
 	if again := open("10.0.0.1"); again.StatusCode != http.StatusOK {
 		t.Fatalf("the address's stream after one ended answered %d", again.StatusCode)
+	}
+	for range logStreamsEach + 1 {
+		if nobodys := open(""); nobodys.StatusCode != http.StatusOK {
+			t.Fatalf("a stream the edge named nobody on answered %d", nobodys.StatusCode)
+		}
 	}
 	whole.bound(whole.used.Load(), 0)
 	if full := open("10.0.0.3"); full.StatusCode != http.StatusServiceUnavailable {

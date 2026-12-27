@@ -437,8 +437,10 @@ the edge in front of 9080:
 - **Pass `/vif/api/logs` unbuffered, with an hour-long read timeout.** It is one
   long-lived SSE response; a buffer or a short timeout stalls or truncates it.
 - **Overwrite the header `VIF_ROUTER_CLIENT_ADDRESS_HEADER` names with the player's
-  address.** It keys the per-player join and creation budgets; with no header named,
-  the API and browser routes charge none.
+  address.** It keys the per-player join and creation budgets, and is believed from the
+  peers `VIF_ROUTER_ROUTE_PROXY_FROM` names; a request that names none is charged to the
+  edge's own address, one budget for all of them. With no header named, the API and
+  browser routes charge none.
 - **Keep any idle-connection bound on the TLS path above three seconds.** A browser
   session holds one connection for the whole match; the link probe crosses it every
   200 ms each way, and the game drops a link silent for five seconds. A spectator

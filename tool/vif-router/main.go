@@ -165,6 +165,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	whole := newCeiling(carryDefault, 0)
 	room := newWaiting(waitingMin, waitingShare)
 	handler := newAPIServer(controller, logger, logStreamURL, cfg.Allocator, held, joins)
+	handler.edge = cfg.RouteProxyFrom
 	handler.routeDoors(tunnels)
 	handler.showSessions(watched)
 	handler.carryUnder(whole)

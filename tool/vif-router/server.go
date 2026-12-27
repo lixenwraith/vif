@@ -70,9 +70,10 @@ type apiServer struct {
 	mux       *http.ServeMux
 
 	clientHeader string
+	edge         []netip.Prefix            // the peers whose client-address header is believed; none believes any
 	ticketKeys   []string                  // the public keys the router's tickets verify under, current first
 	accounts     *identityClient           // the identity service, forwarded to and asked; nil publishes no accounts
-	unattributed atomic.Bool               // warned once that the edge sent no address
+	unattributed atomic.Bool               // warned once that a request named no address
 	creates      *network.AdmissionLimiter // per address, and per account under its own burst
 	attempts     *network.AdmissionLimiter // per address, a create's asking, never given back
 	accountBurst int
@@ -543,8 +544,8 @@ func aged(sessions []session, age time.Duration) []session {
 }
 
 // creator is what a create is charged to: the account the request's sign-in names,
-// a bearer a native run sent over the site's TLS or the page's cookie, else the
-// address the edge wrote; the holder is how a refusal names it.
+// a bearer a native run sent over the site's TLS or the page's cookie, else its
+// address (clientAddr); the holder is how a refusal names it.
 func (s *apiServer) creator(r *http.Request) (key link.BudgetKey, holder string) {
 	if who := s.accounts.whose(r.Context(), signInOf(r)); who != nil && s.accountBurst > 0 {
 		return link.NameKey("acct:" + who.ID), "account"
@@ -564,23 +565,47 @@ func (s *apiServer) admitCreate(key link.BudgetKey) error {
 	return s.creates.AdmitKey(key)
 }
 
-// clientAddr is the player's address as the edge wrote it, nil when no header is
-// configured or the request carries no single address. Nil charges no budget: keyed
-// on the edge's own address, it would be one budget for every player.
+// clientAddr is the address a request's budgets count: the player's, else its peer's
+// where the edge named nobody. It is nil, charging no budget, where no header is
+// configured, since the peer may then be every player's edge, and for the node itself.
 func (s *apiServer) clientAddr(r *http.Request) net.Addr {
 	if s.clientHeader == "" {
 		return nil
 	}
-	if values := r.Header.Values(s.clientHeader); len(values) == 1 {
+	if from := s.playerAddr(r); from != nil || s.operator(r) {
+		return from
+	}
+	if !s.unattributed.Swap(true) {
+		s.log.Warn("a request named no client address; its peer's budgets bound it", "header", s.clientHeader)
+	}
+	return peerAddr(r)
+}
+
+// playerAddr is the player's own address: what the edge wrote, or the peer itself where
+// it is not the edge. It is nil where the edge named no single one, and where no header
+// is configured.
+func (s *apiServer) playerAddr(r *http.Request) net.Addr {
+	peer := peerAddr(r)
+	switch values := r.Header.Values(s.clientHeader); {
+	case s.clientHeader == "":
+		return nil
+	case !fromEdge(peer, s.edge):
+		return peer
+	case len(values) == 1:
 		if ip, err := netip.ParseAddr(strings.TrimSpace(values[0])); err == nil {
 			return net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip.Unmap(), 0))
 		}
 	}
-	if !s.unattributed.Swap(true) {
-		s.log.Warn("a request carried no client address; the edge's limits alone bound it",
-			"header", s.clientHeader)
-	}
 	return nil
+}
+
+// peerAddr is the address a request came from, nil for none.
+func peerAddr(r *http.Request) net.Addr {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return nil
+	}
+	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(peer.Addr().Unmap(), peer.Port()))
 }
 
 func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -608,9 +633,10 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A stream is held for its whole life: an address holds its share of them, and
-	// each is charged to the ceiling the players' connections are.
-	from := network.AdmissionKey(s.clientAddr(r))
+	// A stream is held for its whole life: a player's address holds its share of them,
+	// and each is charged to the ceiling the players' connections are. One the edge named
+	// nobody on is no address's share, since the edge's own would be every player's.
+	from := network.AdmissionKey(s.playerAddr(r))
 	s.logs.mu.Lock()
 	if from != "" && s.logs.from[from] >= logStreamsEach {
 		s.logs.mu.Unlock()
