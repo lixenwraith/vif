@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -275,29 +276,41 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 	}
 }
 
-// TestARunWaitingForItsArrivalFollowsNoSuccessor: a run that took its place back
-// and still waits for its own arrival, which went with the authority that scheduled
-// it, plays on alone: it follows no successor's record, whose group holds no such
-// arrival, and takes no term at its own turn.
-func TestARunWaitingForItsArrivalFollowsNoSuccessor(t *testing.T) {
+// TestARunWaitingForItsArrivalAsksItsNextHostForOne: a run that took its place back and
+// waits for its own arrival, which went with the authority that scheduled it, follows the
+// next host and is crossed in by it with what its player brought back, live as that host
+// still holds the run before it. It takes no term at its own turn.
+func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	t.Parallel()
-	guest := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})[2]
-	guest.world.waits = true
-	if err := guest.u.adopt(record(guest.u, network.FirstTerm+1, 2, 1), 0); err != nil {
-		t.Fatalf("the successor's record: %v", err)
+	runs := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})
+	host, back := runs[1], runs[2]
+	back.world.waits = &event.CursorRecord{Energy: 41}
+	if err := runs[0].c.PublishDue(); err != nil {
+		t.Fatalf("keyframe: %v", err)
 	}
-	if got := guest.u.State(); !got.Fork || got.Term != network.FirstTerm || guest.world.forked != 1 {
-		t.Fatalf("handed a successor's record the run holds %+v, told of a fork %d times; want it alone under the term it held",
-			got, guest.world.forked)
+	deliver(runs, 2)
+	runs[0].world.port.(*link.MeshPort).Close()
+	for _, r := range runs[1:] {
+		r.c.QueuePeerLost(1)
+	}
+	deliver(runs[1:], 3)
+	if got := back.u.State(); got.Fork || got.Authority != 2 {
+		t.Fatalf("the run waiting for its arrival holds %+v; want it following participant 2", got)
+	}
+	if got := host.world.returned; len(got) != 1 || len(got[0]) != 1 || got[0][0].ID != 3 {
+		t.Fatalf("its next host crossed %v in; want the run that waits, once", got)
 	}
 
-	candidate := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})[1]
-	candidate.world.waits = true
+	runs = session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})
+	if err := runs[0].c.PublishDue(); err != nil {
+		t.Fatalf("keyframe: %v", err)
+	}
+	deliver(runs, 2)
+	candidate := runs[1]
+	candidate.world.waits = back.world.waits
 	candidate.u.beginSuccession(1)
-	candidate.u.drive()
-	if got := candidate.u.State(); !got.Fork || got.Term != network.FirstTerm || candidate.world.forked != 1 {
-		t.Fatalf("at its own turn the run holds %+v, told of a fork %d times; want it alone, no term taken",
-			got, candidate.world.forked)
+	if got := candidate.u.State(); got.Term != network.FirstTerm || got.Fork {
+		t.Fatalf("at its own turn the run holds %+v; want no term taken, its walk open", got)
 	}
 }
 
@@ -2574,7 +2587,7 @@ func TestAnAuthorityRetiresAPersonItNeitherLinksNorHears(t *testing.T) {
 	}
 	host := hosting(1, mesh.Node(1))
 	// The stub's roster shows a departure as it crosses, a run's once it applies
-	pending := func() { host.world.CrossReturn(3) }
+	pending := func() { host.world.CrossReturn(3, nil) }
 
 	look(host, 0, 0, "first seen")
 	look(host, window-1, 0, "a tick short of the window")

@@ -845,7 +845,7 @@ nothing.
 
 | Message | Payload | Sent by |
 |---|---|---|
-| `MsgAuthorityReport` (0x2C) | term, sender, the participant lost, and the link it follows its host through | every survivor, flooded once: a notice at the lost term, a membership report at the term it joined |
+| `MsgAuthorityReport` (0x2C) | term, sender, the participant lost, the link it follows its host through, and what its player brings back to a place whose arrival the lost host never flushed | every survivor, flooded once: a notice at the lost term, a membership report at the term it joined |
 | `MsgAuthorityHandoff` (0x2E) | term, authority, predecessor, the roster, the anchor, the succession chain without the predecessor, and the newest tick the host retains | the candidate whose turn came, before it publishes anything |
 
 Both are flooded and deduplicated by content rather than by a hop count: a report

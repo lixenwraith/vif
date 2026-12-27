@@ -24,7 +24,15 @@ func (m *Membership) Rate() engine.TimeScale { return m.ctx.TimeCtl.Scale() }
 
 func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval() }
 
-func (m *Membership) Superseding() bool { return m.world.Session().Superseding }
+func (m *Membership) Superseding() *event.CursorRecord {
+	if !m.world.Session().Superseding {
+		return nil
+	}
+	if p := m.place.Load(); p != nil && p.Record != nil {
+		return p.Record
+	}
+	return &event.CursorRecord{}
+}
 
 func (m *Membership) LocalParticipant() uint32 { return m.localParticipant() }
 
@@ -281,16 +289,32 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 // CrossReturn gives back the place of a survivor whose run plays on, and its seats',
 // each crossed as a key's return is: the arrival puts the participant back in its slot,
 // behind any departure of its still to apply, and its next sync brings its cursor with
-// it. A place a dial holds is that dial's, and one a dismissal takes is nobody's.
-func (m *Membership) CrossReturn(id link.PeerID) (back bool) {
+// it. A place a dial holds is that dial's, and one a dismissal takes is nobody's. One that
+// brings a record is a run its host took back and went before telling anyone: the run it
+// replaces departs here, for everyone to forget its sequence, and its seats wait with it.
+func (m *Membership) CrossReturn(id link.PeerID, brings *event.CursorRecord) (back bool) {
 	m.links(func(l relayLinks) {
 		roster := m.worldRosterLocked()
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
 		m.sessionMu.Lock()
 		_, dialed := m.returning[id]
 		m.sessionMu.Unlock()
+		if i >= 0 && !dialed && brings != nil {
+			if !l.Gone(uint32(id)) {
+				m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
+			}
+			roster = slices.DeleteFunc(roster, func(p network.RosterEntry) bool { return p.Holder == id })
+		}
 		if back = i >= 0 && l.Waits(uint32(id)) && !dialed; !back {
 			return
+		}
+		if brings != nil {
+			m.sessionMu.Lock()
+			if m.returning == nil {
+				m.returning = make(map[link.PeerID]returnPlace)
+			}
+			m.returning[id] = returnPlace{record: brings} // which the arrival takes
+			m.sessionMu.Unlock()
 		}
 		for _, p := range roster {
 			// The holder's departure takes the seats still live, bar one it dropped

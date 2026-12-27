@@ -1414,10 +1414,12 @@ applies what its identity crossed as a peer's, since every instance forgets that
 sequence only as the departure applies. The wait ends as its arrival dispatches
 (`World.TakePlace`), at a world installed at or past the tick the arrival applies
 at (`NetworkSystem.settleArrival`), or as the run leaves or forks, which takes the
-cursor in its place (`takeOwnPlaceLocked`). A run whose authority goes first forks
-at once: a held host flushed nothing, so no successor's group holds its arrival
-(`Authority.adopt`, `driveWalk`), and its place waits there as a Wraith for its
-key. The session note carries the wait (`SessionStatePayload.Superseding`), so a
+cursor in its place (`takeOwnPlaceLocked`). A run whose authority goes first follows
+the next host as any survivor does, taking no term itself: a held host flushed nothing,
+so no successor's group holds its arrival, and the membership report it makes carries
+what its player brought back (`AuthorityReport.Back`). Its host answers that with the
+departure of the run before it, which has everyone forget that run's sequence and its
+seats wait, and the arrival behind it (`Membership.CrossReturn`). The session note carries the wait (`SessionStatePayload.Superseding`), so a
 replay binds the cursor where the run did. Session state a replay must follow
 changes only through that note (`World.LatchSession`, `Supersede`): a flag an
 install or a link event flips with no note binds the replay's cursor at another

@@ -2533,27 +2533,6 @@ world within the convergence floor") can be said a fraction of a second before
 Options: say the breach only while the authority's link still delivers frames, or
 wait out the link's own silence bound before saying it.
 
-### Take a returned run into its successor's session
-
-- Priority: P3
-- Status: on hold, to go with Hear a participant again once its link reopens
-- Affected files: `internal/converge/authority.go` (`adopt`, `driveWalk`,
-  `takeBack`), `internal/app/internal/membership/converge.go` (`takeOwnPlaceLocked`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession),
-  [§5.4](multi-player.md#54-wraiths)
-
-A run that takes its place back under a hold waits for its own arrival (§5.4),
-which only the authority it came back through scheduled: a held host flushes
-nothing, so no successor's group holds it. If that authority goes first, the run
-gives the session up and plays on alone in its own cursor (`arrivalLost`), and its
-place waits as a Wraith in the successor's session for its key. Following the
-successor instead left it in the session for good, its cursor live and driven by
-nobody (a socket probe: host, successor and a guest that dropped and came back
-under the hold, then the host closed). What would keep it in: the successor gives a
-survivor that reports itself waiting a departure and an arrival of its own term,
-which is the walk "Hear a participant again once its link reopens" gives a
-reopened link (`CrossReturns`); do it with that item.
-
 ### Keep a Wraith's stats in the session
 
 - Priority: P2

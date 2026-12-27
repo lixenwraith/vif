@@ -962,10 +962,6 @@ func (u *Authority) driveWalk(now time.Time) {
 	if from.IsZero() {
 		return
 	}
-	if u.inst.Superseding() {
-		u.giveUp(arrivalLost)
-		return
-	}
 	if !fixed {
 		u.trySucceed(now)
 	}
@@ -1101,7 +1097,8 @@ func (u *Authority) restartRun(tick uint64) {
 // record reached it first. Candidate k takes the term k past the lost one's once
 // k-1 turns of a window each passed, so no two down one list share a term, and an
 // earlier one's wins wherever it arrives in time. Its turn passes with no baseline to
-// author from, or once its player lets no session move here (Instance.TakesOver).
+// author from, once its player lets no session move here (Instance.TakesOver), and
+// while its cursor is still the run's it took its place back from.
 func (u *Authority) trySucceed(now time.Time) {
 	roster := u.currentRoster()
 	u.mu.Lock()
@@ -1116,7 +1113,7 @@ func (u *Authority) trySucceed(now time.Time) {
 		return
 	}
 	evidenceTick, retained := u.corrections.retentionEvidence()
-	if retained == 0 || !u.inst.TakesOver() {
+	if retained == 0 || !u.inst.TakesOver() || u.inst.Superseding() != nil {
 		return
 	}
 
@@ -1162,11 +1159,6 @@ func (u *Authority) trySucceed(now time.Time) {
 	u.resumeBy = now.Add(parameter.NetworkSuccessionWindow)
 	u.mu.Unlock()
 }
-
-// arrivalLost is why a run that took its place back gives up a session whose
-// authority went before its arrival applied: no successor's group holds that
-// arrival, and following one would leave the cursor in its place driven by nobody.
-const arrivalLost = "the arrival this run waited for went with its authority"
 
 // giveUp ends a walk no record answered, or a path no participant restored: this
 // instance's turn never came or it had nothing retained to author from, or the
@@ -1233,11 +1225,6 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	// walk opens or, where none does, once it meets that term on a link it heeds (ask).
 	if u.contested == 0 && !heeded {
 		u.mu.Unlock()
-		return nil
-	}
-	if u.inst.Superseding() {
-		u.mu.Unlock()
-		u.giveUp(arrivalLost)
 		return nil
 	}
 	held := u.term
@@ -1309,8 +1296,9 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 			u.forward(network.MsgAuthorityHandoff, from, body)
 		}
 	}
-	// Every member reports the term it joined, which is how its host counts its group.
-	u.report(network.AuthorityReport{Term: rec.Term, From: local, Lost: rec.Predecessor, Via: via})
+	// Every member reports the term it joined, which is how its host counts its group, and
+	// one whose arrival went with the lost authority asks this one for another.
+	u.report(network.AuthorityReport{Term: rec.Term, From: local, Lost: rec.Predecessor, Via: via, Back: u.inst.Superseding()})
 	return nil
 }
 
@@ -1580,15 +1568,15 @@ func (u *Authority) onReport(from uint32, body []byte) {
 }
 
 // takeBack gives a survivor whose membership report at this term reached the host it
-// authors once its departure had crossed, the floor's or its lost link's, its place back
-// with its seats', over the link it holds now, as a key's return would. Its chain entry,
-// which goes at everyone with that departure, is put back as the record this host took the
-// term by has it, and published.
+// authors once its departure had crossed, the floor's or its lost link's, or whose arrival
+// went with the lost authority, its place back over the link it holds now, as a key's
+// return would. Its chain entry, which goes at everyone with that departure, is put back
+// as the record this host took the term by has it, and published.
 func (u *Authority) takeBack(rep network.AuthorityReport) {
 	u.mu.Lock()
 	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term
 	u.mu.Unlock()
-	if !hosts || !u.inst.CrossReturn(rep.From) {
+	if !hosts || !u.inst.CrossReturn(rep.From, rep.Back) {
 		return
 	}
 	u.mu.Lock()
