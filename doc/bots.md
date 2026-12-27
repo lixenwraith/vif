@@ -534,10 +534,22 @@ on_update = [
   - `fire` is had only by listing it, and only in a graph whose `auto_weapon` is
     false: elsewhere the weapons fire by themselves, and the load refuses it.
 - Which network steers is the graph's to say, in the dialect's own words: a
-  guard on each `Steer`, as `cave` steers by `kraken` while `HasTarget` sights
-  a Kraken and by `raid` otherwise, or a state for each, as `default` steers by
-  `walk` only in `Walk`. A network carries no condition of its own, so guards
-  that overlap have two networks steer in one update.
+  guard on each `Steer`, as the example steers by `kraken` while `HasTarget`
+  sights a Kraken and by `raid` otherwise, or a state for each, as `default`
+  steers by `walk` only in `Walk`. A network carries no condition of its own,
+  so guards that overlap have two networks steer in one update.
+  - A stage whose readings mean something else is another network's. `cave`'s
+    `raid` once steered until a Kraken was sighted, over the open map before
+    it too, where the rock's edges read as the map's own and low is the safer
+    place: its rock weights learned to push down, and the ship hugged the floor
+    of every cave. Held out, that model centered lost 18 rounds of 64, 16 to
+    the Kraken. `cave` now steers by `kraken` from a cave's opening until its
+    Kraken is down (`ScenarioState`), and centered loses 8 of 192.
+  - A `Steer` may act on part of a network (`outputs`). `kraken` flies that
+    map by its `move` alone and asks for the special attack only once a Kraken
+    is sighted: asked from the cave's opening it spends the heat the fight
+    needs. `seed` with a `special` that always asks shoots down 3.4 Krakens a
+    round that way, and 1.5 asking from the opening.
 - Weights: a unit's table (`x`, `y`, `special`, `fire`) gives its weight from
   each input by name, its `bias` and, as `hidden`, a weight for each hidden
   unit in their order. `units` lists a table for each hidden unit: its weight
@@ -593,8 +605,8 @@ between the networks by who steered.
 
 - The ticks of a round belong to the network that steered last, until another
   steers. A network's part of the round is what the score paid in its ticks.
-- In `cave`, `kraken`'s part runs from the Kraken's rise to its death or the
-  round's end, and `raid`'s is all the rest.
+- In `cave`, `kraken`'s part runs from the cave's opening for its Kraken to
+  that Kraken's death or the round's end, and `raid`'s is all the rest.
 - A candidate whose network never steered in a round stays in play until a
   round reaches it, so no round scores a network that did not play it.
 - A round ends when the game starts over by its own play, as at a defeat. One
@@ -836,22 +848,24 @@ before it plays: it was asked for the model.
   score pays `travel` 1, `kill` 5, `hit_points` 12 and `kraken` 1.
 - [`cave`](../wad/scenario/base/cave/bot/cave.toml), the `cave` scenario's
   own: `seed`'s two networks, rate and score, with a model learned from
-  `seed`'s weights, 194 of its 540 weights not zero. A run of five games
+  `seed`'s weights, 192 of its 540 weights not zero. A run of five games
   learned it, and a trainer then ran on from it in cycles of fifty minutes. The
   pair it fielded after the fourth cycle ships, and fifteen more cycles fielded
-  no better. The trainer is stopped.
+  no better. The trainer is stopped. `raid`'s rock weights on `y` are `seed`'s
+  two again: the four it learned pushed the ship down
+  ([Networks and learning](#networks-and-learning)).
 
 What each scores held out, with no learner. In `cave`: 100 rounds of seeds 101
 to 104, each closed at half an hour, 36,000 ticks.
 
 ```
 bot                    mean     median   rounds that reach the Kraken
-cave, no weight         159        146                              0
-seed                 27,614     33,174                             73
-cave                326,973    373,818                             97
+cave, no weight         155        145                              0
+seed                 27,839     33,061                             74
+cave                355,746    374,234                             96
 ```
 
-`cave` closes 91 of the 100 rounds at the limit and shoots down 8.4 Krakens a
+`cave` closes 95 of the 100 rounds at the limit and shoots down 8.6 Krakens a
 round. A half-hour round pays by its Krakens, 374,000 for nine, 217,000 for
 eight and 130,000 for seven, and none has shot down ten: the model is near what
 the limit allows, and a bot document's `round_seconds` is its own to raise.
@@ -1159,6 +1173,11 @@ This is how a reading is taken.
 - A bot that falls where it typed well has `typing.errors` to read, beside its
   heat and energy every few hundred ticks and what it sent each tick before an
   error, which its regions queue in their name order ([Document](#document)).
+- Where a ship flies is read by a scratch test that steps a `Driver` fielding the
+  document (`Config.Field`, `App.learn`) and samples under `World.RunSafe` each
+  step: the cursor's row against `Positions.Rock().Column`, the nearest raider's
+  header and its members' rows, and the kills by a tap ahead of the driver's. A
+  lost round is read by how long before its end the Kraken rose.
 - In `cave` a ship that does not steer falls at tick 144 and one that only fires at
   about 158: rounds that all end there steer nothing. A defeat is energy and heat
   both at nothing, so a lost round ends at heat 0: read what its blasts left by what

@@ -1,8 +1,8 @@
 # Fly the cave scenario by two small networks, each its sensors through six hidden
-# units and a direct term: raid steers while the cave's raiders fly and kraken
-# while its Kraken is up. Their weights are a model learned from seed's, the start
-# written by hand: the member each network's population fielded. A solo run learns
-# on from them, a round an evaluation, and any other fields the best it kept, or these.
+# units and a direct term: kraken steers from a cave's opening until its Kraken is
+# down, by its move alone until it rises, and raid the rest. Their weights are the
+# member each population fielded, learned from seed's, raid's rock weights on y seed's
+# again. A solo run learns on from them, and any other fields the best it kept, or these.
 [bot]
 actions_per_second = 20
 # The weapons fire by themselves and the special attack only where a network asks: fired
@@ -139,10 +139,8 @@ hidden = [0.0, 0.06880286165766401, 0.0, 0.0, 0.0, 0.0]
 bias = 0.01
 
 [network.raid.y]
-ceiling = -0.05836831180899035
+ceiling = 0.05
 floor = 0.05
-ceiling_near = 0.030325686444285436
-floor_far = -0.00760227701029681
 species_y = 0.9367933918197715
 species2_near_x = -0.19356350892323623
 species3_y = 0.025962962215829333
@@ -272,8 +270,22 @@ bias = 0.28092843841744436
 [regions.play]
 initial = "Fly"
 
+# kraken flies the open map before its Kraken rises, by its move alone: there the
+# rock reads as the map's edges, and a raid that flew it learned to lean down in
+# every cave. Its special waits for the Kraken, or it spends the heat a fight needs
 [states.Fly]
 on_update = [
     { action = "Steer", payload = { network = "kraken" }, guard = "HasTarget", guard_args = { target = "kraken" } },
-    { action = "Steer", payload = { network = "raid" }, guard = "Not", guard_args = { guard = { name = "HasTarget", args = { target = "kraken" } } } },
+    { action = "Steer", payload = { network = "kraken", outputs = ["move"] }, guard = "And", guard_args = { guards = [
+        { name = "ScenarioState", args = { region = "ramp", state = "RaidBoss" } },
+        { name = "Not", args = { guard = { name = "ScenarioState", args = { region = "boss", state = "BossDown" } } } },
+        { name = "Not", args = { guard = { name = "HasTarget", args = { target = "kraken" } } } },
+    ] } },
+    { action = "Steer", payload = { network = "raid" }, guard = "Not", guard_args = { guard = { name = "Or", args = { guards = [
+        { name = "HasTarget", args = { target = "kraken" } },
+        { name = "And", args = { guards = [
+            { name = "ScenarioState", args = { region = "ramp", state = "RaidBoss" } },
+            { name = "Not", args = { guard = { name = "ScenarioState", args = { region = "boss", state = "BossDown" } } } },
+        ] } },
+    ] } } } },
 ]
