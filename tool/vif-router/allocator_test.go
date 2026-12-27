@@ -878,3 +878,16 @@ func TestScenariosFollowTheVolume(t *testing.T) {
 		t.Errorf("an unreadable volume gave %v; want the default alone", got)
 	}
 }
+
+// TestTheListingNamesWhatBoundsAnAddress: the limits name what a lobby cannot count,
+// the spectators one address may be in a session, the session's most where no share of
+// it is set, and the joins one address may make a minute.
+func TestTheListingNamesWhatBoundsAnAddress(t *testing.T) {
+	for each, want := range map[int]int{4: 4, 0: 256} {
+		cfg := testAllocatorConfig(t)
+		cfg.Spectators, cfg.SpectatorsPerAddress, cfg.ClientJoins = 256, each, 20
+		if got := newAllocator(&fakeKube{}, fakeHealth{}, cfg).limits(); got.SpectatorsPerAddress != want || got.ClientJoins != 20 {
+			t.Errorf("-spectators-per-address %d of 256 lists %d, and -client-joins 20 lists %d", each, got.SpectatorsPerAddress, got.ClientJoins)
+		}
+	}
+}

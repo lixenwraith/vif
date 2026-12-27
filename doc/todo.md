@@ -1375,19 +1375,17 @@ A session's own bots are read here before a request may ask for them
   it, or accept the fewer sessions.
 - Then the site's `vif-lobby.js` sends `bots` and reads `bots_max`.
 
-### Name in the listing what the lobby cannot count
+### Read in the lobby what the listing says of an address
 
 - Priority: P3
 - Status: backlog
-- Affected files: `tool/vif-router/allocator.go` (`fleetLimits`), `server.go`; the
-  Hugo site's `vif-lobby.js`
+- Affected files: the Hugo site's `vif-lobby.js`
 - Guide: [Router: the listing](../tool/vif-router/README.md)
 
-The site's lobby draws each row from the listing, and offers what the router then
-refuses where the listing has no figure: an address's share of a session's
-spectators (`-spectators-per-address`) and its joins a minute (`-client-joins`).
-Closes with each in `limits`, as `players_room` and `sessions_room` are, read by the
-lobby.
+The site's lobby draws each row from the listing, and still offers a Watch or a Join
+past what one address is given: its share of a session's spectators and its joins a
+minute, which `limits` names (`spectators_per_address`, `client_joins`). Closes with
+the lobby reading both, as it reads `players_room` and `sessions_room`.
 
 ### Promote verified images to the node
 
@@ -1894,9 +1892,9 @@ that leaves:
   `-spectators-per-address` (4): a
   classroom behind one NAT shares both. A viewer shows no sign-in, so no account's
   budget applies. Options: a wider budget for a dial that only watches, or an
-  account's share for a viewer that chooses to show one. The listing names neither
-  figure, so the site's lobby offers a Watch the router refuses the fifth of one
-  address ([above](#name-in-the-listing-what-the-lobby-cannot-count)).
+  account's share for a viewer that chooses to show one. The lobby reads neither
+  figure yet, so it offers a Watch the router refuses the fifth of one address
+  ([above](#read-in-the-lobby-what-the-listing-says-of-an-address)).
 - **The rest of a player's domain.** Under `-spectate-domain player` a viewer holds
   its player's entities, explosion centers and cursor view, and still reads the
   cursor's Visual-mode bounds (`PingComponent`) and its cell as a guest reads

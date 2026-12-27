@@ -161,6 +161,10 @@ type fleetLimits struct {
 	Doors         int `json:"doors"`
 	DoorsMax      int `json:"doors_max"`
 	SpectatorsMax int `json:"spectators_max"`
+	// SpectatorsPerAddress is how many of one session's spectators one address may be,
+	// and ClientJoins the joins it may make a minute, neither of which a page can count.
+	SpectatorsPerAddress int `json:"spectators_per_address"`
+	ClientJoins          int `json:"client_joins"`
 	// Carried is what the router's ceiling has charged, in bytes, and CarriedMax its
 	// bound (-carry); PlayersRoom and SpectatorsRoom how many more of each it takes
 	// now, each counted alone at the browser route's charge: a page tells the
@@ -240,7 +244,9 @@ func (a *allocator) limits() fleetLimits {
 	w := a.cfg.Workload
 	out := fleetLimits{PlayersMax: a.cfg.PlayersMax, PlayersDefault: w.Players, BotsMax: a.cfg.BotsMax,
 		LogLevels: a.cfg.LogLevels, LogLevelDefault: w.LogLevel, SizeDefault: w.Size,
-		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators, HostTarget: a.cfg.HostTarget,
+		SessionsMax: a.cfg.SessionsMax, SpectatorsMax: a.cfg.Spectators,
+		SpectatorsPerAddress: cmp.Or(a.cfg.SpectatorsPerAddress, a.cfg.Spectators),
+		ClientJoins:          a.cfg.ClientJoins, HostTarget: a.cfg.HostTarget,
 		JoinPrefix: a.cfg.joinTarget(""), WSPrefix: a.cfg.webSocketURL("")}
 	var dirs map[string]string
 	out.Scenarios, dirs = a.scenarios()

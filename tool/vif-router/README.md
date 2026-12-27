@@ -145,6 +145,8 @@ many more sessions a create is given now, counted as a create is checked, so a p
 offers a Launch only where it would be granted, `doors` and
 `doors_max`, the doors runs publish through the router and the most it carries now,
 `spectators_max`, the most one session is shown to at once, 0 where none is,
+`spectators_per_address`, how many of them one address may be, and `client_joins`, the
+joins it may make a minute, neither of which a page can count,
 `host_target`, where a player's own host publishes a routed game (Doors, below),
 absent where the router routes none, `join_prefix` and `ws_prefix`, the link to any
 name on the front door and the browser route with the name appended, by which a
@@ -164,6 +166,8 @@ link does not name, and the router's own ceiling (Ceiling, below):
   "doors": 0,
   "doors_max": 16,
   "spectators_max": 256,
+  "spectators_per_address": 4,
+  "client_joins": 20,
   "carried": 3440640,
   "carried_max": 134217728,
   "players_room": 2280,
