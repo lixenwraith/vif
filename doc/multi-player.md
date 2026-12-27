@@ -1126,16 +1126,15 @@ is the whole of the agreement, and it needs no barrier crossing.
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
 (`Authority.onPeerList`), each entry held to what a dial can use
-(`SuccessionChain.Valid`). It is taken where news of the authority is (§5.1), and passed
-on only as the way up brought it, the holder's own link where that stands, so it comes
+(`SuccessionChain.Valid`). It is taken on the way up alone, as the crossings its roster
+follows are, and passed on off the holder's own link where that stands, so it comes
 down a tree: of two published close together everyone ends on the newer, and neither
-goes round a ring of guests. A
-departure drops the entry locally on every instance, because the departure crossing
-already reaches every instance at one agreed tick. The holder publishes its chain besides
-whenever it drops an entry, down to an empty one, since a join that ends before its
-arrival crosses drops it nowhere else (`Authority.ForgetReachable`), and as a participant
-on it is back from away, whose entry a guest may have dropped as the departure applied
-(`Authority.driveReturns`).
+goes round a ring of guests while that holder stands. Its holder alone changes it: it
+drops an entry as a departure applies, or as a join ends before its arrival crosses, and
+publishes the chain then, down to an empty one (`Authority.ForgetReachable`). A guest
+keeps the chain as it was published, since a list can be ahead of a departure it has
+still to apply, and its roster says who is away. The next host's chain is that one less
+whoever its roster lacks, whose identity is back in the pool (`Authority.trySucceed`).
 
 **Binding is eager, not lazy.** Binding at the moment of succession would fail at
 the worst possible time. The port is held for the session and used only after a

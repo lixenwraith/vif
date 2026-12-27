@@ -71,12 +71,10 @@ type Authority struct {
 
 	// chain is the succession candidate list: every participant that declared a
 	// port, in join order, adopted whole from an offer, a handoff or MsgPeerList.
-	// See internal/network/reach.go. chainDue has drive publish it, its holder having
-	// changed it or a guest maybe having dropped what the holder kept; chainAway is who on
-	// it the holder last read as away, touched only by the correction loop (driveReturns).
-	chain     network.SuccessionChain
-	chainDue  bool
-	chainAway []link.PeerID
+	// See internal/network/reach.go. Its holder alone changes it, which chainDue has
+	// drive publish.
+	chain    network.SuccessionChain
+	chainDue bool
 
 	// termKeys is the authority key of each term since the first, the offer's then
 	// each record's, which doors verify passes against, a chain broadcast is checked
@@ -954,7 +952,6 @@ func (u *Authority) reportedLocked(id link.PeerID, term network.AuthorityTerm) b
 // from each succession frame that arrives — so the walk proceeds on evidence as
 // well as on its deadlines.
 func (u *Authority) drive() {
-	u.driveReturns()
 	u.mu.Lock()
 	contested := u.contested
 	badge, reconcile := u.badgeUntil, u.reconcileAt
@@ -990,34 +987,6 @@ func (u *Authority) drive() {
 		u.driveWalk(now)
 	}
 	u.driveResume()
-}
-
-// driveReturns marks the chain due as a participant on it is back from away: the holder
-// keeps, or has put back, an entry each guest dropped as the departure applied there,
-// which may be after the list that has it.
-func (u *Authority) driveReturns() {
-	chain := u.Chain()
-	if len(chain) == 0 || !u.isAuthority() {
-		u.chainAway = nil
-		return
-	}
-	var away []link.PeerID
-	back := false
-	for _, e := range u.currentRoster() {
-		switch {
-		case !slices.ContainsFunc(chain, func(c network.ChainEntry) bool { return c.ID == e.ID }):
-		case e.Away:
-			away = append(away, e.ID)
-		default:
-			back = back || slices.Contains(u.chainAway, e.ID)
-		}
-	}
-	u.chainAway = away
-	if back {
-		u.mu.Lock()
-		u.chainDue = true
-		u.mu.Unlock()
-	}
 }
 
 // turnsLocked is how many candidates' turns have begun: the first's as this instance's
@@ -1234,9 +1203,11 @@ func (u *Authority) trySucceed(now time.Time) {
 		Predecessor: lost,
 		Roster:      roster,
 		Anchor:      u.anchor,
-		// The predecessor's identity returns to the pool, so its entry describes
-		// nobody now.
-		Chain:        u.chain.Without(lost),
+		// An identity back in the pool, the predecessor's now and any the lost host's last
+		// list came too late to drop, has an entry that describes nobody.
+		Chain: slices.DeleteFunc(u.chain.Without(lost), func(e network.ChainEntry) bool {
+			return !slices.ContainsFunc(roster, func(p network.RosterEntry) bool { return p.ID == e.ID })
+		}),
 		TermKeys:     extendTermKeys(u.termKeys, term, ownKey),
 		KeepOut:      keepOut,
 		EvidenceTick: evidenceTick,
@@ -1540,21 +1511,21 @@ func (u *Authority) PublishChain() {
 		"term", uint64(term), "candidates", len(chain))
 }
 
-// ForgetReachable drops a participant that departed, or whose join did not end. A departure
-// crossing has each instance drop the same entry; one that never crossed in has none, so
-// the holder leaves its chain to drive to publish, since this runs under the world lock,
-// which flooding would deadlock on.
+// ForgetReachable has the chain's holder drop a participant that departed, or whose join
+// did not end, and leaves it to drive to publish: this runs under the world lock, which
+// flooding would deadlock on. A guest keeps the chain as it was published, since a list
+// may be ahead of the departure applying here, and the roster says who is away.
 func (u *Authority) ForgetReachable(id link.PeerID) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if next := u.chain.Without(id); len(next) != len(u.chain) {
-		u.chain, u.chainDue = next, u.chainDue || u.holder == u.local
+	if next := u.chain.Without(id); u.holder == u.local && len(next) != len(u.chain) {
+		u.chain, u.chainDue = next, true
 	}
 }
 
 // RestoreReachable puts a participant's entry back as its place is given back, for drive to
-// publish: it went at everyone as its departure applied. It is the one the record this
-// host took the term by has; the first host, which took none, keeps a leaf.
+// publish: it went as this host dropped it at the departure. It is the one the record
+// this host took the term by has; the first host, which took none, keeps a leaf.
 func (u *Authority) RestoreReachable(id link.PeerID) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -1566,12 +1537,12 @@ func (u *Authority) RestoreReachable(id link.PeerID) {
 
 // onPeerList adopts one chain broadcast of exactly the term held, so one of a term it left
 // resurrects no departed peer, under that term's authority key, which the roster lacks for
-// a dedicated host. Taken on a link this instance heeds, and passed on only off its way
-// up, its holder's own link where that stands, an old relay's being one still: two would
-// go round a ring of guests for good. The holder takes none.
+// a dedicated host. The way up alone brings it, as it does the roster a walk reads it
+// against, and it is passed on off its holder's own link where that stands, an old relay's
+// being a way up still: two would go round a ring of guests for good.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
-	if err != nil || !u.heeds(from) {
+	if err != nil || !u.inst.WayUp(from) {
 		return
 	}
 	u.mu.Lock() // checked and taken under one, as a session opens or moves beside it
@@ -1584,7 +1555,7 @@ func (u *Authority) onPeerList(from uint32, body []byte) {
 	}
 	u.mu.Unlock()
 	switch {
-	case changed && u.inst.WayUp(from) && (from == uint32(rec.Authority) || !u.linked(rec.Authority)):
+	case changed && (from == uint32(rec.Authority) || !u.linked(rec.Authority)):
 		u.flood(network.MsgPeerList, from, body)
 	case !mine && !taken:
 		u.statRefused.Add(1)

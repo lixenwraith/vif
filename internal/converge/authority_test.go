@@ -139,8 +139,8 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 // TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly
 // the term held, under its authority's key, a dedicated host's with no cursor included,
 // and naming each participant once, where it could be dialed; any other moves no candidate
-// and counts as refused. One off a link beside the way up is passed over and not counted,
-// but off any link by one with no way up. The holder takes none, and counts none.
+// and counts as refused. One off a link that is no way up is passed over and not counted,
+// whether or not there is a way up. The holder takes none, and counts none.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
 	const held, routed = network.FirstTerm + 1, "vifs://router.example:7777/0123456789abcdef"
@@ -204,14 +204,15 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		check(what, runs[2], 2, rec, false, true)
 	}
 	runs[2].world.cut = true
-	check("its holder's, off any link with no way up", runs[2], 1, by(holder, held, 2, whole...), true, false)
+	check("its holder's, off a link that is no way up, having none", runs[2], 1, by(holder, held, 2, whole...), false, false)
 }
 
 // TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes, at once
 // or while any one guest stands still, everyone holds the second in the end, one behind a
 // relay or two as they passed it on, and neither goes round a ring of guests for good: a
 // relayed one, its relay and the first candidate; three that each joined through another,
-// one of them relayed again since; or three whose relay goes with the chains sent.
+// one of them relayed again since; or three whose relay goes with the chains sent. Nor does
+// one that says what they hold already, sent as its holder goes, their links to it with it.
 func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	t.Parallel()
 	for ring, c := range map[string]struct {
@@ -238,60 +239,65 @@ func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 			want := runs[0].u.Chain()
 			deliver(runs, 6)
 			for i, r := range runs {
-				in, left := make([]link.Inbound, 64), 0
-				for _, m := range in[:r.world.port.(*link.MeshPort).Drain(in)] {
-					if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
-						left++
-					}
-				}
+				left := chainsSent(r)
 				if refused := r.stat("network.term_refused"); refused != 0 || left != 0 || !slices.Equal(r.u.Chain(), want) {
 					t.Errorf("round a ring %s, participant %d still, participant %d holds %v, refused %d and is sent %d more; want the holder's %v and none",
 						ring, still, i+1, r.u.Chain(), refused, left, want)
+				}
+			}
+			runs[0].u.PublishChain()
+			_ = runs[0].world.port.(*link.MeshPort).Close()
+			deliver(runs[1:], 6)
+			for i, r := range runs[1:] {
+				if left := chainsSent(r); left != 0 {
+					t.Errorf("round a ring %s, its holder gone, participant %d is sent %d more of a chain it held", ring, i+2, left)
 				}
 			}
 		}
 	}
 }
 
-// TestTheChainsHolderPublishesAnEntryGoneOrBack: the holder of the term publishes its chain
-// as it drops an entry, the last one too, with no departure to drop it elsewhere, and as a
-// participant away is back, whose departure a guest may have applied after the list that has
-// its entry. A guest that drops one as a departure applies tells nobody.
-func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
+// chainsSent counts the chains on their way to r, taking whatever else is.
+func chainsSent(r *run) (n int) {
+	in := make([]link.Inbound, 64)
+	for _, m := range in[:r.world.port.(*link.MeshPort).Drain(in)] {
+		if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
+			n++
+		}
+	}
+	return n
+}
+
+// TestTheChainsHolderAloneChangesIt: the holder of the term publishes its chain as it drops
+// an entry, the last one too, with no departure to drop it elsewhere. A guest, one behind a
+// relay too, keeps what was published, a list with a participant back ahead of the departure
+// it still has to apply.
+func TestTheChainsHolderAloneChangesIt(t *testing.T) {
 	t.Parallel()
-	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+	runs := session(t, 4, [][2]int{{1, 2}, {2, 3}, {1, 4}})
 	holds := func(when string, want network.SuccessionChain) {
 		t.Helper()
-		deliver(runs, 2)
+		deliver(runs, 3)
 		for _, r := range runs {
 			if got := r.u.Chain(); !slices.Equal(got, want) {
 				t.Errorf("%s, participant %d holds the chain %v; want %v", when, r.world.local, got, want)
 			}
 		}
 	}
-	away := func(is bool) {
-		for _, r := range runs {
-			r.world.roster[2].Away = is
-		}
-		deliver(runs, 1)
-	}
-	host, guest := runs[0], runs[1]
+	host, relay, behind := runs[0], runs[1], runs[2]
 	whole := host.u.Chain()
 
-	away(true)
-	guest.u.ForgetReachable(3)
-	guest.u.drive()
-	in := make([]link.Inbound, 64)
-	for _, m := range in[:host.world.port.(*link.MeshPort).Drain(in)] {
-		if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
-			t.Error("a guest that dropped an entry published its chain")
-		}
+	host.u.ForgetReachable(4)
+	holds("one gone with no departure", whole.Without(4))
+	host.u.appendChain(4, whole[2].Addr)
+	holds("that one back", whole)
+	behind.u.ForgetReachable(4)
+	holds("its departure applied since behind the relay", whole)
+	relay.u.ForgetReachable(4)
+	holds("its departure applied at the relay", whole)
+	for _, e := range whole {
+		host.u.ForgetReachable(e.ID)
 	}
-	away(false)
-	holds("a participant back whose entry its host kept", whole)
-	host.u.ForgetReachable(3)
-	holds("one gone with no departure", whole.Without(3))
-	host.u.ForgetReachable(2)
 	holds("the last one gone", nil)
 }
 
@@ -1315,6 +1321,9 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	seed(3, []byte{1, 2}, nil, 1<<2, 0, 0, 0, stepGo|1)
 	// One stands still past the floor of the host it then finds
 	seed(5, nil, nil, all, 0, 1<<2|1<<3, 0, stepGo|1, stepRead|4, stepGo|2, stepWait|4)
+	// The host's list without the first candidate goes round to one walking down the list
+	// that has it, whom another cut off then follows
+	seed(6, []byte{1, 2, 2}, nil, 1<<2|1<<4|1<<6, 0, 1<<1, 1<<6, stepCut|0o61, stepRead, stepRead, stepGo|2)
 	f.Fuzz(func(t *testing.T, size uint8, joined, peers []byte, listed, relays, far, refused uint8, script []byte) {
 		newParty(t, 2+(int(size)+3)%5, joined, peers[:min(len(peers), 15)], listed, relays, far, refused).play(script[:min(len(script), 24)])
 	})
@@ -1707,7 +1716,7 @@ func TestACandidateWhosePlayerTurnedTakingOverOffPassesItsTurn(t *testing.T) {
 
 // TestALateSurvivorIsTakenBack: a survivor whose membership report reaches the host after
 // the floor, on the link of another it follows it through, is given its place back as a
-// key's return gives one, and with it its entry in the chain, which went at everyone as
+// key's return gives one, and with it its entry in the chain, which its host dropped as
 // its departure applied: at the next loss the group reads one list. The same report
 // again, or one from a participant the floor kept, changes nothing.
 func TestALateSurvivorIsTakenBack(t *testing.T) {
@@ -2846,5 +2855,33 @@ func TestASuccessorCarriesEveryTermsKey(t *testing.T) {
 	}
 	if got := extendTermKeys([]string{"a"}, network.FirstTerm+2, "c"); !slices.Equal(got, []string{"a", "", "c"}) {
 		t.Fatalf("a skipped term is left empty: %q", got)
+	}
+}
+
+// TestASuccessorsChainNamesItsRosterAlone: an identity back in the pool, its host lost
+// before the list without it came, is on no chain the next host publishes, or whoever is
+// given it next would be dialed at another's address. One away keeps its entry.
+func TestASuccessorsChainNamesItsRosterAlone(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 5, [][2]int{{1, 2}, {1, 3}, {1, 4}, {1, 5}, {2, 3}})
+	if err := runs[0].c.PublishDue(); err != nil {
+		t.Fatalf("keyframe: %v", err)
+	}
+	deliver(runs, 2)
+	survivors := runs[1:3]
+	want := survivors[0].u.Chain().Without(1).Without(5)
+	for _, r := range survivors {
+		r.world.roster = slices.DeleteFunc(slices.Clone(r.world.roster), func(p network.RosterEntry) bool { return p.ID == 5 })
+		r.world.roster[3].Away = true
+	}
+	_ = runs[0].world.port.(*link.MeshPort).Close()
+	for _, r := range survivors {
+		r.c.QueuePeerLost(1)
+	}
+	deliver(survivors, 3)
+	for _, r := range survivors {
+		if got := r.u.State(); got.Authority != 2 || !slices.Equal(r.u.Chain(), want) || len(want) != 3 {
+			t.Errorf("participant %d follows %d on the chain %v, want 2 on %v", r.world.local, got.Authority, r.u.Chain(), want)
+		}
 	}
 }
