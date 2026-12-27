@@ -159,7 +159,7 @@ func main() {
 		sessionErr = errors.New("-log-stdout writes the log to stdout, and -l=DIR to a file there; give one")
 	}
 	if sessionErr == nil && flagSession.cert != "" {
-		sessionTLS, sessionErr = link.LoadTLS(flagSession.cert, flagSession.key)
+		sessionTLS, sessionErr = flagSession.certificate()
 	}
 	if sessionErr == nil && flagSession.selfsign {
 		if sessionTLS, sessionErr = link.SelfSignedTLS(flagSession.doorHosts()); sessionErr == nil {
@@ -920,6 +920,23 @@ const (
 	authorityMigrate = app.AuthorityMigrate
 	authorityHost    = app.AuthorityHost
 )
+
+// certificate is what a wss:// door serves, -cert's chain and -key's key.
+func (f sessionFlags) certificate() (*tls.Config, error) {
+	var key []byte
+	cert, err := os.ReadFile(f.cert)
+	if err == nil && f.key != "" {
+		key, err = os.ReadFile(f.key)
+	}
+	var served *tls.Config
+	if err == nil || errors.Is(err, errors.ErrUnsupported) { // a browser has no files, and LoadTLS says so
+		served, err = link.LoadTLS(cert, key)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("certificate %s: %w", f.cert, err)
+	}
+	return served, nil
+}
 
 func (f sessionFlags) validateInvocation() error {
 	if f.authority != "" && f.authority != authorityMigrate && f.authority != authorityHost {

@@ -1172,7 +1172,11 @@ func TestAWssHostIsJoinedByADialerThatTrustsItsCertificate(t *testing.T) {
 	dir := t.TempDir()
 	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
 	writeIssued(t, certFile, caFile)
-	serverTLS, err := link.LoadTLS(certFile, "")
+	cert, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverTLS, err := link.LoadTLS(cert, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1440,7 +1444,11 @@ func TestASignInIsShownOnlyToADoorWhoseCertificateIsVerifiedOrPinned(t *testing.
 	dir := t.TempDir()
 	certFile, caFile := filepath.Join(dir, "host.pem"), filepath.Join(dir, "ca.pem")
 	writeIssued(t, certFile, caFile)
-	issued, err := link.LoadTLS(certFile, "")
+	cert, err := os.ReadFile(certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := link.LoadTLS(cert, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

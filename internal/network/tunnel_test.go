@@ -186,7 +186,8 @@ func TestATunnelTrustsItsRouterByWhatTheRunTrusts(t *testing.T) {
 	certFile, itsCA, otherCA := filepath.Join(dir, "router.pem"), filepath.Join(dir, "ca.pem"), filepath.Join(dir, "other.pem")
 	writeIssued(t, filepath.Join(dir, "elsewhere.pem"), otherCA)
 	writeIssued(t, certFile, itsCA)
-	served, err := link.LoadTLS(certFile, "")
+	cert, _ := os.ReadFile(certFile)
+	served, err := link.LoadTLS(cert, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

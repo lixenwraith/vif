@@ -2,7 +2,6 @@ package network
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -243,17 +242,20 @@ func (e Endpoint) Listenable() error {
 	return err
 }
 
-// LoadTLS reads the certificate chain a wss:// host serves and its key, PEM files;
-// an empty keyFile reads the key from the certificate's file.
-func LoadTLS(certFile, keyFile string) (*tls.Config, error) {
+// LoadTLS is a door's TLS from the PEM of its certificate chain and its key; a nil key
+// is read from the certificate's. An empty one is no key: a file the caller read.
+func LoadTLS(cert, key []byte) (*tls.Config, error) {
 	if !buildDialsTCP {
 		return nil, errBrowserTLS
 	}
-	cert, err := tls.LoadX509KeyPair(certFile, cmp.Or(keyFile, certFile))
-	if err != nil {
-		return nil, fmt.Errorf("certificate %s: %w", certFile, err)
+	if key == nil {
+		key = cert
 	}
-	return serverTLS(cert), nil
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		return nil, err
+	}
+	return serverTLS(pair), nil
 }
 
 // SelfSignedTLS makes the certificate a wss:// host serves for this run alone, with

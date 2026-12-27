@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 func TestParseConfigUsesFleetDefaults(t *testing.T) {
@@ -340,5 +344,36 @@ func TestTheEdgeIsNamedOnlyWhereItsHeaderIsRead(t *testing.T) {
 	cfg, err := parseConfig(append(required, "-route-proxy-protocol"), io.Discard)
 	if err != nil || len(cfg.RouteProxyFrom) != 1 {
 		t.Fatalf("an edge named beside its header: %v, %v", cfg.RouteProxyFrom, err)
+	}
+}
+
+// TestTheRouteCertificateIsReadWithinABound: beside a private -route-key the
+// certificate's own file, which others may read, is taken as one, and one past the
+// bound a file is read to is refused.
+func TestTheRouteCertificateIsReadWithinABound(t *testing.T) {
+	for name, value := range requiredVariables {
+		t.Setenv(name, value)
+	}
+	own, err := link.SelfSignedTLS(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(own.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	key, cert, long := filepath.Join(dir, "key.pem"), filepath.Join(dir, "cert.pem"), filepath.Join(dir, "long.pem")
+	chain := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: own.Certificates[0].Certificate[0]})
+	if err := errors.Join(os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600),
+		os.WriteFile(cert, chain, 0o644), os.WriteFile(long, chain, 0o644), os.Truncate(long, 1<<24)); err != nil {
+		t.Fatal(err)
+	}
+	for file, stop := range map[string]string{cert: "no-ca.crt", long: "exceeds maximum size"} {
+		var stdout strings.Builder
+		if status := exitStatus([]string{"-route-cert", file, "-route-key", key, "-kube-ca", filepath.Join(dir, "no-ca.crt")},
+			&stdout, io.Discard); status == 0 || !strings.Contains(stdout.String(), stop) {
+			t.Errorf("-route-cert %s exits %d, want a stop at %s: %s", file, status, stop, stdout.String())
+		}
 	}
 }

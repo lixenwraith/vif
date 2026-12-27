@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -95,13 +95,19 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	var routeTLS *tls.Config
 	switch {
 	case cfg.RouteCert != "":
-		// The key file is checked as a key; LoadTLS reads it, the certificate's file where
-		// -route-key names none.
-		if _, err = readKeyFile(cmp.Or(cfg.RouteKey, cfg.RouteCert)); err != nil {
-			return fmt.Errorf("route key: %w", err)
+		// The bytes checked are the bytes served, each file read once: the certificate's is
+		// read as a key's where -route-key names none.
+		var cert, key []byte
+		if cfg.RouteKey == "" {
+			cert, err = readKeyFile(cfg.RouteCert)
+		} else if key, err = readKeyFile(cfg.RouteKey); err == nil {
+			cert, err = paths.ReadFile(cfg.RouteCert)
 		}
-		if routeTLS, err = link.LoadTLS(cfg.RouteCert, cfg.RouteKey); err != nil {
-			return err
+		if err != nil {
+			return fmt.Errorf("route certificate: %w", err)
+		}
+		if routeTLS, err = link.LoadTLS(cert, key); err != nil {
+			return fmt.Errorf("route certificate %s: %w", cfg.RouteCert, err)
 		}
 	case cfg.RouteSelfSign:
 		// A certificate for this run alone, as vif -selfsign makes one: a dial takes

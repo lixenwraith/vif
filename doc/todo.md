@@ -1470,15 +1470,6 @@ release, which each deploy bumps.
   says to edit the node's file and restart, which the deployment facts rule out.
   One answer in all three: an update that takes a unit stopped at 78.
 
-### Read the route key once
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `tool/vif-router/main.go`, `pkg/network/endpoint.go` (`LoadTLS`)
-- The router checks its route key file private and bounded, drops the bytes,
-  and `LoadTLS` opens the same names again, unbounded and unchecked. `LoadTLS`
-  taking the bytes read (`tls.X509KeyPair`) makes the check the read.
-
 ### Tighten the router's edges
 
 - Priority: P3
