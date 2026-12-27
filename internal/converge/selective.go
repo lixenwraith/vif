@@ -748,14 +748,15 @@ func (c *Corrections) TickClosed(tick uint64) {
 		index, light, err := c.inst.IndexSharedLocked(newest.Authority, newest.Header.Term)
 		if err != nil {
 			c.log.Warn("converge", "msg", "manifest tick not indexed", "tick", tick, "error", err.Error())
-		} else if index.Root() == newest.Root && !c.provingWorld() {
+		} else if index.Root() == newest.Root && !c.provingWorld() && !c.inst.Held() {
 			read = readWorld{capture: light, index: index}
 			c.tel.InPlace.Add(1)
 		}
 	}
 	if read.index == nil {
 		// The root differs, so a repair needs the rows, or a join waits for a whole
-		// world: the capture, whose rows the index just encoded are reused by.
+		// world, as one may yet under the hold this tick lands, which no other proof
+		// follows: the capture, whose rows the index just encoded are reused by.
 		at, err := c.inst.CaptureSharedLocked()
 		if err != nil {
 			c.log.Warn("converge", "msg", "manifest tick not captured", "tick", tick, "error", err.Error())
