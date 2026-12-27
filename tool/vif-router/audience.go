@@ -30,10 +30,9 @@ const (
 	// are: its reader, its hub, their stacks and the session as shown.
 	audienceCost = 48 << 10
 	// doorHead and doorTail are the largest starting point the router takes of a game a
-	// player hosts, and the records it keeps after one: 14 times the largest a shipped
-	// scenario was read to write and past the 1.3 MiB of any world's (MaxSnapshotBytes),
-	// and 5 times what 16 players' fight writes between two.
-	doorHead, doorTail = 2 << 20, 1 << 20
+	// player hosts, the largest world a host may write and what the feed carried since,
+	// and the records it keeps after one, 5 times what 16 players' fight writes between two.
+	doorHead, doorTail = link.MaxSnapshotBytes + doorTail, 1 << 20
 	// openMost is the most a session sends before its feed: a scenario, which deflate
 	// makes no smaller at worst, and the handshake's frames.
 	openMost = parameter.ScenarioMaxBytes + 2*link.MaxPayloadSize
@@ -314,13 +313,8 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 	id := at.id
 	a, leave, err := r.audiences.enter(id, network.AdmissionKey(from), at.most, r.subscribe)
 	if err == nil {
-		select {
-		case <-a.ready:
-			err = a.err
-		case <-time.After(r.audiences.opens):
-			err = errSessionUnroutable
-		}
-		if err != nil {
+		<-a.ready // within audiences.opens, however the opening ends
+		if err = a.err; err != nil {
 			leave()
 		}
 	}

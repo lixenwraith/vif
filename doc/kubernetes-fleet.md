@@ -350,20 +350,19 @@ A routed game                          124 KiB   174 KiB   its stream's window w
 ```
 
 A routed game's feed is held to what a game's needs, not to what a host's own door
-allows (`doorHead`, `doorTail`): 2 MiB for a starting point, the largest a shipped
-scenario was read to write being `td`'s 144 kB and a world of rock end to end 1.3 MiB;
-and 1 MiB for the records after one, 16 players on `fighter` writing 204 kB. A larger
-one ends the router's subscription and no spectator's at the host's own doors. The most
-one game's audience makes the router keep, one slow spectator among them, beside what a
-host's own door may:
+allows (`doorHead`, `doorTail`): 5 MiB for a starting point, the largest world a host may
+write (`MaxSnapshotBytes`) and a tail's worth beside it, a shipped scenario's largest,
+`td`'s, being 144 kB; and 1 MiB for the records after one, 16 players on `fighter`
+writing 204 kB. A larger one ends the router's subscription and no spectator's at the
+host's own doors. The most one game's audience makes the router keep, one slow spectator
+among them, beside what a host's own door may, worked out from the bounds:
 
 ```
                                               A host's door     The router
-Its starting point and the records since      36.7 MiB          3.1 MiB   read by heap
-A starting point on its way in beside them    32 MiB            2 MiB     read
-Its scenario                                  4 MiB             1.1 MiB   worked out
-What only the slow one's queue holds          36 MiB            3 MiB     worked out
-The slow one's own copy of a record           1 to 32 MiB       32 KiB    worked out
+Its starting point and the records since      36 MiB            6 MiB
+A starting point on its way in beside them    32 MiB            5 MiB
+What only the slow one's queue holds          36 MiB            6 MiB
+Its scenario                                  4 MiB             1.1 MiB
 ```
 
 The ceiling charges each kind that, rounded up (`carryKinds`, the router's

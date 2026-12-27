@@ -395,7 +395,7 @@ reports (its `-spectators`, 8 unless set; none behind a passphrase), and
 router's ceiling, refused as a full audience for a retry; a session with no seat
 free is still shown, and a pod still in its lobby is refused as not started before
 it is dialed. The subscription is dropped 15 s after its last spectator left. A
-routed game's is held to a 2 MiB starting point and 1 MiB of records after one, and a
+routed game's is held to a 5 MiB starting point and 1 MiB of records after one, and a
 feed the router's ceiling has no more room for ends, its spectators told so and shown
 the session again once it has.
 

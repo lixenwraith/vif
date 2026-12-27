@@ -124,10 +124,11 @@ var carryKinds = [...]struct {
 	carrySpectator: {16 << 10, 24 << 10, 0, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
 }
 
-// ceiling bounds the router's whole: every player's connection and spectator over
-// both routes, each charged its kind's cost, within the bytes the node's memory and
-// -carry give them, and the descriptors they, the doors, the log streams and the API's
-// connections hold open within the process's. Both bounds move as the router runs (resources.follow).
+// ceiling bounds the router's whole: every player's connection and spectator over both
+// routes, each charged its kind's cost, the doors, the log streams and each watched
+// session's feed theirs, within the bytes the node's memory and -carry give them, and the
+// descriptors those and the API's connections hold open within the process's. Both bounds
+// move as the router runs (resources.follow).
 type ceiling struct {
 	max, used   atomic.Int64 // bytes
 	files, open atomic.Int64 // descriptors

@@ -91,16 +91,19 @@ func startFeedingPod(t *testing.T, router network.Key) *feedingPod {
 		}
 	}
 	pod.serve = network.WatchAcceptor(door, 2*time.Second)
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			go pod.answer(conn)
-		}
-	}()
+	go pod.accept(listener)
 	return pod
+}
+
+// accept answers each dial until listener is closed.
+func (p *feedingPod) accept(listener net.Listener) {
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		go p.answer(conn)
+	}
 }
 
 // answer counts a dial and runs the door's handshake on it.
@@ -596,7 +599,8 @@ func (s lookingSessions) routeSession(context.Context, string, network.Admission
 
 // TestOpeningAFeedEndsWithinItsDeadline: a feed is opened or refused within
 // audienceOpens, however long each look for its pod takes and however long its far
-// end keeps the handshake going a frame at a time.
+// end keeps the handshake going a frame at a time, and what its dials are told is what
+// ended it: a pod out of reach, a routed game's host away.
 func TestOpeningAFeedEndsWithinItsDeadline(t *testing.T) {
 	for _, look := range []time.Duration{time.Millisecond, 4400 * time.Millisecond, routeTimeout} {
 		synctest.Test(t, func(t *testing.T) {
@@ -610,31 +614,43 @@ func TestOpeningAFeedEndsWithinItsDeadline(t *testing.T) {
 		})
 	}
 
-	pod, ended := startFeedingPod(t, network.Key{}), make(chan struct{})
-	pod.serve = func(conn net.Conn) error {
-		return network.WatchAcceptor(network.Coordinator{
-			Name:  routedID,
-			Watch: func(network.Admission) (network.SessionOffer, error) { return game(1), nil },
-			Feed:  func(net.Conn, network.Admission) error { return nil },
-			Scenario: func(string) ([]byte, error) {
-				defer close(ended)
-				for link.NewMessage(network.MsgDisconnect, nil).Encode(conn) == nil {
-					time.Sleep(time.Millisecond)
-				}
-				return nil, errors.New("the dial is gone")
-			},
-		}, time.Minute)(conn)
-	}
-	watched := newAudiences(8, 0)
-	watched.opens = 100 * time.Millisecond
-	addr := watchingDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, pod, watched, network.Key{})
-	if _, _, err := spectate(addr, routedID, nil); err == nil || !strings.Contains(err.Error(), errSessionUnroutable.Error()) {
-		t.Fatalf("a spectator of a pod that never sends its scenario was answered %v", err)
-	}
-	select {
-	case <-ended:
-	case <-time.After(2 * time.Second):
-		t.Fatal("a far end that keeps the handshake going holds the feed's opening past its deadline")
+	for _, want := range []error{errSessionUnroutable, network.ErrHostAway} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = listener.Close() })
+		ended := make(chan struct{})
+		pod := &feedingPod{addr: listener.Addr().String(), serve: func(conn net.Conn) error {
+			return network.WatchAcceptor(network.Coordinator{
+				Name:  routedID,
+				Watch: func(network.Admission) (network.SessionOffer, error) { return game(1), nil },
+				Feed:  func(net.Conn, network.Admission) error { return nil },
+				Scenario: func(string) ([]byte, error) {
+					defer close(ended)
+					for link.NewMessage(network.MsgDisconnect, nil).Encode(conn) == nil {
+						time.Sleep(time.Millisecond)
+					}
+					return nil, errors.New("the dial is gone")
+				},
+			}, time.Minute)(conn)
+		}}
+		go pod.accept(listener)
+		watched, id := newAudiences(8, 0), routedID
+		watched.opens = 100 * time.Millisecond
+		addr := watchingDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, pod, watched, network.Key{})
+		if want == network.ErrHostAway {
+			addr, _ = watchingRoutes(t, watched)
+			id, _, _ = hostRouted(t, addr, pod, 8)
+		}
+		if _, _, err := spectate(addr, id, nil); err == nil || !strings.Contains(err.Error(), want.Error()) {
+			t.Fatalf("a spectator of a far end that never sends its scenario was answered %v, want %v", err, want)
+		}
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Second):
+			t.Fatal("a far end that keeps the handshake going holds the feed's opening past its deadline")
+		}
 	}
 }
 
@@ -794,7 +810,7 @@ func TestASessionSendsNoMoreThanAScenarioBeforeItsFeed(t *testing.T) {
 
 // TestARoutedGamesFeedIsHeldToADoorsSize: a starting point of doorHead bytes reaches a
 // routed game's spectators; a larger one ends the router's subscription as a record it
-// cannot read does, and those at the host's own doors read it.
+// cannot read does, and those at the host's own doors read it, as a pod's do.
 func TestARoutedGamesFeedIsHeldToADoorsSize(t *testing.T) {
 	pod := startFeedingPod(t, network.Key{})
 	write := func(size int, tick uint64) {
@@ -803,8 +819,8 @@ func TestARoutedGamesFeedIsHeldToADoorsSize(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The world's length is a uvarint of three bytes, where an empty one's is one.
-		head, err = network.WatchHead{Offer: game(1), World: make([]byte, size-len(head)-2)}.Encode()
+		// The world's length is a uvarint of four bytes, where an empty one's is one.
+		head, err = network.WatchHead{Offer: game(1), World: make([]byte, size-len(head)-3)}.Encode()
 		if err != nil || len(head) != size {
 			t.Fatalf("a starting point of %d bytes, %v; want %d", len(head), err, size)
 		}
@@ -825,12 +841,18 @@ func TestARoutedGamesFeedIsHeldToADoorsSize(t *testing.T) {
 	own := network.NewFeedPort(near)
 	t.Cleanup(func() { _ = own.Close() })
 	eventually(t, "the host's own spectator beginning", func() bool { return own.TakeHead() != nil })
+	fleet := startFrontDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(1), network.NewAdmissionLimiter(),
+		&testPod{addr: pod.addr}, func(r *tcpRouter) { r.audiences = newAudiences(8, 0) })
 
 	write(doorHead+1, 1)
 	if end := feedOver(t, routed); end.Reason != "The feed was lost" || !end.Again {
 		t.Fatalf("a spectator of a game past a door's size was told %+v; want its feed lost", end)
 	}
 	eventually(t, "the starting point at the host's own door", func() bool { return len(own.TakeHead()) == doorHead+1 })
+	pending, _, err = spectate(fleet, routedID, nil)
+	if _, head := fed(t, pending, err); len(head) != doorHead+1 {
+		t.Fatalf("a pod's spectator began from %d bytes, want the %d its pod wrote", len(head), doorHead+1)
+	}
 }
 
 // TestASlowSpectatorOfARoutedGameIsLetGoAtADoorsBound: one that reads nothing stands
