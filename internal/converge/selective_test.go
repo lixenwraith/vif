@@ -987,6 +987,26 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 		}
 		return runs[0], runs[len(links)], runs
 	}
+	// late is that game, the last of the runs entering it past the round, an index alone
+	late := func(links [][2]int) (*run, *run, []*run) {
+		runs := session(t, len(links)+1, links)
+		host, last := runs[0], runs[len(links)]
+		rounds(host, runs, func() bool { return true })
+		for _, r := range runs[:len(links)] {
+			starts(r, 0)
+		}
+		if _, _, err := host.c.KeyframeAt(2, 0, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		for range 4 {
+			if err := host.c.PublishDue(); err != nil {
+				t.Fatal(err)
+			}
+			deliver(runs, 1)
+		}
+		starts(last, 9)
+		return host, last, runs
+	}
 	// succeeds has the second of three take the term, the first gone with what it had sent
 	succeeds := func(runs []*run) (*run, *run, []*run) {
 		discard(runs[2])
@@ -1061,6 +1081,12 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 		},
 		"a game held at its first tick, whose world a join had read, behind a relay": func() (*run, *run, []*run) {
 			return read([][2]int{{1, 2}, {2, 3}})
+		},
+		"a game held at its first tick, whose world a join had read, a guest's own reset late": func() (*run, *run, []*run) {
+			return late([][2]int{{1, 2}})
+		},
+		"a game held at its first tick, whose world a join had read, a leaf's own reset late": func() (*run, *run, []*run) {
+			return late([][2]int{{1, 2}, {2, 3}})
 		},
 		"a game held at its first tick, whose host went as its world was leaving": func() (*run, *run, []*run) {
 			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})

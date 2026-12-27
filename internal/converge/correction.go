@@ -983,7 +983,10 @@ func (c *Corrections) followRunLocked() event.Stamp {
 
 	c.selectiveMu.Lock()
 	s := &c.selective
-	s.want, s.at, s.awaiting, s.heldManifest = nil, nil, nil, nil
+	s.want, s.at, s.awaiting = nil, nil, nil
+	if m, err := snapshot.DecodeManifest(s.heldManifest); err != nil || m.Header.Run != at.Run {
+		s.heldManifest = nil
+	}
 	s.forward, s.forwardTick, s.wantKeyframe = nil, 0, false
 	c.selectiveMu.Unlock()
 

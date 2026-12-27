@@ -84,8 +84,8 @@ type selectiveState struct {
 	forwardTick uint64
 	forwardFrom uint32
 
-	// heldManifest is one that arrived ahead of this instance's clock, kept until
-	// the clock reaches the tick it describes; a newer arrival replaces it.
+	// heldManifest is one that arrived ahead of this instance's clock, or of its reset, kept
+	// until it stands at the tick it describes; a newer arrival replaces it.
 	heldManifest []byte
 
 	// want holds the ticks an index has named or promised this instance, and at the
@@ -636,15 +636,19 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	c.flushForward()
 }
 
-// manifestAhead reports how far ahead of this instance's clock a manifest's tick
-// is, and whether it is ahead at all.
+// manifestAhead reports how far ahead of this instance's clock a manifest's tick is, and
+// whether it is ahead at all, as one of the next run's first tick is: only a game held there
+// sends it, and once, to a guest whose own reset may be on its way.
 func (c *Corrections) manifestAhead(body []byte) (uint64, bool) {
 	want, err := snapshot.DecodeManifest(body)
 	if err != nil {
 		return 0, false
 	}
 	at := c.inst.Position()
-	if want.Header.Run != at.Run || want.Header.Tick <= at.Tick {
+	switch {
+	case want.Header.Run == at.Run+1 && want.Header.Tick == 0:
+		return 0, true
+	case want.Header.Run != at.Run || want.Header.Tick <= at.Tick:
 		return 0, false
 	}
 	return want.Header.Tick - at.Tick, true
