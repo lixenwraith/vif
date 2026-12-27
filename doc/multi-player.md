@@ -2193,7 +2193,14 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     (`Membership.GuestCount` reads 0): what the door's roster keeps is tested over
     sockets. A pair led by 1 is a join through the host, and one whose ends are both
     in already is a link beside (`meshOf`): a second link to the host is `{3, 1}`,
-    after the pair that brings 3 in.
+    after the pair that brings 3 in. `MeshPort.Disconnect` cuts one and
+    `transportOf(t, a).Mesh().Peer` links it again, frames already sent still read:
+    what the cut should have lost is lost by a `LossEvery` of 1 round it. A link with no
+    latency reads no round trip, so its probes count for nothing: shape one with
+    `LatencyTicks: 1` where a test turns on them.
+  - The first host of a mesh keeps no roster at a door, so it gives no place back
+    (`Membership.CrossReturn`): a test of one reads a host that took the term over, whose
+    record brought the roster, or a socket's.
   - A fixture's session takes the default policy, `host`, and its guests join as
     leaves: a test of the succession opens with `hostMigrating` and joins with
     `takingOver()` or a `ListenAddress`, or nothing walks and each guest forks as its
@@ -2245,7 +2252,7 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     whatever was proved.
   - A held run takes no tick, so an event pushed at it dispatches only on `Settle`:
     end a test's hold with the request and `Settle`, as `mode.ExecuteCommand` callers
-    do. A test-driven guest (`mustSocketJoiner`) runs no corrector: it applies a
+    do. A driven run that takes the session over ends the pause its host left by itself. A test-driven guest (`mustSocketJoiner`) runs no corrector: it applies a
     correction only as a `Tick` call begins (`ApplyPendingCorrections`), so one can
     re-base it mid-comparison. Run `settleCorrections`, which stops the host's
     publication and drains what it sent, before `alignTicks` and `assertSharedParity`,
