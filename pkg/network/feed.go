@@ -607,6 +607,8 @@ func (h *FeedHub) Totals() FeedTotals {
 func (h *FeedHub) Repeat(conn net.Conn, each func(rec []byte)) error {
 	r := NewFeedReader(conn, h.cfg)
 	r.charge = h.cfg.Charge
+	var k *feedKept // the record read, until it is published
+	defer func() { h.release(k) }()
 	for {
 		if h.cfg.Silence > 0 {
 			_ = conn.SetReadDeadline(time.Now().Add(h.cfg.Silence)) // [wall] the link, not the game
@@ -615,20 +617,20 @@ func (h *FeedHub) Repeat(conn net.Conn, each func(rec []byte)) error {
 		if err != nil {
 			return err
 		}
-		k := &feedKept{rec: rec}
+		k = &feedKept{rec: rec}
 		if r.charge != nil {
 			k.charged = feedCharge(cap(rec))
-			k.holds.Store(1) // this loop's own, until it is published
+			k.holds.Store(1)
 		}
 		if each != nil {
 			each(rec)
 		}
 		if rec[0] == FeedEnd {
-			h.release(k)
 			return feedEnded(rec)
 		}
 		h.publish(k)
 		h.release(k)
+		k = nil
 	}
 }
 

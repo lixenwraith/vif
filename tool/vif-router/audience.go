@@ -331,6 +331,7 @@ func (r *tcpRouter) watch(client net.Conn, from net.Addr, at placement, charged 
 		return
 	}
 	conn := &spectator{Conn: client, leave: func() { leave(); charged() }}
+	defer caught(r.log, conn)
 	// A pod's player domain is the site's own to show; a host's leaves through no door.
 	door := network.Coordinator{Name: id, Watch: a.session, Scenario: a.scenarioBody,
 		Feed: func(conn net.Conn, _ network.Admission) error { return a.hub.Subscribe(conn, !a.door) }}
@@ -355,7 +356,7 @@ func (r *tcpRouter) subscribe(a *audience) {
 	release, ok := r.ceiling.charge(cost, files)
 	if a.err = carryKinds[carrySpectator].full; ok {
 		defer release()
-		a.err = r.open(a)
+		a.err = r.held(func() error { return r.open(a) })
 	}
 	close(a.ready)
 	if a.err != nil {
@@ -364,9 +365,14 @@ func (r *tcpRouter) subscribe(a *audience) {
 		return
 	}
 	defer r.ceiling.keep(-int64(len(a.scenario)))
+	r.repeat(a)
+}
+
+// repeat copies a's open feed to a's spectators until it ends, and tells them why.
+func (r *tcpRouter) repeat(a *audience) {
 	r.log.Info("session feed opened", named(a.id, a.door, a.n)...)
 	started := time.Now()
-	err := a.hub.Repeat(a.feed, a.show)
+	err := r.held(func() error { return a.hub.Repeat(a.feed, a.show) })
 	_ = a.feed.Close()
 	r.audiences.end(a)
 	ended := link.FeedEnded{Reason: "The feed was lost", Again: true}
@@ -385,6 +391,14 @@ func (r *tcpRouter) subscribe(a *audience) {
 	r.log.Info("session feed closed", append(named(a.id, a.door, a.n), "reason", plain(err),
 		"bytes", totals.Stream+totals.Heads+totals.Extra, "sent", totals.Out, "dropped", totals.Dropped,
 		"seconds", int64(time.Since(started)/time.Second))...)
+}
+
+// held does work on what a session sends, a panic in it ending as a session out of
+// reach does, so what follows it is done whatever the session sent.
+func (r *tcpRouter) held(work func() error) (err error) {
+	err = errSessionUnroutable
+	defer caught(r.log)
+	return work()
 }
 
 // open dials a's session as a dial that only watches, its pod or through its door,
@@ -452,6 +466,11 @@ func (r *tcpRouter) open(a *audience) error {
 			return err
 		}
 	}
+	defer func() {
+		if a.hub == nil {
+			_ = conn.Close()
+		}
+	}()
 	// Each step renews its own deadline, a frame at a time where the scenario comes.
 	cut := time.AfterFunc(time.Until(ends), func() { _ = conn.Close() })
 	defer cut.Stop()
@@ -463,7 +482,6 @@ func (r *tcpRouter) open(a *audience) error {
 			body.Door = a.id
 		}
 		if cfg.Ticket, err = network.SignTicket(r.ticket, body, time.Now()); err != nil {
-			_ = conn.Close()
 			return fail("ticket", err)
 		}
 	}
@@ -477,12 +495,10 @@ func (r *tcpRouter) open(a *audience) error {
 	digest := shown.Anchor.Anchor.ScenarioDigest
 	if digest != "" {
 		if scenario, err = pending.RequestScenario(digest); err != nil {
-			_ = pending.Close()
 			return fail("scenario", err)
 		}
 	}
 	if _, err = pending.Watch(); err != nil {
-		_ = pending.Close()
 		return fail("feed", err)
 	}
 	// Cloned, since the transfer's appends grew past it, and the feed read from conn

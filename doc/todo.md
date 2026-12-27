@@ -1457,34 +1457,6 @@ checking its sum would replace the clone and the build in LogWisp's install and
 update. The decision: follow the nightly, which moves daily, or pin a tagged
 release, which each deploy bumps.
 
-### Tighten the router's edges
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `tool/vif-router` (`server.go`, `identity.go`, `log_proxy.go`,
-  `health.go`, `kube.go`, `audience.go`, `announce.go`, `main.go`)
-- Guide: [Session fleet §4](kubernetes-fleet.md#4-security-posture)
-
-- The client-address header is believed from any peer of the API: hold it to the
-  edge's prefixes, and key a budget on the peer where a request carries none.
-- No goroutine of the router's own recovers: one helper that logs and closes the
-  connection, on the door's, a connection's and an audience's.
-- The log forward copies every request header, and the account forward caps no
-  body and cleans no encoded path: send each service what it needs.
-- A log stream has no write deadline and no share of the ceiling of its own.
-- A pod's `phase`, `map`, `build` and `reason` reach the listing as sent: the
-  bounds a routed game's report is held to.
-- The API server is verified against the system's roots beside the cluster's:
-  `-kube-ca` alone.
-- A host's reason for ending its feed is logged and passed on whole: one line.
-- A create's body may carry closing brackets after its object, and the operator
-  routes ignore unknown fields.
-- The API listener counts no connections against the descriptors kept.
-- Opening a feed has no overall deadline.
-- The announcer tells sessions in turn and marks one told before it was.
-- No test reaches the Kubernetes requests, the pod probe or the announcer's posts:
-  a table over a TLS stand-in holds the first.
-
 ### Write the fleet scripts' shared steps once
 
 - Priority: P3

@@ -695,6 +695,28 @@ func TestARepeatedFeedEndsWhereItsChargeHasNoRoom(t *testing.T) {
 	}
 }
 
+// TestARepeatedFeedsChargeIsBackAfterAPanic: a record being shown as the hub's caller
+// panics is given back with the rest.
+func TestARepeatedFeedsChargeIsBackAfterAPanic(t *testing.T) {
+	cfg := feedConfig()
+	var used *atomic.Int64
+	cfg.Charge, used = feedCharged(math.MaxInt64)
+	hub := NewFeedHub(cfg)
+	near, far := net.Pipe()
+	defer far.Close()
+	go func() { _, _ = far.Write(feedRecord(FeedData, make([]byte, 900))) }()
+	held := int64(0)
+	func() {
+		defer func() { _ = recover() }()
+		_ = hub.Repeat(near, func([]byte) { held = used.Load(); panic("a record it cannot show") })
+	}()
+	hub.End("the feed was lost", true)
+	hub.Settled()
+	if n := used.Load(); n != 0 || held == 0 {
+		t.Fatalf("%d of %d bytes stay charged after a panic", n, held)
+	}
+}
+
 // writeSizes is a link that keeps the size of each write to it.
 type writeSizes struct {
 	net.Conn

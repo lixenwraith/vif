@@ -1780,13 +1780,16 @@ func (brittleSessions) routeSession(context.Context, string, network.AdmissionKi
 
 // TestAPanicEndsItsOwnConnectionAlone: a dial whose placing panics is closed, its charge
 // given back, and the front door takes the next; one whose admission does lets its pod go;
-// a splice one end of which panics ends both; and a door whose control
-// connection does is lost as one that fell silent, its name kept for its run.
+// a splice one end of which panics ends both; a door whose control connection does is
+// lost as one that fell silent, its name kept for its run; and a watched session's ends
+// what panicked alone, its spectators told, and takes the next.
 func TestAPanicEndsItsOwnConnectionAlone(t *testing.T) {
 	logs := &accountingLog{}
 	log, whole := slog.New(slog.NewTextHandler(logs, nil)), newCeiling(1<<20, 0)
+	watched, front := newAudiences(8, 0), (*tcpRouter)(nil)
+	watched.linger = time.Hour
 	addr := startFrontDoor(t, brittleSessions{&fakeSessionAllocator{}}, newHolds(1), network.NewAdmissionLimiter(), startPod(t),
-		func(r *tcpRouter) { r.log, r.ceiling = log, whole })
+		func(r *tcpRouter) { r.log, r.ceiling, r.audiences, front = log, whole, watched, r })
 	for i := range 2 {
 		if err := join(addr, routedID); err == nil || errors.As(err, new(*network.Refusal)) {
 			t.Fatalf("dial %d, whose placing panics, ended %v; want it closed", i+1, err)
@@ -1844,8 +1847,35 @@ func TestAPanicEndsItsOwnConnectionAlone(t *testing.T) {
 	router.tunnel(bursts{control}, nil, link.NewMessage(network.MsgSessionPublish, body))
 	id := <-published
 	eventually(t, "the door lost, its name kept", func() bool { return !hub.Has(id) && hub.Away(id) })
+
+	for i := range 2 {
+		if _, _, err := spectate(addr, routedID, nil); err == nil || !strings.HasSuffix(err.Error(), errSessionUnroutable.Error()) {
+			t.Fatalf("spectator %d of a session whose lookup panics was told %v", i+1, err)
+		}
+	}
+	near, far = net.Pipe()
+	a := &audience{id: routedID, feed: bursts{near}, hub: link.NewFeedHub(front.feedOf(true)), ready: make(chan struct{}),
+		done: make(chan struct{}), from: map[string]int{}}
+	close(a.ready)
+	watched.mu.Lock()
+	watched.m[routedID] = a
+	watched.mu.Unlock()
+	spectator, viewer := net.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, viewer) }()
+	given := false
+	front.watch(bursts{spectator}, nil, placement{id: routedID, name: routedID, most: 8}, func() { given = true })
+	if n := watched.watching(routedID); n != 0 || !given {
+		t.Errorf("a spectator whose dial panicked keeps %d place(s), its charge given back %v", n, given)
+	}
+	front.repeat(a)
+	_ = far.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := far.Read(make([]byte, 1)); err != io.EOF || !errors.Is(a.hub.Subscribe(near, false), link.ErrFeedEnded) {
+		t.Errorf("a feed whose reader panicked is not over: its session reads %v", err)
+	}
+	<-a.done
+	eventually(t, "what the audiences were charged given back", func() bool { return whole.used.Load() == 0 && whole.open.Load() == 0 })
 	eventually(t, "each panic recorded", func() bool {
-		return strings.Count(logs.String(), "a connection's work panicked") == 5 && strings.Contains(logs.String(), `panic="read past its end"`)
+		return strings.Count(logs.String(), "a connection's work panicked") == 9 && strings.Contains(logs.String(), `panic="read past its end"`)
 	})
 }
 
