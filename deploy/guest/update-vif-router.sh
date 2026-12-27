@@ -77,7 +77,9 @@ if ! systemctl is-active --quiet vif-router.service; then
 	case $(systemctl show -p ActiveState,Result,ExecMainStatus vif-router.service | sort | tr '\n' ' ') in
 		'ActiveState=failed ExecMainStatus=78 Result=exit-code ') found=refused ;;
 		*)
-			echo "$0: vif-router.service must be active before an update, or stopped on a refused setting (status 78)" >&2
+			state=$(systemctl is-active vif-router.service || :)
+			echo "$0: vif-router.service must be active before an update, or stopped on a refused setting (status 78); it is $state" >&2
+			echo "$0: once no other update is running: sudo systemctl start vif-router.service" >&2
 			exit 1 ;;
 	esac
 fi

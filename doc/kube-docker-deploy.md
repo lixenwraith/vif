@@ -456,11 +456,13 @@ the edge in front of 9080:
   the edge's writes the next one's `sha256:<hex>` line to the node file
   `VIF_ROUTER_ROUTE_LEAVES` names before the edge serves it
   ([Auth design §4](auth-session-design.md#4-the-router-and-the-deployment)).
-  `VIF_ROUTER_ROUTE_PROXY_FROM` names the edge's address as the node sees it, so no
-  other peer that reaches 7777 names an address of its choosing. The env file holds
-  `any`, which believes whoever reaches the port, and the node's own value is given once,
+  `VIF_ROUTER_ROUTE_PROXY_FROM` names the address the node sees the edge connect from,
+  the one the node's filter admits to 9080 (§11), so no other peer that reaches 7777
+  names an address of its choosing. The env file holds `any`, which believes whoever
+  reaches the port, and the node's own value is given once,
   `./deploy/update.sh --proxy-from '<address>[,<address>...]' router`, which each later
-  update carries.
+  update carries; [the runbook](../deploy/runbook.md#deploy-a-change) says how to read it and
+  how a wrong one shows.
 - **`/vif/api/auth/*` with `Cookie` and `Authorization` passed through untouched,
   nothing cached.** The identity service's routes, forwarded by the router byte for
   byte: registration, the two-step sign-in, logout, the account's view. The sign-in
