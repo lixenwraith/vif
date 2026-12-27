@@ -577,20 +577,18 @@ func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
 // TestWhoeverIsBehindARunStaysSoOverAReset: a new game that waits for its host's press runs
 // no tick, so one behind a guest says nothing there until its holder passes down the host's
 // first epoch. Its last word of the game before keeps it behind its holder, and it starts as
-// that does: heard within its window as that game ended, or between the reset's settle and
-// Init, where the clock is the new game's already. One whose window had closed is behind no more.
+// that does, heard within its window as that game ended. One whose window had closed is behind
+// no more.
 func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
 	const end = 100
-	port := &linkedPort{peers: []uint32{1, 3, 4, 5}}
+	port := &linkedPort{peers: []uint32{1, 3, 4}}
 	s := sessionSystem(t, 2, end-parameter.NetworkEpochWindow-1, port)
-	s.served[3], s.served[4], s.served[5] = true, true, true
-	for _, quiet := range []uint32{4, 5} {
-		s.scheduleCrossings(quiet, rawBatch(t, quiet, end-parameter.NetworkEpochWindow-1))
-	}
+	s.served[3], s.served[4] = true, true
+	s.scheduleCrossings(4, rawBatch(t, 4, end-parameter.NetworkEpochWindow-1))
 	s.world.Resources.Game.State.SetGameTicks(end)
 	s.Flush(end)
 	s.scheduleCrossings(3, rawBatch(t, 3, end))
-	passed := func(kind link.MessageType, body []byte) (to [3]int) {
+	passed := func(kind link.MessageType, body []byte) (to [2]int) {
 		port.sent = nil
 		s.dispatchMessage(1, &link.Message{Type: kind, Payload: body})
 		for _, f := range port.sent {
@@ -607,12 +605,11 @@ func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
 	before := passed(network.MsgStateCorrection, world[0]) // ahead of this run's own reset
 	s.world.Resources.Event.Queue.NextRun()
 	s.world.Resources.Game.State.SetGameTicks(0)
-	s.scheduleCrossings(5, rawBatch(t, 5, end)) // drained off tick, the reset settled and Init yet to run
 	s.Init()
 	after, epoch := passed(network.MsgStateCorrection, world[1]), passed(network.MsgEvent, inRun(t, rawBatch(t, 1, 1), 1))
-	if kept := [3]int{1, 0, 1}; before != [3]int{1, 0, 0} || after != kept || epoch != kept {
-		t.Fatalf("over a reset the one behind this run, the one no longer there and the one heard between its halves were passed %v and %v chunks of the opening world and %v of the epoch that starts it, want %v and then %v of each",
-			before, after, epoch, [3]int{1, 0, 0}, kept)
+	if once := [2]int{1, 0}; before != once || after != once || epoch != once {
+		t.Fatalf("over a reset the one behind this run and the one no longer there were passed %v and %v chunks of the opening world and %v of the epoch that starts it, want one each and none",
+			before, after, epoch)
 	}
 }
 

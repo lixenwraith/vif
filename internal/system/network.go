@@ -3019,16 +3019,10 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 }
 
 // noteDown records that a raw artifact was taken on from, or a participant joined
-// through it: it is behind this instance until the epoch window passes in silence. Between
-// a reset's settle and Init the clock is the new game's and the epoch the last one's, which
-// Init judges by: one heard there is heard as that game ended.
+// through it: it is behind this instance until the epoch window passes in silence.
 func (s *NetworkSystem) noteDown(from uint32) {
 	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
-		at := max(1, s.localTick())
-		if s.productionEpoch > at+1 {
-			at = s.productionEpoch - 1
-		}
-		s.downAt[from] = at
+		s.downAt[from] = max(1, s.localTick())
 	}
 }
 
