@@ -148,12 +148,14 @@ Tests · Locks · Docs · Git and branches.
   registers nil: right only for a `[local]` event a system pushes, which is neither
   journaled nor sent.
 - A new crossing type adds a row to `crossingRules` (`internal/system/network.go`)
-  naming its author and, where its payload names its producer's cursor or slot, its
-  reader: with no row every instance refuses it, its producer's own included
+  naming its author, where its payload names its producer's cursor or slot, its
+  reader, and where it names more of the world, what holds that (`holds`), off Shared state
+  alone and taking a number nothing stands under, which died inside the lead: with no row every instance refuses it, its producer's own included
   (`TestEveryCrossingASystemPushesHasItsRule`). One only the authority may make is
   `byAuthority`, and joins `barrierBound` when it sets shared state from one tick
   on; one held to neither the authority nor a cursor is named in
-  `TestEveryRuleRefusesWhoMayNotAuthorIt`. A frame a test builds by hand carries the
+  `TestEveryRuleRefusesWhoMayNotAuthorIt`. A type with a `holds` is given a sound payload
+  in the tests' `sent`, or the fuzz's seeds never reach its handler. A frame a test builds by hand carries the
   tag its producer stamps, Player on a Bus type and Shared on a Stamped one.
 - Take the next version past main's, and check again after merging main, where
   another PR may have taken it:

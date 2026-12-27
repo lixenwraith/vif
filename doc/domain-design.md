@@ -111,8 +111,8 @@ never enters the replay suffix (D-9).
 
 Effects on Player targets do not cross. Shared follow-up events derived from a
 crossing do not cross again (D-5). An instance applies from a peer only a type a
-producer sends, tagged as its producer tags it, from one who may author it
-(`crossingRules`, `event.Crosses`): an event every instance derives, as a
+producer sends, tagged as its producer tags it, from one who may author it and naming
+what that producer names (`crossingRules`, `event.Crosses`): an event every instance derives, as a
 species' end, is refused when it comes over the wire.
 
 "Fully determines" includes the values a receiver cannot re-derive. A crossing

@@ -632,7 +632,8 @@ between map, viewport, and screen coordinates.
 `EventMazeSpawnRequest` divides the map into maze cells of `cell_width` by
 `cell_height`, carves a maze with open borders, or a walled outer edge with
 `walled`, optional braiding and random or placed rooms, and fills the remaining
-cells with walls; a placed room is cleared with a margin of one maze cell. With
+cells with walls; a placed room is cleared with a margin of one maze cell, and a maze
+with a room whose middle is off the map is not laid. With
 `fade_in_ms` the walls block at once and fade in from the ground over that time,
 as the Kraken's and the tower's do. The wall system answers each maze with
 `EventMazeSpawned { cell_width, cell_height, room_x, room_y, far_x, far_y }`: the

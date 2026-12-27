@@ -1185,8 +1185,8 @@ What the operator surface does not cover:
   proved both ways (§8), so a stranger takes no term, but a participant
   admitted to the session is trusted within it: a peer's artifact applies only as
   a type its producer sends, tagged as sent, from one who may author it
-  (`crossingRules`, `event.Crosses`), and nothing bounds a hostile member who lies
-  about what it saw within that;
+  and naming what that producer names (`crossingRules`, `event.Crosses`), and nothing
+  bounds a hostile member who lies about what it saw within that;
 - no cross-version compatibility negotiation: the coordinator refuses a joiner
   whose build or session identity (§7.2) is not an exact match;
 - sequence/ack fields detect ordering but do not retransmit, and a frame refused

@@ -113,10 +113,10 @@ What bounds a stranger:
 - a 16-bit frame length, bounded receive queues, and a bounded repair size, so no
   peer can make the host reserve memory by asking;
 - `admissibleFromSource`, which applies a peer's artifact only if its type is one
-  a producer sends, tagged as it sends it (`crossingRules`, `event.Crosses`),
-  never a Shared or Local event made to look applied. It refuses a roster change,
-  a reset, a hold, a rate, a machine transition or a spawn from anyone but the
-  coordinator, a crossing or cursor sync that acts as another participant's
+  a producer sends, tagged as it sends it and naming what it names (`crossingRules`,
+  `event.Crosses`), never a Shared or Local event made to look applied. It refuses a
+  roster change, a reset, a hold, a rate, a machine transition or a spawn from anyone but
+  the coordinator, a crossing or cursor sync that acts as another participant's
   cursor, a combat hit whose owner and emitter are not its sender's cursor, and a
   machine transition asked for by one that holds no cursor, which `Machine.Grant`
   then takes only as D-20 allows, never a `Tick` one;
