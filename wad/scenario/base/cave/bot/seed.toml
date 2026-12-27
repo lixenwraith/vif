@@ -67,8 +67,22 @@ floor = 0.1
 [regions.play]
 initial = "Fly"
 
+# kraken flies the open map before its Kraken rises, by its move alone: there the
+# rock reads as the map's edges, and a raid that flew it learned to lean down in
+# every cave. Its special waits for the Kraken, or it spends the heat a fight needs
 [states.Fly]
 on_update = [
     { action = "Steer", payload = { network = "kraken" }, guard = "HasTarget", guard_args = { target = "kraken" } },
-    { action = "Steer", payload = { network = "raid" }, guard = "Not", guard_args = { guard = { name = "HasTarget", args = { target = "kraken" } } } },
+    { action = "Steer", payload = { network = "kraken", outputs = ["move"] }, guard = "And", guard_args = { guards = [
+        { name = "ScenarioState", args = { region = "ramp", state = "RaidBoss" } },
+        { name = "Not", args = { guard = { name = "ScenarioState", args = { region = "boss", state = "BossDown" } } } },
+        { name = "Not", args = { guard = { name = "HasTarget", args = { target = "kraken" } } } },
+    ] } },
+    { action = "Steer", payload = { network = "raid" }, guard = "Not", guard_args = { guard = { name = "Or", args = { guards = [
+        { name = "HasTarget", args = { target = "kraken" } },
+        { name = "And", args = { guards = [
+            { name = "ScenarioState", args = { region = "ramp", state = "RaidBoss" } },
+            { name = "Not", args = { guard = { name = "ScenarioState", args = { region = "boss", state = "BossDown" } } } },
+        ] } },
+    ] } } } },
 ]

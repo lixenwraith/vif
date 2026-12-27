@@ -444,12 +444,26 @@ decisions bind:
   plays with weapon auto-fire off, so nothing has learned the output `fire`.
 - **From nothing.** With no weight written `cave`'s archive stalls in its
   caves: after nine million ticks it fields 7,517 held out where `seed`'s hand
-  weights field 27,614, its members near-copies that 24 rounds cannot tell
+  weights field 27,839, its members near-copies that 24 rounds cannot tell
   apart. A rule that averages 32 rounds a step fields no more, and a lean
   `raid` under twice as much ([tried](bots.md#tried-and-not-built),
   [inputs](bots.md#networks-and-learning)). Still to try: that lean start
   widened by `import` once it reaches the Kraken, and a candidate judged on
   the 50 to 75 rounds that do tell them apart.
+- **Pay for time in a cave.** `raid`'s part is the columns scrolled and the
+  raiders shot down in its ticks, and both grow with the time a cave takes:
+  over 184 held-out rounds of `cave` closed at the limit, a tick more under
+  `raid` paid it 4.4 more. Nothing pays it for a cave cleared sooner, as a
+  half-hour round ends on a tenth Kraken it cannot shoot down. Owed, read as
+  an arm: a cave paid by how fast its raid fell, as a Kraken is, or a Kraken
+  left standing paid by the hit points it lost.
+- **The rock's nearness.** A network reads the rock as offsets in view
+  heights, 0.028 a row, under weights of 4 at most: none backs off rock two
+  rows away and leaves alone rock ten away, as a kind's nearness lets it. Of
+  the eight rounds `cave` lost in 192 held out, six were crushes, the ship
+  held against the rock toward a raider beyond it and pushed back to the left
+  edge. Owed, read as an arm from `seed`'s weights: a nearness for each of the
+  rock's edges in the catalog, with a back-off written on it.
 - **Scenarios.** `td` and `armada` carry no bot of their own, so `-bot` there
   seats `default`. `armada`'s waits for its design. `td`'s has its towers to
   hold, and no kind of the catalog sights a tower: a kind `tower` first.
