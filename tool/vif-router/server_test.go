@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,15 +105,30 @@ func TestPostSession(t *testing.T) {
 	}
 }
 
-func TestPostSessionRejectsFields(t *testing.T) {
-	request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", strings.NewReader(`{"image":"arbitrary"}`))
-	request.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-
-	testServer(&fakeSessionAllocator{}).ServeHTTP(response, request)
-
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+// TestARequestsBodyIsOneObjectOfItsOwnFields: every route that takes a body refuses one
+// that is no object, names a field the route has none of, or holds anything after it.
+func TestARequestsBodyIsOneObjectOfItsOwnFields(t *testing.T) {
+	const session = `"session":"0123456789abcdef"`
+	for path, fields := range map[string]string{"/vif/api/sessions": `"players":2`, "/admin/sessions": `"hold":true`,
+		"/admin/announce": `"text":"Hello",` + session, "/admin/drop": session} {
+		ask := func(body string) int {
+			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			request.RemoteAddr = "127.0.0.1:4000"
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			testServer(&fakeSessionAllocator{}).ServeHTTP(response, request)
+			return response.Code
+		}
+		whole := "{" + fields + "}"
+		if got := ask(" " + whole + "\n"); got == http.StatusBadRequest {
+			t.Errorf("%s refused %s", path, whole)
+		}
+		for _, body := range []string{whole + "}", whole + "]", whole + whole, "[" + whole + "]", "null",
+			"{" + fields + `,"image":"arbitrary"}`, whole + strings.Repeat(" ", maxCreateBody) + "x"} {
+			if got := ask(body); got != http.StatusBadRequest && got != http.StatusRequestEntityTooLarge {
+				t.Errorf("%s answered %d to %.80s", path, got, body)
+			}
+		}
 	}
 }
 
@@ -650,6 +666,67 @@ func TestAnAccountRequestCarriesThePlayersAddress(t *testing.T) {
 	hopByHop = "X-Real-IP"
 	if got := ask("203.0.113.9"); !slices.Equal(got, []string{"203.0.113.9"}) {
 		t.Fatalf("a request whose Connection names the header reached the identity service as %q; want the player's address", got)
+	}
+}
+
+// TestAnAccountRequestIsForwardedAsFarAsItIsRead: the identity service is sent the
+// headers it reads, a body no longer than it takes, and a path that means what it
+// spells, no other request reaching it.
+func TestAnAccountRequestIsForwardedAsFarAsItIsRead(t *testing.T) {
+	type request struct {
+		path, body string
+		header     http.Header
+	}
+	seen := make(chan request, 8) // more than are sent, so one let through is told of and not waited on
+	service := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // cut off as it was read
+		}
+		r.Header.Del("Content-Length")
+		seen <- request{r.URL.Path, string(body), r.Header}
+	}))
+	t.Cleanup(service.Close)
+	client, err := newIdentityClient(service.URL, service.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
+	api.serveAccounts(client)
+	ask := func(path string, body io.Reader, header http.Header) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, body)
+		for _, name := range playersHeaders {
+			r.Header.Set(name, "198.51.100.1")
+		}
+		for name, values := range header {
+			r.Header[name] = values
+		}
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, r)
+		return response
+	}
+	read := http.Header{"Content-Type": {"application/json"}, "Authorization": {"Bearer " + signIn()},
+		"Cookie": {signInCookie + "=" + signIn()}, "X-Real-Ip": {"198.51.100.1"}}
+	most := strings.Repeat("x", identityBodyMax)
+	if got := ask(authPrefix+"login", strings.NewReader(most), read); got.Code != http.StatusOK {
+		t.Fatalf("a request within the bounds answered %d %s", got.Code, got.Body)
+	}
+	if got := <-seen; got.path != authPrefix+"login" || got.body != most || !reflect.DeepEqual(got.header, read) {
+		t.Fatalf("the service was sent %s, %d bytes and %v; want what the player sent and %v", got.path, len(got.body), got.header, read)
+	}
+	for name, body := range map[string]io.Reader{"named": strings.NewReader(most + "x"), "unnamed": struct{ io.Reader }{strings.NewReader(most + "x")}} {
+		if got := ask(authPrefix+"login", body, read); got.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("a body past the bound, its length %s, answered %d", name, got.Code)
+		}
+	}
+	for _, path := range []string{authPrefix + "%2e%2e/%2e%2e/introspect", authPrefix + "log%69n", authPrefix + "sign-ins%2Fx"} {
+		if got := ask(path, nil, read); got.Code != http.StatusNotFound {
+			t.Errorf("%s answered %d, want no such route", path, got.Code)
+		}
+	}
+	if len(seen) != 0 {
+		t.Errorf("the service was sent %+v", <-seen)
 	}
 }
 

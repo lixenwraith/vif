@@ -240,7 +240,7 @@ func (s *apiServer) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req announceRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody)).Decode(&req); err != nil ||
+	if err := decodeBody(r, &req); err != nil ||
 		req.Text == "" || len(req.Text) > parameter.SessionAnnounceMax || strings.ContainsFunc(req.Text, isNotPrint) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
 			fmt.Sprintf("Request body names text, one printable line of at most %d bytes", parameter.SessionAnnounceMax))
@@ -295,7 +295,7 @@ func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := dropRequest{Text: dropSaid} // an empty text drops the game unsaid
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody)).Decode(&req); err != nil ||
+	if err := decodeBody(r, &req); err != nil ||
 		!sessionIDPattern.MatchString(req.Session) || len(req.Text) > parameter.SessionAnnounceMax ||
 		strings.ContainsFunc(req.Text, isNotPrint) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
@@ -346,9 +346,7 @@ func (s *apiServer) handleOperatorSessions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req operatorRequest
-	decoder := json.NewDecoder(io.LimitReader(r.Body, maxCreateBody))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
 			"Request body must be a JSON object naming only players, bots, log_level, scenario, size and hold")
 		return

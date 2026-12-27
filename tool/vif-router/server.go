@@ -713,31 +713,43 @@ func (e *requestBodyError) Error() string { return e.message }
 // anything to choose; an unknown field is refused rather than ignored, so a caller
 // misspelling one is told instead of silently served a default.
 func parseCreateRequest(r *http.Request) (sessionRequest, error) {
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBody+1))
-	if err != nil {
+	var request sessionRequest
+	err := decodeBody(r, &request)
+	switch {
+	case errors.Is(err, io.EOF):
+		return sessionRequest{}, nil
+	case errors.As(err, new(*requestBodyError)):
 		return sessionRequest{}, err
 	}
-	if len(data) > maxCreateBody {
-		return sessionRequest{}, &requestBodyError{status: http.StatusRequestEntityTooLarge, code: "request_too_large", message: "Request body is too large"}
-	}
-	data = bytes.TrimSpace(data)
-	if len(data) == 0 {
-		return sessionRequest{}, nil
-	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
+	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaErr != nil || mediaType != "application/json" {
 		return sessionRequest{}, &requestBodyError{status: http.StatusUnsupportedMediaType, code: "content_type", message: "Content-Type must be application/json"}
+	}
+	return request, err
+}
+
+// decodeBody reads r's body, maxCreateBody at most, into v as one JSON object naming
+// only v's fields and followed by nothing; one with nothing in it is io.EOF.
+func decodeBody(r *http.Request, v any) error {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxCreateBody+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxCreateBody {
+		return &requestBodyError{status: http.StatusRequestEntityTooLarge, code: "request_too_large", message: "Request body is too large"}
+	}
+	if data = bytes.TrimSpace(data); len(data) > 0 && data[0] != '{' {
+		return errors.New("body is not a JSON object")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	var request sessionRequest
-	if err := decoder.Decode(&request); err != nil {
-		return sessionRequest{}, fmt.Errorf("body is not a session request: %w", err)
+	if err := decoder.Decode(v); err != nil {
+		return err
 	}
-	if decoder.More() {
-		return sessionRequest{}, fmt.Errorf("body carries more than one JSON value")
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("body carries more than one JSON object")
 	}
-	return request, nil
+	return nil
 }
 
 // unwrapRefusal drops the sentinel prefix so the reason reaches the caller without

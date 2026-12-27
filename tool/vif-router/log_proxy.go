@@ -6,8 +6,19 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"time"
 )
+
+// keepHeaders leaves of a forwarded request's headers those its service reads: what else
+// a player sent, a cookie, a credential or an address, is not that service's.
+func keepHeaders(out http.Header, read ...string) {
+	for name := range out {
+		if !slices.Contains(read, name) {
+			delete(out, name)
+		}
+	}
+}
 
 func newLogStreamProxy(target *url.URL, logger *slog.Logger) *httputil.ReverseProxy {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -30,6 +41,7 @@ func newLogStreamProxy(target *url.URL, logger *slog.Logger) *httputil.ReversePr
 			request.Out.URL.RawPath = target.RawPath
 			request.Out.URL.RawQuery = target.RawQuery
 			request.Out.Host = target.Host
+			keepHeaders(request.Out.Header, "Accept", "Last-Event-Id")
 		},
 		Transport:     transport,
 		FlushInterval: -1,

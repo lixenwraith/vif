@@ -54,11 +54,11 @@ follow no redirect. See
 
 | Request | Result |
 |---|---|
-| `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one is a `400`. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. An address's attempts are counted apart, 20 a minute whatever came of them, before its sign-in is asked about, and a full fleet is answered from the reading a list is. |
+| `POST /vif/api/sessions` with an empty body, `{}`, or `{"players":N,"bots":K,"log_level":"info","scenario":"td","size":"160x48"}` | `201` and one created session. Those five fields are the whole of what a caller may choose; an omitted one takes the deployment default (no bots), an unknown one, or anything past the object, is a `400`, on the operator's routes too. `429 create_budget` once the caller's address has created `-client-creates` sessions in one `-first-join` window, or its signed-in account `-account-creates` (Admission, below), its `Retry-After` the seconds left; a refused request or a full fleet spends none. An address's attempts are counted apart, 20 a minute whatever came of them, before its sign-in is asked about, and a full fleet is answered from the reading a list is. |
 | `GET /vif/api/sessions` | `200` and `{ "sessions": [...], "limits": {...} }` for every session whose pod has not exited and, after them, the public routed games (Doors, below), the oldest first, 100 of them: `next`, where more follow, is what `?after=<next>` asks the following page by, which holds routed games alone, and `?limit=N` asks for 1 to 200 a page. One reading answers every request for 2 s, encoded once for each second of its age, its `expires_in` counted down to each by whole seconds, and a create discards it. `create_wait_s`, beside them, is the seconds until the caller's address may create again, `0` while it may now; an account's own budget is said by the create it refuses. The response is `private, no-store`. |
 | `GET /healthz` | Process liveness. |
 | `GET /readyz` | Verifies that the current token can reach the Kubernetes API. |
-| `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte. An unavailable upstream returns `503 log_stream_unavailable`. One address, an IPv6 one's /64, holds four streams at once, `429 log_streams` past them, and each is charged to the router's ceiling (below), 88 KiB and two descriptors, `503 router_full` where it has no room. |
+| `GET /vif/api/logs` | Proxies the loopback LogWisp SSE response byte-for-byte, asking for it with the caller's `Accept` and `Last-Event-ID` alone. An unavailable upstream returns `503 log_stream_unavailable`. One address, an IPv6 one's /64, holds four streams at once, `429 log_streams` past them, and each is charged to the router's ceiling (below), 88 KiB and two descriptors, `503 router_full` where it has no room. |
 | `HEAD /vif/api/logs` | `200` and the stream's headers, answered here: upstream refuses a HEAD on the stream path, and a probe should not open a stream. Only the `GET` reports upstream availability. |
 | `GET /vif/ws/<session-id>` | `101` and one browser participant, whose socket this router terminates and splices to the resolved pod's game port or a published door (Doors, below), or one spectator, which it feeds itself (Spectators, below). Published only where `-web-origin` is set; elsewhere `501 web_route_not_configured`. |
 
@@ -309,8 +309,9 @@ router ends TLS itself; with `-route-selfsign` each session's `door_fingerprint`
 what a dial pins, so a machine with no root certificates still joins privately.
 
 With `-identity-url` and `-introspect-url` the router publishes the identity
-service's routes (`/vif/api/auth/*`, byte for byte, the player's address in
-`-client-address-header`) and, in the exchange above, asks the service which account
+service's routes (`/vif/api/auth/*`: the path and body as sent, 4 KiB at most, a path
+spelled in escapes none of them; of the headers those the service reads, `Content-Type`,
+`Authorization` and `Cookie`, and the player's address in `-client-address-header`) and, in the exchange above, asks the service which account
 a sign-in names: the token a native dial sent over TLS (`sign_in` in its answer) or
 the `vif_sign_in` cookie the upgrade of the site's own page carried, the page of
 `-web-origin`'s first entry; an origin listed after it signs in by no cookie. The

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -67,6 +68,33 @@ func TestLogProxyPreservesResponse(t *testing.T) {
 		}
 	}
 }
+
+// TestALogStreamIsAskedForWithNothingOfThePlayers: LogWisp is sent what an event stream
+// is asked for by, and no cookie, credential or address of the player's.
+func TestALogStreamIsAskedForWithNothingOfThePlayers(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		r.Header.Del("Connection") // the router's own, a stream's connection being pooled for no other
+		seen <- r.Header
+	}))
+	defer upstream.Close()
+	request := httptest.NewRequest(http.MethodGet, "/vif/api/logs", nil)
+	wanted := http.Header{"Accept": {"text/event-stream"}, "Last-Event-Id": {"41"}}
+	for name, value := range wanted {
+		request.Header[name] = value
+	}
+	for _, name := range playersHeaders {
+		request.Header.Set(name, "198.51.100.1")
+	}
+	proxyTestServer(t, upstream.URL+"/stream").ServeHTTP(httptest.NewRecorder(), request)
+	if got := <-seen; !reflect.DeepEqual(got, wanted) {
+		t.Fatalf("LogWisp was sent %v, want %v", got, wanted)
+	}
+}
+
+// playersHeaders are headers a player's request may carry that no loopback service reads.
+var playersHeaders = []string{"Authorization", "Cookie", "X-Real-IP", "X-Forwarded-For", "Forwarded", "Referer",
+	"Origin", "User-Agent", "Upgrade", "X-Other"}
 
 func TestLogProxyRejectsOtherMethods(t *testing.T) {
 	server := proxyTestServer(t, "http://127.0.0.1:1/stream")

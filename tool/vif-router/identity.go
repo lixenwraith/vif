@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,13 +19,15 @@ import (
 	"github.com/lixenwraith/auth/token"
 )
 
-// authPrefix is the route the identity service answers through the router, byte
-// for byte; introspectTimeout bounds the router's one question per account ticket.
+// authPrefix is the route the identity service answers through the router, and
+// identityBodyMax the longest body it takes; introspectTimeout bounds the router's
+// one question per account ticket.
 const (
 	authPrefix        = "/vif/api/auth/"
 	signInCookie      = "vif_sign_in"
 	introspectTimeout = 2 * time.Second
 	introspectReply   = 4 << 10
+	identityBodyMax   = 4 << 10
 )
 
 // identityClient is the router's two uses of the identity service: the forward of
@@ -71,16 +74,17 @@ func newIdentityClient(forwardURL, introspectURL string, logger *slog.Logger) (*
 		// address is written here, past the headers the request's Connection removes.
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = target.Scheme, target.Host, target.Host
-			if c.clientHeader == "" {
-				return
-			}
-			r.Out.Header.Del(c.clientHeader)
+			keepHeaders(r.Out.Header, "Content-Type", "Authorization", "Cookie")
 			if from, ok := r.In.Context().Value(forwardedFor{}).(string); ok {
 				r.Out.Header.Set(c.clientHeader, from)
 			}
 		},
 		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if errors.As(err, new(*http.MaxBytesError)) {
+				writeAPIError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request body is too large")
+				return
+			}
 			logger.Warn("identity service unavailable", "error", err)
 			w.Header().Set("Cache-Control", "no-store")
 			writeAPIError(w, http.StatusServiceUnavailable, "accounts_unavailable", "The account service is unavailable")
@@ -140,10 +144,16 @@ func (s *apiServer) serveAccounts(c *identityClient) {
 	}
 }
 
-// handleAuth forwards one request to the identity service byte for byte, with the
-// player's address in the header the service believes from the router alone, so
-// its budgets count the player and not the router.
+// handleAuth forwards one request to the identity service, its path and body as sent,
+// with the player's address in the header the service believes from the router alone,
+// so its budgets count the player and not the router. A path spelled in escapes names
+// none of the service's routes, and could name another once decoded.
 func (s *apiServer) handleAuth(w http.ResponseWriter, r *http.Request) {
+	if r.URL.EscapedPath() != r.URL.Path {
+		writeAPIError(w, http.StatusNotFound, "not_found", "No such route")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, identityBodyMax)
 	if from := s.clientAddr(r); from != nil {
 		if host, _, err := net.SplitHostPort(from.String()); err == nil {
 			r = r.WithContext(context.WithValue(r.Context(), forwardedFor{}, host))

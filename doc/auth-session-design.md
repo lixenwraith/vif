@@ -70,7 +70,7 @@ own design is in [its repository](https://github.com/lixenwraith/identity).
   their revocation, and one loopback question for the router, which account does
   this token name. Generic, so chess can adopt it as its account service in a
   session of its own, and the game binary never names a database driver. The router
-  forwards `/vif/api/auth/` to it byte for byte, as it forwards the log stream.
+  forwards `/vif/api/auth/` to it, path and body as sent, as it forwards the log stream.
 - **D9. The store is PostgreSQL 18 in a FreeBSD jail**, reached from the guest the
   router runs in over the host's internal network, by a role that may reach the
   service's database alone, with SCRAM-SHA-256 and TLS on the hop, backed up by
@@ -158,7 +158,7 @@ What each surface checks, and what it trusts:
   carries a sign-in, per account (`-account-creates`): a bearer a native run sends
   to an https site alone, or the page's cookie. `GET /vif/api/keys` is public, the
   key the router's tickets verify under. `/vif/api/auth/*` is the identity service's,
-  forwarded byte for byte with the player's address. `network.RequestSession` shows
+  forwarded as sent, with the headers it reads and the player's address. `network.RequestSession` shows
   a refusal's message.
 - **The browser route**, `wss://<site>/vif/ws/<session-id>` (`handleSessionSocket`):
   the method, the id's syntax, the upgrade and an `Origin` that `-web-origin`
@@ -741,8 +741,8 @@ to wait.
   the SQL, the schema migrations and the backup script. A deployment too small for a
   jail gives it `-store-file` instead: one JSON file under its state directory, the
   same operator commands, the same routes to the router.
-- The router forwards `/vif/api/auth/` byte for byte (`log_proxy.go`'s shape) with
-  the player's address in `-client-address-header`, and asks introspection once per
+- The router forwards `/vif/api/auth/`, its path and body as sent and of its headers
+  those the service reads, with the player's address in `-client-address-header`, and asks introspection once per
   account ticket. A page's sign-in is a cookie scoped to `/vif/`, which the
   `/vif/ws/` upgrade carries, and the router mints from a cookie only on an upgrade
   whose `Origin` is the site's, the first `-web-origin` lists.
