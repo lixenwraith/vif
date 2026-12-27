@@ -283,11 +283,12 @@ func parsePrefixes(list string) ([]netip.Prefix, error) {
 	return out, nil
 }
 
-// createDeadline is how long a create's response may take: the four Kubernetes
-// requests it makes before its readiness wait (two lists, the Job and its Service),
-// that wait, and a margin. An HTTP deadline inside them loses a ready session's 201.
+// createDeadline is how long a create's response may take: the reading of the fleet
+// ahead of it, the four Kubernetes requests it makes before its readiness wait (two
+// lists, the Job and its Service), that wait, and a margin. An HTTP deadline inside
+// them loses a ready session's 201.
 func createDeadline(cfg runtimeConfig) time.Duration {
-	return cfg.Allocator.ReadyTimeout + 4*cfg.RequestTimeout + 10*time.Second
+	return listTimeout + cfg.Allocator.ReadyTimeout + 4*cfg.RequestTimeout + 10*time.Second
 }
 
 // readVariables gives each flag the command line leaves out its variable,

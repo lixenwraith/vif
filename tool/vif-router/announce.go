@@ -354,7 +354,12 @@ func (s *apiServer) handleOperatorSessions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	req.sessionRequest.held = req.Hold
-	created, err := s.allocator.createSession(r.Context(), req.sessionRequest)
+	read, _, err := s.fleet(r.Context())
+	if err != nil {
+		s.writeCreateError(w, err)
+		return
+	}
+	created, err := s.allocator.createSession(r.Context(), req.sessionRequest, read.limits)
 	if err != nil {
 		s.writeCreateError(w, err)
 		return

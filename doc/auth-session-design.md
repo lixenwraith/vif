@@ -671,7 +671,10 @@ at the router, whose tables hold eight keys for each player its ceiling carries
   and the address's charge is given back, so a player behind a shared address is
   held to its own budget.
 - **Creates**: `-client-creates` per address and `-account-creates` per account, each
-  a `-first-join` window; a refused or full-fleet request spends none.
+  a `-first-join` window; a refused or full-fleet request spends none. An address's
+  attempts are budgeted apart and never given back, `NetworkAdmitBurst` a
+  `NetworkAdmitWindow`, before the identity service is asked whose the sign-in is, and a
+  full fleet is answered from the reading its list requests share.
 - **At a pod**: every dial arrives from the node's address, so a pod run with
   `-admit ticket` spends no address budget and charges the ticket's subject, the
   player the router named; a pass, a participant's own redial, spends none.

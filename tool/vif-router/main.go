@@ -172,7 +172,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	// before the router listens and again as it runs.
 	node := newResources(int64(cfg.Allocator.Carry)<<20, cfg.Allocator.Tunnels, logger)
 	node.whole, node.tunnels, node.room = whole, tunnels, room
-	node.budgets = []*network.AdmissionLimiter{joins, handler.creates}
+	node.budgets = []*network.AdmissionLimiter{joins, handler.creates, handler.attempts}
 	node.settle()
 	server := &http.Server{
 		Addr:              cfg.Listen,

@@ -190,7 +190,8 @@ func TestAnOperatorsHeldSessionWaitsItsLifeForAGuest(t *testing.T) {
 	}
 	cfg := testAllocatorConfig(t)
 	cfg.Workload.Lifetime = 15 * time.Minute
-	workload, err := newAllocator(&fakeKube{}, fakeHealth{}, cfg).resolve(sessionRequest{held: true})
+	controller := newAllocator(&fakeKube{}, fakeHealth{}, cfg)
+	workload, err := controller.resolve(sessionRequest{held: true}, controller.limits())
 	if err != nil || workload.FirstJoin != "15m0s" {
 		t.Fatalf("a held session waits %s for its first guest (%v), want its 15m0s of life", workload.FirstJoin, err)
 	}

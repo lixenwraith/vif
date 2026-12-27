@@ -302,14 +302,14 @@ func TestTheSiteLeadsTheOriginsTheBrowserRouteAnswers(t *testing.T) {
 	}
 }
 
-// TestACreatesDeadlineOutlastsItsRequestsAndItsWait: a create's HTTP deadline holds
-// its four Kubernetes requests at their longest and its readiness wait, whatever
-// -kube-timeout is set to.
+// TestACreatesDeadlineOutlastsItsRequestsAndItsWait: a create's HTTP deadline holds the
+// reading of the fleet ahead of it, its four Kubernetes requests at their longest and
+// its readiness wait, whatever -kube-timeout is set to.
 func TestACreatesDeadlineOutlastsItsRequestsAndItsWait(t *testing.T) {
 	for _, request := range []time.Duration{10 * time.Second, 16 * time.Second, time.Minute} {
 		var cfg runtimeConfig
 		cfg.RequestTimeout, cfg.Allocator.ReadyTimeout = request, 75*time.Second
-		if got, least := createDeadline(cfg), 75*time.Second+4*request; got <= least {
+		if got, least := createDeadline(cfg), listTimeout+75*time.Second+4*request; got <= least {
 			t.Errorf("at -kube-timeout %s the deadline is %s, inside the %s a create may take", request, got, least)
 		}
 	}

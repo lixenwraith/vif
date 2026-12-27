@@ -49,7 +49,7 @@ const logStreamCost, logStreamsEach = 88 << 10, 4
 const routedPage, routedPageMax = 100, 200
 
 type sessionAllocator interface {
-	createSession(context.Context, sessionRequest) (session, error)
+	createSession(context.Context, sessionRequest, fleetLimits) (session, error)
 	listSessions(context.Context) ([]session, error)
 	sessionsRoom(context.Context) (int, error)
 	routeSession(context.Context, string, network.AdmissionKind) (string, error)
@@ -74,6 +74,7 @@ type apiServer struct {
 	accounts     *identityClient           // the identity service, forwarded to and asked; nil publishes no accounts
 	unattributed atomic.Bool               // warned once that the edge sent no address
 	creates      *network.AdmissionLimiter // per address, and per account under its own burst
+	attempts     *network.AdmissionLimiter // per address, a create's asking, never given back
 	accountBurst int
 	held         *holds     // the connections each session carries, both routes'; nil counts none
 	announcer    *announcer // tells the sessions an operator's word; nil where no ticket key signs an order
@@ -131,7 +132,8 @@ type apiErrorResponse struct {
 func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL *url.URL, cfg allocatorConfig,
 	held *holds, joins *network.AdmissionLimiter) *apiServer {
 	server := &apiServer{cfg: cfg, allocator: allocator, log: logger, mux: http.NewServeMux(),
-		clientHeader: cfg.ClientAddressHeader, held: held}
+		clientHeader: cfg.ClientAddressHeader, held: held,
+		attempts: network.NewSiteLimiter(parameter.NetworkAdmitWindow, parameter.NetworkAdmitBurst, keysMin)}
 	server.logs.from = make(map[string]int)
 	if logStreamURL != nil {
 		server.logProxy = newLogStreamProxy(logStreamURL, logger)
@@ -310,14 +312,28 @@ func (s *apiServer) handleSessions(w http.ResponseWriter, r *http.Request) {
 				"Request body must be a JSON object naming only players, bots, log_level, scenario and size")
 			return
 		}
+		// Counted whatever comes of it, ahead of what an attempt costs: a question to the
+		// identity service, a reading of the fleet, a wait on createMu.
+		from := s.clientAddr(r)
+		if s.attempts.Admit(from) != nil {
+			refuseCreate(w, s.attempts.Wait(from), "This address has asked for as many sessions as it may for now; try again later")
+			return
+		}
+		read, _, err := s.fleet(r.Context())
+		if err == nil && read.limits.SessionsRoom == 0 {
+			err = errFleetFull
+		}
+		if err != nil {
+			s.writeCreateError(w, err)
+			return
+		}
 		key, holder := s.creator(r)
 		if err := s.admitCreate(key); err != nil {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, seconds(s.creates.WaitKey(key)))))
-			writeAPIError(w, http.StatusTooManyRequests, "create_budget",
+			refuseCreate(w, s.creates.WaitKey(key),
 				"This "+holder+" has created as many sessions as it may for now; join one or try again later")
 			return
 		}
-		created, err := s.allocator.createSession(r.Context(), request)
+		created, err := s.allocator.createSession(r.Context(), request, read.limits)
 		if err != nil {
 			// Charged first, so one creator has one create under way; a refused one
 			// started nothing and is given back, so a full fleet's retries cost none.
@@ -629,6 +645,12 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 	// router shutdown still cancel the upstream request.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	s.logProxy.ServeHTTP(w, r)
+}
+
+// refuseCreate turns away a create past a budget, which has wait left to run.
+func refuseCreate(w http.ResponseWriter, wait time.Duration, message string) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, seconds(wait))))
+	writeAPIError(w, http.StatusTooManyRequests, "create_budget", message)
 }
 
 func (s *apiServer) writeCreateError(w http.ResponseWriter, err error) {

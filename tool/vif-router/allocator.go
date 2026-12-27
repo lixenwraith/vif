@@ -410,10 +410,9 @@ func (a *allocator) botsRefused(most int, workload workloadConfig, scenarioMax i
 // choice keeps the default, moved into the scenario's player range; one outside what
 // the operator opened or the scenario plays is refused rather than clamped, because
 // a session quietly given a different roster than the one it asked for is worse than
-// a request the caller can correct.
-func (a *allocator) resolve(req sessionRequest) (workloadConfig, error) {
+// a request the caller can correct. limits are the ones a list named the caller.
+func (a *allocator) resolve(req sessionRequest, limits fleetLimits) (workloadConfig, error) {
 	workload := a.cfg.Workload
-	limits := a.limits()
 	if req.Scenario != "" {
 		if !slices.Contains(limits.Scenarios, req.Scenario) {
 			return workloadConfig{}, fmt.Errorf("%w: scenario must be one of %s",
@@ -476,8 +475,8 @@ func (a *allocator) resolve(req sessionRequest) (workloadConfig, error) {
 	return workload, nil
 }
 
-func (a *allocator) createSession(ctx context.Context, req sessionRequest) (session, error) {
-	workload, err := a.resolve(req)
+func (a *allocator) createSession(ctx context.Context, req sessionRequest, limits fleetLimits) (session, error) {
+	workload, err := a.resolve(req, limits)
 	if err != nil {
 		return session{}, err
 	}

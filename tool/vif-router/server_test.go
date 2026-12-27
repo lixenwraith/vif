@@ -18,6 +18,7 @@ import (
 
 	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -25,31 +26,43 @@ type fakeSessionAllocator struct {
 	created   session
 	sessions  []session
 	requested sessionRequest
+	given     fleetLimits // what the last create was held to
+	creates   int
 	bounds    fleetLimits
+	limitsAsk int // walks of the scenario volume, which limits is
 	podIP     string
 	createErr error
 	listErr   error
 	readyErr  error
 	routeErr  error
 	lists     int
-	room      int          // what a create is checked against
+	full      bool         // no room for a create
 	kept      string       // the session it keeps standing
 	starting  atomic.Int32 // lookups left that find the kept one being made anew
 }
 
-func (f *fakeSessionAllocator) createSession(_ context.Context, req sessionRequest) (session, error) {
-	f.requested = req
+func (f *fakeSessionAllocator) createSession(_ context.Context, req sessionRequest, bounds fleetLimits) (session, error) {
+	f.creates++
+	f.requested, f.given = req, bounds
 	return f.created, f.createErr
 }
 
-func (f *fakeSessionAllocator) limits() fleetLimits { return f.bounds }
+func (f *fakeSessionAllocator) limits() fleetLimits {
+	f.limitsAsk++
+	return f.bounds
+}
 
 func (f *fakeSessionAllocator) listSessions(context.Context) ([]session, error) {
 	f.lists++
 	return slices.Clone(f.sessions), f.listErr // each reading its own, as the allocator's is
 }
 
-func (f *fakeSessionAllocator) sessionsRoom(context.Context) (int, error) { return f.room, nil }
+func (f *fakeSessionAllocator) sessionsRoom(context.Context) (int, error) {
+	if f.full {
+		return 0, nil
+	}
+	return 1, nil
+}
 
 func (f *fakeSessionAllocator) ready(context.Context) error { return f.readyErr }
 
@@ -140,7 +153,7 @@ func TestGetSessionsAlwaysReturnsArray(t *testing.T) {
 
 	want := `{"sessions":[],"limits":{"players_max":4,"players_default":4,"bots_max":0,` +
 		`"log_levels":["info"],"log_level_default":"info","size_default":"first","scenarios":["fighter"],` +
-		`"sessions_max":0,"sessions_room":0,"doors":0,"doors_max":0,"spectators_max":0,` +
+		`"sessions_max":0,"sessions_room":1,"doors":0,"doors_max":0,"spectators_max":0,` +
 		`"carried":0,"carried_max":0,"players_room":0,"spectators_room":0},"create_wait_s":0}`
 	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != want {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
@@ -284,6 +297,116 @@ func TestSessionCreationIsBudgetedPerAddress(t *testing.T) {
 		}
 		if after, _ := strconv.Atoi(response.Header().Get("Retry-After")); tc.want == http.StatusTooManyRequests && (after < 1 || after > 90) {
 			t.Errorf("request %d was told to wait %q, want the window's seconds left", i+1, response.Header().Get("Retry-After"))
+		}
+	}
+}
+
+// TestACreatesAttemptsAreCountedPerAddress: an address asks for so many creates a
+// minute whatever came of them, and one past it is refused as a spent create is,
+// before the identity service is asked whose its sign-in is; another address's are its
+// own, and a deployment with no client address counts none.
+func TestACreatesAttemptsAreCountedPerAddress(t *testing.T) {
+	var asked atomic.Int32
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte(`{"account":null}`))
+	}))
+	t.Cleanup(service.Close)
+	accounts, err := newIdentityClient(service.URL, service.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := func(header string) *apiServer {
+		api := newAPIServer(&fakeSessionAllocator{createErr: errFleetFull}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil,
+			allocatorConfig{Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: header, ClientCreates: 1, AccountCreates: 1}, nil, nil)
+		api.accounts = accounts
+		return api
+	}
+	create := func(api *apiServer, player string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
+		request.Header.Set("X-Real-IP", player)
+		request.Header.Set("Authorization", "Bearer "+signIn())
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	named, unnamed := server("X-Real-IP"), server("")
+	for i := range parameter.NetworkAdmitBurst {
+		if got := create(named, "192.0.2.1"); got.Code != http.StatusServiceUnavailable {
+			t.Fatalf("attempt %d answered %d, want the full fleet's", i+1, got.Code)
+		}
+	}
+	before := asked.Load()
+	past := create(named, "192.0.2.1")
+	after, _ := strconv.Atoi(past.Header().Get("Retry-After"))
+	if past.Code != http.StatusTooManyRequests || !strings.Contains(past.Body.String(), `"code":"create_budget"`) || after < 1 || after > 60 {
+		t.Fatalf("an attempt past the address's answered %d, Retry-After %d: %s", past.Code, after, past.Body)
+	}
+	if asked.Load() != before {
+		t.Fatal("the identity service was asked about an attempt past the address's")
+	}
+	if other := create(named, "192.0.2.2"); other.Code != http.StatusServiceUnavailable {
+		t.Fatalf("another address's first attempt answered %d", other.Code)
+	}
+	for range parameter.NetworkAdmitBurst + 1 {
+		if got := create(unnamed, "192.0.2.1"); got.Code != http.StatusServiceUnavailable {
+			t.Fatalf("an attempt where no client address is named answered %d", got.Code)
+		}
+	}
+}
+
+// TestAFullFleetIsAnsweredFromItsReading: a create the last reading of the fleet has no
+// room for is refused by it, no create begun and no budget spent.
+func TestAFullFleetIsAnsweredFromItsReading(t *testing.T) {
+	backend := &fakeSessionAllocator{created: session{ID: "abc"}, full: true}
+	api := newAPIServer(backend, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, allocatorConfig{
+		Workload: workloadConfig{FirstJoin: "90s"}, ClientAddressHeader: "X-Real-IP", ClientCreates: 1,
+	}, nil, nil)
+	create := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/vif/api/sessions", nil)
+		request.Header.Set("X-Real-IP", "192.0.2.1")
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	for range 2 {
+		if got := create(); got.Code != http.StatusServiceUnavailable || !strings.Contains(got.Body.String(), `"code":"fleet_full"`) {
+			t.Fatalf("a create in a full fleet answered %d %s", got.Code, got.Body)
+		}
+	}
+	if backend.creates != 0 || backend.lists != 1 {
+		t.Fatalf("two creates in a full fleet began %d and read the fleet %d times; want none begun and one reading", backend.creates, backend.lists)
+	}
+	backend.full = false
+	api.forgetFleet()
+	if got := create(); got.Code != http.StatusCreated {
+		t.Fatalf("the address's create once the fleet had room answered %d; want its budget unspent", got.Code)
+	}
+}
+
+// TestACreateIsHeldToTheReadingAListShows: a create, an operator's too, is held to the
+// limits the last reading of the fleet named, walking the scenario volume no second
+// time, and one whose reading failed is Kubernetes's to answer for, none begun.
+func TestACreateIsHeldToTheReadingAListShows(t *testing.T) {
+	for _, path := range []string{"/vif/api/sessions", "/admin/sessions"} {
+		backend := &fakeSessionAllocator{bounds: fleetLimits{PlayersMax: 7}}
+		api := testServer(backend)
+		ask := func(method, path string) *httptest.ResponseRecorder {
+			request := httptest.NewRequest(method, path, nil)
+			request.RemoteAddr = "127.0.0.1:4000"
+			response := httptest.NewRecorder()
+			api.ServeHTTP(response, request)
+			return response
+		}
+		ask(http.MethodGet, "/vif/api/sessions")
+		if got := ask(http.MethodPost, path); got.Code != http.StatusCreated || backend.given.PlayersMax != 7 || backend.limitsAsk != 1 {
+			t.Errorf("a create at %s answered %d, held to %d players after %d walks of the volume; want the list's 7 and its one walk",
+				path, got.Code, backend.given.PlayersMax, backend.limitsAsk)
+		}
+		backend.listErr = errors.New("list Jobs: refused")
+		if got := ask(http.MethodPost, path); got.Code != http.StatusBadGateway ||
+			!strings.Contains(got.Body.String(), `"code":"kubernetes_error"`) || backend.creates != 1 {
+			t.Errorf("a create at %s whose reading failed answered %d %s with %d begun", path, got.Code, got.Body, backend.creates)
 		}
 	}
 }
