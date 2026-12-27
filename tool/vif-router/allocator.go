@@ -30,6 +30,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/probe"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 var (
@@ -772,7 +773,7 @@ func (a *allocator) listSessions(ctx context.Context) ([]session, error) {
 					state = observed
 					state.ExpiresIn = expiresIn(observed.ExpiresIn, item.job, now)
 				} else {
-					state.Reason = "health unavailable: " + probeErr.Error()
+					state.Reason = link.PlainLine("health unavailable: "+probeErr.Error(), link.PlainLineMax)
 				}
 				// A pod being deleted takes nobody new and drains until it exits, by the
 				// deadline its deletion set at the latest, whatever it said last.

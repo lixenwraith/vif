@@ -366,6 +366,13 @@ func TestACreatesAttemptsAreCountedPerAddress(t *testing.T) {
 	if asked.Load() != before {
 		t.Fatal("the identity service was asked about an attempt past the address's")
 	}
+	list, listed := httptest.NewRequest(http.MethodGet, "/vif/api/sessions", nil), httptest.NewRecorder()
+	list.Header.Set("X-Real-IP", "192.0.2.1")
+	named.ServeHTTP(listed, list)
+	var said sessionsResponse
+	if err := json.Unmarshal(listed.Body.Bytes(), &said); err != nil || said.CreateWait < 1 || said.CreateWait > 60 {
+		t.Fatalf("the list tells an address past its attempts to wait %d s, %v", said.CreateWait, err)
+	}
 	if other := create(named, "192.0.2.2"); other.Code != http.StatusServiceUnavailable {
 		t.Fatalf("another address's first attempt answered %d", other.Code)
 	}

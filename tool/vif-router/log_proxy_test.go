@@ -71,15 +71,18 @@ func TestLogProxyPreservesResponse(t *testing.T) {
 }
 
 // TestALogStreamIsAskedForWithNothingOfThePlayers: LogWisp is sent what an event stream
-// is asked for by, and no cookie, credential or address of the player's.
+// is asked for by, and no cookie, credential, address or body of the player's.
 func TestALogStreamIsAskedForWithNothingOfThePlayers(t *testing.T) {
 	seen := make(chan http.Header, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if body, _ := io.ReadAll(r.Body); len(body) != 0 {
+			t.Errorf("LogWisp was sent a body of %q", body)
+		}
 		r.Header.Del("Connection") // the router's own, a stream's connection being pooled for no other
 		seen <- r.Header
 	}))
 	defer upstream.Close()
-	request := httptest.NewRequest(http.MethodGet, "/vif/api/logs", nil)
+	request := httptest.NewRequest(http.MethodGet, "/vif/api/logs", strings.NewReader("a player's words"))
 	wanted := http.Header{"Accept": {"text/event-stream"}, "Last-Event-Id": {"41"}}
 	for name, value := range wanted {
 		request.Header[name] = value
@@ -326,6 +329,15 @@ func TestAnAddressHoldsItsShareOfTheLogStreamsAndEachIsCharged(t *testing.T) {
 	whole.bound(logStreamsShare*(streaming+logStreamCost)-1, 0)
 	if past := open("10.0.0.3"); past.StatusCode != http.StatusServiceUnavailable || whole.used.Load() != streaming {
 		t.Fatalf("a stream past the streams' share of the ceiling answered %d", past.StatusCode)
+	}
+	whole.bound(logStreamsShare*(streaming+logStreamCost), 0) // the ended stream's place among them given back
+	if last := open("10.0.0.3"); last.StatusCode != http.StatusOK {
+		t.Fatalf("the last stream of the streams' share answered %d", last.StatusCode)
+	}
+	streaming = whole.used.Load()
+	whole.bound(1<<30, logStreamsShare*2*(streaming/logStreamCost+1)-1)
+	if past := open("10.0.0.3"); past.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("a stream past the streams' share of the descriptors answered %d", past.StatusCode)
 	}
 	whole.bound(1<<30, 0)
 	if _, ok := whole.charge(1<<30-streaming, 0); !ok {

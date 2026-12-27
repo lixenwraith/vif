@@ -42,6 +42,7 @@ func newLogStreamProxy(target *url.URL, logger *slog.Logger) *httputil.ReversePr
 			request.Out.URL.RawQuery = target.RawQuery
 			request.Out.Host = target.Host
 			keepHeaders(request.Out.Header, "Accept", "Last-Event-Id")
+			request.Out.Body, request.Out.ContentLength = nil, 0
 		},
 		Transport:     transport,
 		FlushInterval: -1,

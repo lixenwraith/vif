@@ -291,7 +291,8 @@ func (s *apiServer) handleSessions(w http.ResponseWriter, r *http.Request) {
 		// The address's budget alone: a list is read every few seconds, too often to
 		// ask the identity service whose a sign-in is, so an account's own budget is
 		// said by the create it refuses.
-		wait := seconds(s.creates.Wait(s.clientAddr(r)))
+		from := s.clientAddr(r)
+		wait := seconds(max(s.creates.Wait(from), s.attempts.Wait(from)))
 		w.Header().Set("Cache-Control", "private, no-store")
 		if !paged {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -643,7 +644,10 @@ func (s *apiServer) handleLogs(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusTooManyRequests, "log_streams", "This address has as many log streams open as it may")
 		return
 	}
-	charged, ok := func() {}, s.ceiling == nil || (s.logs.open+1)*logStreamCost <= s.ceiling.max.Load()/logStreamsShare
+	charged, ok, held := func() {}, true, s.logs.open+1
+	if c := s.ceiling; c != nil { // a share of both its bounds, a stream's connection and LogWisp's
+		ok = held*logStreamCost <= c.max.Load()/logStreamsShare && 2*held <= c.files.Load()/logStreamsShare
+	}
 	if ok {
 		charged, ok = s.ceiling.charge(logStreamCost, 1)
 	}
@@ -734,9 +738,8 @@ type requestBodyError struct {
 
 func (e *requestBodyError) Error() string { return e.message }
 
-// parseCreateRequest reads the optional session choices. An empty body and `{}` are
-// both the deployment default, which is what every caller sent before there was
-// anything to choose; an unknown field is refused rather than ignored, so a caller
+// parseCreateRequest reads the optional session choices. An empty body and `{}` are both
+// the deployment default; an unknown field is refused rather than ignored, so a caller
 // misspelling one is told instead of silently served a default.
 func parseCreateRequest(r *http.Request) (sessionRequest, error) {
 	var request sessionRequest

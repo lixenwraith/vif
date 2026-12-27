@@ -19,6 +19,7 @@ import (
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/probe"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 type fakeKube struct {
@@ -362,6 +363,24 @@ func TestADrainingSessionIsListedEndingWithItsDeadline(t *testing.T) {
 			t.Errorf("a %s pod being deleted is listed %+v, routable %t; want it draining, taking nobody, ending in %s",
 				reported.Phase, st, sessions[0].Routable, want)
 		}
+	}
+}
+
+// TestAReportNobodyCanReadIsListedInOneLine: why a pod's report could not be read quotes
+// it, and reaches the listing as one line within its bound.
+func TestAReportNobodyCanReadIsListedInOneLine(t *testing.T) {
+	controller := newAllocator(&fakeKube{}, fakeHealth{state: sessionHealth{Live: true, Ready: true}}, testAllocatorConfig(t))
+	if _, err := controller.createSession(t.Context(), sessionRequest{}, controller.limits()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := parseHealth([]byte(strings.Repeat("x", maxHealthResponse)))
+	controller.health = fakeHealth{err: err}
+	sessions, err := controller.listSessions(t.Context())
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("listed %+v, %v", sessions, err)
+	}
+	if why := sessions[0].State.Reason; len(why) > link.PlainLineMax || !strings.HasPrefix(why, "health unavailable: ") {
+		t.Errorf("a report nobody can read is listed by a reason of %d bytes, %.60q", len(why), why)
 	}
 }
 
