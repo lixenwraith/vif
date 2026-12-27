@@ -34,7 +34,13 @@ type identityClient struct {
 	introspect *url.URL
 	http       *http.Client
 	log        *slog.Logger
+	// clientHeader is the header the forward names the player's address in; empty
+	// where the deployment's edge names none.
+	clientHeader string
 }
+
+// playerAddr keys the player's address in a forwarded request's context.
+type playerAddr struct{}
 
 // account is what introspection names for a live sign-in: the ticket's subject
 // (acct:<id>) and the name the coordinator copies onto the roster.
@@ -61,9 +67,17 @@ func newIdentityClient(forwardURL, introspectURL string, logger *slog.Logger) (*
 	c := &identityClient{introspect: asked, log: logger,
 		http: &http.Client{Transport: transport, Timeout: introspectTimeout}}
 	c.forward = &httputil.ReverseProxy{
-		// The path stays as the player sent it; the service answers the prefix alone.
+		// The path stays as the player sent it; the service answers the prefix alone. The
+		// address is written here, past the headers the request's Connection removes.
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = target.Scheme, target.Host, target.Host
+			if c.clientHeader == "" {
+				return
+			}
+			r.Out.Header.Del(c.clientHeader)
+			if from, ok := r.In.Context().Value(playerAddr{}).(string); ok {
+				r.Out.Header.Set(c.clientHeader, from)
+			}
 		},
 		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -119,6 +133,7 @@ func (s *apiServer) serveAccounts(c *identityClient) {
 		return
 	}
 	s.accounts = c
+	c.clientHeader = s.clientHeader
 	s.mux.HandleFunc(authPrefix, s.handleAuth)
 	if s.ws != nil {
 		s.ws.route.accounts = c
@@ -129,13 +144,9 @@ func (s *apiServer) serveAccounts(c *identityClient) {
 // player's address in the header the service believes from the router alone, so
 // its budgets count the player and not the router.
 func (s *apiServer) handleAuth(w http.ResponseWriter, r *http.Request) {
-	if s.clientHeader != "" {
-		from := s.clientAddr(r) // read before the header goes: it is where the edge wrote it
-		r.Header.Del(s.clientHeader)
-		if from != nil {
-			if host, _, err := net.SplitHostPort(from.String()); err == nil {
-				r.Header.Set(s.clientHeader, host)
-			}
+	if from := s.clientAddr(r); from != nil {
+		if host, _, err := net.SplitHostPort(from.String()); err == nil {
+			r = r.WithContext(context.WithValue(r.Context(), playerAddr{}, host))
 		}
 	}
 	s.accounts.forward.ServeHTTP(w, r)
