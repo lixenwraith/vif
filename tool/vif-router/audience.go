@@ -352,12 +352,14 @@ func (r *tcpRouter) subscribe(a *audience) {
 		defer release()
 		a.err = r.held(func() error { return r.open(a) })
 	}
-	close(a.ready)
 	if a.err != nil {
+		// Out of the sessions watched before its dials are told, so the next opens its own
 		r.audiences.end(a)
+		close(a.ready)
 		close(a.done)
 		return
 	}
+	close(a.ready)
 	defer r.ceiling.keep(-int64(len(a.scenario)))
 	r.repeat(a)
 }
