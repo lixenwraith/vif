@@ -2856,16 +2856,20 @@ func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
 
 // TestARelaysWordOnAStalledHostComesFirst: beside a host that stalls, a person a relay
 // carries closes its relay's link only well after that relay, on a link of its own, closes
-// the host's and says so, whatever the speed: at a low one the relay's floor breaches long
-// past a silent link's bound.
+// the host's and says so, whatever the speed or the tick: at a low one, or a long, the
+// relay's floor breaches long past a silent link's bound.
 func TestARelaysWordOnAStalledHostComesFirst(t *testing.T) {
 	t.Parallel()
 	const margin = parameter.NetworkSilenceWindow - parameter.NetworkLinkDeadAfter
-	for _, rate := range engine.ScaleLadder {
+	for _, rate := range append(slices.Clone(engine.ScaleLadder), engine.TimeScale{}) {
+		interval := parameter.GameUpdateInterval
+		if rate.Num == 0 {
+			rate, interval = engine.ScaleNormal, 8*interval
+		}
 		closes := func(relay link.PeerID) time.Duration {
 			r, _, probes := hearing(t, relay)
-			r.world.rate = rate
-			tick := rate.Wall(parameter.GameUpdateInterval)
+			r.world.rate, r.world.interval = rate, interval
+			tick := rate.Wall(interval)
 			step := max(1, parameter.NetworkProbeInterval/tick)
 			for in := time.Duration(0); in < time.Hour; in += step * tick {
 				if r.c.observeFloor(); len(r.world.dropped) != 0 {
@@ -2877,8 +2881,8 @@ func TestARelaysWordOnAStalledHostComesFirst(t *testing.T) {
 			return 0
 		}
 		if relay, person := closes(0), closes(2); relay == 0 || person < relay+margin {
-			t.Errorf("at %s a relay closes its host's link %v into the stall and the person behind it the relay's at %v; want it %v later at least",
-				rate, relay, person, margin)
+			t.Errorf("at %s, a tick %v, a relay closes its host's link %v into the stall and the person behind it the relay's at %v; want it %v later at least",
+				rate, interval, relay, person, margin)
 		}
 	}
 }

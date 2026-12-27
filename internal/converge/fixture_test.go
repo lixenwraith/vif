@@ -82,11 +82,12 @@ type stub struct {
 
 	// What the eviction and silence policies read, and what eviction decided; a zero
 	// rate is real time.
-	late    map[uint32]uint64
-	heard   map[uint32]uint64
-	rate    engine.TimeScale
-	dropped []uint32
-	shed    []uint32
+	late     map[uint32]uint64
+	heard    map[uint32]uint64
+	rate     engine.TimeScale
+	interval time.Duration // of a tick, the default where unset
+	dropped  []uint32
+	shed     []uint32
 
 	// How the world was read as ticks closed: captured whole, or indexed in place.
 	captured, indexed int
@@ -117,7 +118,9 @@ func (s *stub) Held() bool {
 	return s.held
 }
 
-func (s *stub) TickInterval() time.Duration { return parameter.GameUpdateInterval }
+func (s *stub) TickInterval() time.Duration {
+	return cmp.Or(s.interval, parameter.GameUpdateInterval)
+}
 
 func (s *stub) Rate() engine.TimeScale {
 	s.mu.Lock()
