@@ -110,7 +110,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 	set.BoolVar(&cfg.RouteProxyProtocol, "route-proxy-protocol", false,
 		"the front door is reached through an edge, named by -route-proxy-from, that writes a PROXY protocol header, version 1 or 2, before each dial; a dial without one is closed")
 	set.StringVar(&proxyFrom, "route-proxy-from", "",
-		"the edge's addresses or prefixes, comma-separated, e.g. 203.0.113.7,2001:db8::/64, which -route-proxy-protocol requires: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on, and -client-address-header is believed from them alone; any, given alone, trusts every peer, safe only while nothing but the edge reaches the router")
+		"the addresses or prefixes the node sees the edge connect from, the edge's own only where nothing on the way rewrites them, comma-separated, e.g. 203.0.113.7,2001:db8::/64, which -route-proxy-protocol requires: a dial from any other peer but the node's own loopback is closed unread, since whoever writes the header names the address every budget is keyed on, and -client-address-header is believed from them alone; any, given alone, trusts every peer, safe only while nothing but the edge reaches the router")
 	set.StringVar(&cfg.RouteCert, "route-cert", "",
 		"certificate chain the front door ends TLS with, a PEM file; empty ends none, which is the edge's to end")
 	set.StringVar(&cfg.RouteKey, "route-key", "", "the certificate's private key, a PEM file; default the -route-cert file")

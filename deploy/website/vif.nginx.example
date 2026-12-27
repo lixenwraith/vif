@@ -159,8 +159,9 @@ location ~ "^/vif/ws/[0-9a-f]{16}$" {
 # certificate and forwards to the router's front door on the node under a PROXY
 # header, version 1 here, the one nginx writes, so the router budgets and tickets
 # the player's address rather than the edge's. The router then runs with
-# -route-proxy-protocol, this edge's address in -route-proxy-from, and -route-secure,
-# and closes a dial without the header;
+# -route-proxy-protocol, the address the node sees this edge connect from in
+# -route-proxy-from, which is the edge's own only where nothing on the way rewrites it,
+# and -route-secure, and closes a dial without the header;
 # the host's raw forward of 7777 to the node ends when this block takes the port.
 # The stream context inherits nothing from http, so the certificate and the
 # protocols are stated again. proxy_timeout bounds inactivity, not duration: a live
