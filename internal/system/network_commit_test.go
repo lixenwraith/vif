@@ -479,7 +479,7 @@ func TestACorrectionIsTakenOffTheWayUpWhereThereIsOne(t *testing.T) {
 	t.Parallel()
 	const tick = 100
 	chunks := func(run, tick uint64) [][]byte {
-		out, err := link.EncodeSnapshotChunksOf(run, tick, true, []byte("a world"), 4)
+		out, err := link.EncodeSnapshotChunksOf(run, tick, 1, true, []byte("a world"), 4)
 		if err != nil || len(out) != 2 {
 			t.Fatalf("%d chunks: %v", len(out), err)
 		}
@@ -558,7 +558,7 @@ func TestAResetKeepsTheFirstWorldOfTheRunItEnters(t *testing.T) {
 	s.world.Resources.Network.OnCorrection = func(_ uint32, body []byte) { took = append(took, string(body)) }
 	chunk := func(run uint64, body string, i int) {
 		t.Helper()
-		chunks, err := link.EncodeSnapshotChunksOf(run, 100, true, []byte(body), 4)
+		chunks, err := link.EncodeSnapshotChunksOf(run, 100, 1, true, []byte(body), 4)
 		if err != nil || len(chunks) != 2 {
 			t.Fatalf("%d chunks: %v", len(chunks), err)
 		}
@@ -600,7 +600,7 @@ func TestWhoeverIsBehindARunStaysSoOverAReset(t *testing.T) {
 		}
 		return to
 	}
-	world, err := link.EncodeSnapshotChunksOf(1, 0, true, []byte("the game's first world"), 12)
+	world, err := link.EncodeSnapshotChunksOf(1, 0, 1, true, []byte("the game's first world"), 12)
 	if err != nil {
 		t.Fatal(err)
 	}

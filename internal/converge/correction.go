@@ -482,7 +482,7 @@ func (c *Corrections) publishRound(force bool) error {
 	}
 	var chunks [][]byte
 	if len(body) > 0 {
-		if chunks, err = link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, keyframe, body, parameter.SnapshotCorrectionChunkBytes); err != nil {
+		if chunks, err = link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, uint64(cap.Header.Term), keyframe, body, parameter.SnapshotCorrectionChunkBytes); err != nil {
 			return fmt.Errorf("correction chunk: %w", err)
 		}
 	}
@@ -534,7 +534,7 @@ func (c *Corrections) publishBroadcast(port engine.NetworkPort, tick uint64, for
 	if err != nil {
 		return err
 	}
-	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, keyframe, body, link.SnapshotChunkBody)
+	chunks, err := link.EncodeSnapshotChunksOf(cap.Header.Run, cap.Header.Tick, uint64(cap.Header.Term), keyframe, body, link.SnapshotChunkBody)
 	if err != nil {
 		return fmt.Errorf("correction chunk: %w", err)
 	}

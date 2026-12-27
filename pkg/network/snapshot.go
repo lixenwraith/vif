@@ -9,11 +9,11 @@ import (
 )
 
 // SnapshotChunkHeader precedes each frame of a capture in transit:
-// [Run:8][Tick:8][Index:4][Count:4][Total:4][Whole:1]. A capture's size is a function
-// of the world, so it is the message that has to be split; the header names the whole
-// transfer — the run and tick it describes, which piece this is, how many there are, the
-// body's length and whether it needs a baseline — so a receiver orders transfers.
-const SnapshotChunkHeader = 29
+// [Run:8][Tick:8][Index:4][Count:4][Total:4][Whole:1][Term:8]. A capture's size is a
+// function of the world, so it is the message that has to be split; the header names the
+// transfer — the run, tick and authority term it describes, which piece this is, how many
+// there are, the body's length and whether it needs a baseline — so a receiver orders them.
+const SnapshotChunkHeader = 37
 
 // SnapshotChunkBody is the payload each chunk carries. The frame header is already
 // accounted for by MaxPayloadSize.
@@ -43,12 +43,13 @@ const snapshotReserve = 64 << 10
 // order transfers on an assembly that sees several; a join's sees one, and passes
 // zero.
 func EncodeSnapshotChunks(run, tick uint64, body []byte) ([][]byte, error) {
-	return EncodeSnapshotChunksOf(run, tick, true, body, SnapshotChunkBody)
+	return EncodeSnapshotChunksOf(run, tick, 0, true, body, SnapshotChunkBody)
 }
 
-// EncodeSnapshotChunksOf splits body into frames carrying at most size bytes of it. whole
-// marks a body read with no baseline, which orders after a difference of its tick.
-func EncodeSnapshotChunksOf(run, tick uint64, whole bool, body []byte, size int) ([][]byte, error) {
+// EncodeSnapshotChunksOf splits body into frames carrying at most size bytes of it. term is
+// the authority's it was made under, which a tick two hosts describe, a held one, is told
+// apart by; whole marks a body read with no baseline, which orders after a difference.
+func EncodeSnapshotChunksOf(run, tick, term uint64, whole bool, body []byte, size int) ([][]byte, error) {
 	if len(body) == 0 {
 		return nil, errors.New("snapshot: empty body")
 	}
@@ -70,6 +71,7 @@ func EncodeSnapshotChunksOf(run, tick uint64, whole bool, body []byte, size int)
 		if whole {
 			frame[28] = 1
 		}
+		binary.BigEndian.PutUint64(frame[29:37], term)
 		copy(frame[SnapshotChunkHeader:], body[lo:hi])
 		out = append(out, frame)
 	}
@@ -79,11 +81,12 @@ func EncodeSnapshotChunksOf(run, tick uint64, whole bool, body []byte, size int)
 // SnapshotAssembly reassembles a chunked capture or correction; the zero value is ready. A
 // join's comes on one stream, so a chunk out of order is a confused sender (Add). One over a
 // mesh comes by several paths (AddChunk), copies and newer transfers, which supersede, among
-// it. Transfers order by run, a reset restarting the ticks, then tick, then a whole world
-// after a difference, whose baseline its receiver may not hold.
+// it. Transfers order by run, a reset restarting the ticks, then tick, then term, then a
+// whole world after a difference, whose baseline its receiver may not hold.
 type SnapshotAssembly struct {
 	run     uint64
 	tick    uint64
+	term    uint64
 	whole   byte
 	count   uint32
 	next    uint32
@@ -120,8 +123,9 @@ func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (adm
 	count := binary.BigEndian.Uint32(frame[20:24])
 	total := binary.BigEndian.Uint32(frame[24:28])
 	whole := frame[28]
+	term := binary.BigEndian.Uint64(frame[29:37])
 	payload := frame[SnapshotChunkHeader:]
-	order := cmp.Or(cmp.Compare(run, s.run), cmp.Compare(tick, s.tick), cmp.Compare(whole, s.whole))
+	order := cmp.Or(cmp.Compare(run, s.run), cmp.Compare(tick, s.tick), cmp.Compare(term, s.term), cmp.Compare(whole, s.whole))
 
 	switch {
 	case count == 0:
@@ -150,7 +154,7 @@ func (s *SnapshotAssembly) AddChunk(frame []byte, lastRun, lastTick uint64) (adm
 			// next one starts at its own first chunk.
 			return false, false, nil
 		}
-		s.run, s.tick, s.whole, s.count, s.total, s.started = run, tick, whole, count, total, true
+		s.run, s.tick, s.term, s.whole, s.count, s.total, s.started = run, tick, term, whole, count, total, true
 		s.body = make([]byte, 0, min(int(total), snapshotReserve))
 		order = 0
 	}

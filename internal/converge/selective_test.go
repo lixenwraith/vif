@@ -146,7 +146,7 @@ func TestAWholeWorldOnItsWayAnswersItsPeer(t *testing.T) {
 	for _, r := range runs {
 		r.world.port.(*link.MeshPort).SetShape(link.LinkShape{BytesPerTick: 5000})
 	}
-	repair, err := link.EncodeSnapshotChunksOf(1, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+	repair, err := link.EncodeSnapshotChunksOf(1, 1, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1074,6 +1074,19 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 			deliver(runs[1:2], 1)
 			return succeeds(runs)
 		},
+		"a game held at its first tick, whose host went with its world ahead of the others' own resets": func() (*run, *run, []*run) {
+			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+			rounds(runs[0], runs, func() bool { return true })
+			starts(runs[0], 0)
+			if err := runs[0].c.PublishDue(); err != nil {
+				t.Fatal(err)
+			}
+			deliver(runs[1:], 1)
+			host, guest, left := succeeds(runs)
+			starts(host, 0)
+			starts(guest, 9)
+			return host, guest, left
+		},
 		"a tick whose host went with a repair of it begun": func() (*run, *run, []*run) {
 			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
 			rounds(runs[0], runs, func() bool { return true })
@@ -1086,7 +1099,7 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 				t.Fatal(err)
 			}
 			deliver(runs[1:], 1)
-			repair, err := link.EncodeSnapshotChunksOf(1, runs[0].world.Position().Tick, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+			repair, err := link.EncodeSnapshotChunksOf(1, runs[0].world.Position().Tick, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1095,7 +1108,7 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 		},
 		"a peer out of the exchange whose world waits behind a repair": func() (*run, *run, []*run) {
 			host, guest, runs := slowLink(t)
-			repair, err := link.EncodeSnapshotChunksOf(1, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
+			repair, err := link.EncodeSnapshotChunksOf(1, 1, 1, false, make([]byte, 32<<10), parameter.SnapshotCorrectionChunkBytes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1532,7 +1545,7 @@ func TestARepairTravelsInChunksAndIsBoundedByTheKeyframe(t *testing.T) {
 	diverge(guest, 9)
 	body, tick := outstandingRepair(t, host, guest, nil)
 
-	chunks, err := link.EncodeSnapshotChunksOf(1, tick, false, body, 64)
+	chunks, err := link.EncodeSnapshotChunksOf(1, tick, 1, false, body, 64)
 	if err != nil || len(chunks) < 3 {
 		t.Fatalf("chunking the repair: %v (%d chunks)", err, len(chunks))
 	}

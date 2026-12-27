@@ -736,10 +736,10 @@ one that names a region or a state this scenario lacks.
 
 The wire cap is a sanity bound rather than the defense. A declared length is a claim
 by whoever sent the chunk, so reserving for the declared total would let one
-29-byte header make a receiver hold the whole ceiling. The reservation is
+37-byte header make a receiver hold the whole ceiling. The reservation is
 bounded by `snapshotReserve` and the buffer grows with the bytes that actually
 arrive, so what a peer can make a receiver hold is what that peer sends. Each chunk
-carries a 29-byte header before its payload:
+carries a 37-byte header before its payload:
 
 | Byte range | Width | Field |
 |---|---:|---|
@@ -749,6 +749,7 @@ carries a 29-byte header before its payload:
 | 20–23 | 4 | chunk count |
 | 24–27 | 4 | total body length |
 | 28 | 1 | 1 for a whole world, 0 for a difference or a repair, which name a baseline |
+| 29–36 | 8 | the authority term it was made under, zero on a join's own stream |
 
 `SnapshotAssembly` refuses a skipped predecessor, a frame that changes the
 transfer's shape, a body that overruns its declared length and a frame shorter than

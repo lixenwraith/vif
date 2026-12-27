@@ -65,26 +65,28 @@ func TestSnapshotChunksRoundTrip(t *testing.T) {
 }
 
 // TestSnapshotAssemblyOrdersTransfers: by run, since a reset restarts the tick count, then
-// by tick, then a whole world after a difference of its tick, which its receiver may hold no
-// baseline for. Each supersedes what came before it, taken whole or not; what comes behind
-// it, a copy or an earlier transfer, is passed over with nothing said.
+// by tick, then by the term of who made it, since a held tick outlasts its host, then a whole
+// world after a difference, which its receiver may hold no baseline for. Each supersedes what
+// came before it, taken whole or not; what comes behind it, a copy or an earlier transfer, is
+// passed over with nothing said.
 func TestSnapshotAssemblyOrdersTransfers(t *testing.T) {
 	type transfer struct {
-		run, tick uint64
-		whole     bool
+		run, tick, term uint64
+		whole           bool
 	}
 	encode := func(at transfer) [][]byte {
 		body := bytes.Repeat([]byte{byte(at.tick)}, 2*SnapshotChunkBody)
 		if at.whole {
 			body = body[1:] // no longer than the difference it follows
 		}
-		chunks, err := EncodeSnapshotChunksOf(at.run, at.tick, at.whole, body, SnapshotChunkBody)
+		chunks, err := EncodeSnapshotChunksOf(at.run, at.tick, at.term, at.whole, body, SnapshotChunkBody)
 		if err != nil || len(chunks) != 2 {
 			t.Fatalf("%d chunks: %v", len(chunks), err)
 		}
 		return chunks
 	}
-	order := []transfer{{0, 175, false}, {0, 175, true}, {0, 200, false}, {1, 1, false}, {1, 1, true}}
+	order := []transfer{{0, 175, 1, false}, {0, 175, 1, true}, {0, 175, 2, false}, {0, 175, 3, true},
+		{0, 200, 1, false}, {1, 1, 1, false}, {1, 1, 1, true}}
 	for _, half := range []bool{true, false} { // superseded half taken, and whole
 		var asm SnapshotAssembly
 		for i, at := range order {
@@ -175,7 +177,7 @@ func cutChunks(frames ...[]byte) (out []byte) {
 // twice, and holds no more than arrived beside what it reserves.
 func FuzzSnapshotAssembly(f *testing.F) {
 	chunks := func(run, tick uint64, whole bool, body string, size int) [][]byte {
-		out, err := EncodeSnapshotChunksOf(run, tick, whole, []byte(body), size)
+		out, err := EncodeSnapshotChunksOf(run, tick, 1, whole, []byte(body), size)
 		if err != nil {
 			f.Fatal(err)
 		}
@@ -186,6 +188,11 @@ func FuzzSnapshotAssembly(f *testing.F) {
 	f.Add(cutChunks(one[0], one[0], one[1], two[0], one[2], two[1], two[1], two[2], one[2], two[2]))
 	f.Add(cutChunks(chunks(2, 1, true, "a new run's first", 40)[0], one[0], one[1]))
 	f.Add(cutChunks(append(append(slices.Clone(one), chunks(1, 7, true, "whole, of that tick", 40)...), one...)...))
+	later := chunks(1, 7, false, "the next host's of it", 8)
+	for _, frame := range later {
+		frame[SnapshotChunkHeader-1]++ // its term
+	}
+	f.Add(cutChunks(append(append(slices.Clone(one), later...), one...)...))
 	f.Add(cutChunks(one[0], one[2]))
 	f.Add(cutChunks(append(one[0], "more than the body"...), one[1]))
 	f.Add(cutChunks(chunkHeaderFor(9, 0, 1<<20, MaxSnapshotBytes, []byte("first"))))
@@ -193,9 +200,9 @@ func FuzzSnapshotAssembly(f *testing.F) {
 	f.Add(cutChunks(chunkHeaderFor(3, 0, 2, 5, []byte("more than five")), chunkHeaderFor(3, 1, 2, 5, []byte("and more"))))
 	f.Fuzz(func(t *testing.T, p []byte) {
 		type chunk struct {
-			run, tick uint64
-			whole     byte
-			index     uint32
+			run, tick, term uint64
+			whole           byte
+			index           uint32
 		}
 		var asm, join SnapshotAssembly
 		var joined error
@@ -206,7 +213,7 @@ func FuzzSnapshotAssembly(f *testing.F) {
 			p = p[2+n:]
 			took, done, err := asm.AddChunk(frame, anyTick, anyTick)
 			if took {
-				c := chunk{binary.BigEndian.Uint64(frame), binary.BigEndian.Uint64(frame[8:]), frame[28], binary.BigEndian.Uint32(frame[16:])}
+				c := chunk{binary.BigEndian.Uint64(frame), binary.BigEndian.Uint64(frame[8:]), binary.BigEndian.Uint64(frame[29:]), frame[28], binary.BigEndian.Uint32(frame[16:])}
 				if admitted[c] {
 					t.Fatalf("chunk %+v was admitted twice", c)
 				}
