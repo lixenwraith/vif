@@ -637,7 +637,7 @@ func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 		c := newCrossedWorld(t, 2)
 		at, next := c.localTick()+1, c.passed().ID()+1
 		hear := func(source uint32, frames ...event.ScheduledWireFrame) {
-			body, err := event.EncodeWireBatch(event.WireBatch{Source: source, Run: c.localRun(), ProducedTick: at, Committed: source != 1, Frames: frames})
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: source != 1, Frames: frames})
 			if err != nil {
 				t.Fatal(err)
 			}
