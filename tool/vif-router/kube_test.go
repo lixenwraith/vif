@@ -251,11 +251,11 @@ func TestAKeyFileIsReadOnlyWhenPrivate(t *testing.T) {
 	for name, value := range requiredVariables {
 		t.Setenv(name, value)
 	}
-	for _, setting := range []string{"-ticket-key", "-route-cert"} {
+	for _, args := range [][]string{{"-ticket-key", open}, {"-route-cert", open}, {"-route-cert", open, "-route-key", open}} {
 		var stdout strings.Builder
-		if status := exitStatus([]string{setting, open}, &stdout, io.Discard); status == 0 ||
+		if status := exitStatus(args, &stdout, io.Discard); status != exitRefused ||
 			!strings.Contains(stdout.String(), "others may read it") {
-			t.Errorf("%s %s exits %d: %s", setting, open, status, stdout.String())
+			t.Errorf("%q exits %d, want a setting refused: %s", args, status, stdout.String())
 		}
 	}
 }

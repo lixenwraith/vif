@@ -582,8 +582,9 @@ named, so the file holds nothing the router ignores; the scripts' own knobs are
 - `vif-router settings` prints every setting as the router would run with it, a
   `VIF_ROUTER_NAME=value` line each, defaults included, refusing what the router
   refuses; the deploy scripts read it, not router.env.
-- A refused flag or variable stops the router with one record and exit 78, which its
-  unit does not restart on (`RestartPreventExitStatus=78`).
+- A refused flag or variable, or a ticket key or route certificate file it cannot take,
+  stops the router with one record and exit 78, which its unit does not restart on
+  (`RestartPreventExitStatus=78`) and `./deploy/update.sh router` mends.
 - `-ticket-key`, `-route-cert`, `-route-key`, `-route-leaves`, `-kube-ca` and
   `-kube-token` are absolute paths. A key file, the ticket seed, the route key and the Kubernetes token,
   is read only when it is a regular file of at most 64 KiB, owned by root or the

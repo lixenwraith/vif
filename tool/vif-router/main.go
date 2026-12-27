@@ -31,7 +31,8 @@ func main() {
 // does not restart it (RestartPreventExitStatus): they would be refused again.
 const exitRefused = 78 // sysexits' EX_CONFIG
 
-// refused is a word or setting the router, or load, will not run with.
+// refused is a word or setting the router, or load, will not run with, a file one names
+// among them: the updater mends a unit stopped so, and no other.
 type refused struct{ error }
 
 func (r refused) Unwrap() error { return r.error }
@@ -85,10 +86,10 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 	if cfg.TicketKeyFile != "" {
 		text, err := readKeyFile(cfg.TicketKeyFile)
 		if err != nil {
-			return fmt.Errorf("ticket key: %w", err)
+			return refused{fmt.Errorf("ticket key: %w", err)}
 		}
 		if ticket, err = network.ParseKeySeed(string(text)); err != nil {
-			return fmt.Errorf("ticket key %s: %w", cfg.TicketKeyFile, err)
+			return refused{fmt.Errorf("ticket key %s: %w", cfg.TicketKeyFile, err)}
 		}
 		cfg.Allocator.Workload.TicketKey = ticket.ID()
 	}
@@ -104,10 +105,10 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 			cert, err = paths.ReadFile(cfg.RouteCert)
 		}
 		if err != nil {
-			return fmt.Errorf("route certificate: %w", err)
+			return refused{fmt.Errorf("route certificate: %w", err)}
 		}
 		if routeTLS, err = link.LoadTLS(cert, key); err != nil {
-			return fmt.Errorf("route certificate %s: %w", cfg.RouteCert, err)
+			return refused{fmt.Errorf("route certificate %s: %w", cfg.RouteCert, err)}
 		}
 	case cfg.RouteSelfSign:
 		// A certificate for this run alone, as vif -selfsign makes one: a dial takes

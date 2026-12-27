@@ -1,11 +1,10 @@
 #!/bin/sh
-# Bring the node to this checkout's HEAD, and LogWisp to upstream main. Each component
-# that differs is shown as a diff (installed -, incoming +) and then updated, in
-# dependency order; a current one is skipped. --diff shows and changes nothing, and
-# exits 1 if anything differs. An update that restarts the router or K3s, or replaces
-# what a session runs, tells every session so, waits --notice seconds (60) where a
-# match may be in play, and drains the fleet. --proxy-from names the edge's addresses as
-# this node sees them, which the router's settings carry from then on; any goes back.
+# Bring the node to this checkout's HEAD, and LogWisp to upstream main: each component that
+# differs is shown (installed -, incoming +), then updated, in dependency order. --diff only
+# shows, and exits 1 if anything differs. An update that ends what is running tells every
+# session, waits --notice seconds (60) for a match, and drains the fleet. --proxy-from gives
+# the router its edge's addresses as this node sees them, carried from then on, or any.
+
 # Usage: deploy/update.sh [--diff] [--notice SECONDS] [--proxy-from ADDRESS[,...]|any]
 #                         [filter logs k3s objects wad image router logwisp]
 set -eu
@@ -31,7 +30,7 @@ proxy_from=
 selected=
 while [ "$#" -gt 0 ]; do
 	case $1 in
-		-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		--diff) diff_only=true ;;
 		--notice)
 			shift
@@ -358,13 +357,13 @@ apply_wad() { "$guest/update-vif-wad.sh"; }
 apply_image() { "$guest/update-vif-image.sh"; }
 apply_router() { "$guest/update-vif-router.sh" ${proxy_from:+--proxy-from "$proxy_from"}; }
 # LogWisp's updater leaves the router alone, and the router reads its stream; a router
-# found stopped stays so.
+# found stopped stays so, and one its unit is restarting is started again.
 apply_logwisp() {
 	router=$(systemctl is-active vif-router.service || :)
 	sudo systemctl stop vif-router.service
 	rc=0
 	"$guest/update-logwisp.sh" "$logwisp_revision" || rc=$?
-	[ "$router" != active ] || sudo systemctl start vif-router.service
+	case $router in inactive | failed) ;; *) sudo systemctl start vif-router.service ;; esac
 	return "$rc"
 }
 

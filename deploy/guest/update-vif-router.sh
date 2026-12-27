@@ -1,10 +1,8 @@
 #!/bin/sh
-# Build and deploy the router from this vif revision, with its settings from
-# deploy/guest/vif-router.env. New allocations pause during the short cutover, and
-# one known-good binary/config/unit is kept. A router stopped on a refused setting is
-# mended, and left stopped if that fails. --render prints the env file it would
-# install; deploy/update.sh shows it against the installed one. --proxy-from names the
-# edge's addresses as this node sees them, carried from then on; any goes back.
+# Build and deploy the router from this revision and deploy/guest/vif-router.env, one
+# known-good set kept, or mend one stopped on a refused setting. --render prints the env
+# file it would install. --proxy-from names the edge's addresses as this node sees them,
+# carried from then on; any goes back.
 # Usage: ./deploy/guest/update-vif-router.sh [--render] [--proxy-from ADDRESS[,...]|any]
 set -eu
 
@@ -14,7 +12,7 @@ render_only=false
 proxy_from=
 while [ "$#" -gt 0 ]; do
 	case $1 in
-		-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		--render) render_only=true ;;
 		--proxy-from)
 			proxy_from=${2:-}
