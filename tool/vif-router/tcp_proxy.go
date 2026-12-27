@@ -40,13 +40,47 @@ const (
 	// spliceStall bounds one write, so a peer that stopped reading ends its splice
 	// rather than holding it, and its session's ceiling, while TCP retransmits.
 	spliceStall = 10 * time.Second
+	// spliceCrawl bounds what the writes toward one side wait in all, for a peer that
+	// reads a little at a time and keeps every buffer full: twice what a joiner's world
+	// may take to cross (parameter.NetworkJoinCatchUpTicks).
+	spliceCrawl = 2 * spliceStall
 	// podDialTimeout bounds the connect to a pod the lookup found ready.
 	podDialTimeout = 2 * time.Second
 	// spliceBuffer is what each direction of a splice copies through, held for the
 	// connection's life: a session's frames are small, and a joiner's world is a few
 	// dozen of these.
 	spliceBuffer = 4 << 10
+	// socketBuffer is the send buffer of each connection the router carries, which the
+	// kernel would otherwise grow to tcp_wmem's most while the far end does not read: a
+	// joiner's world crosses in a few round trips, and a game's frames never fill it.
+	socketBuffer = 64 << 10
 )
+
+// boundWrites holds conn, one the router accepted or dialed, to socketBuffer.
+func boundWrites(conn net.Conn) {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetWriteBuffer(socketBuffer)
+	}
+}
+
+// boundedListener holds each connection it accepts to socketBuffer.
+type boundedListener struct{ net.Listener }
+
+func (l boundedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	boundWrites(conn)
+	return conn, err
+}
+
+// listen opens one of the router's two listeners, the front door's or the API's, whose
+// connections the browser route takes over.
+func listen(addr string) (net.Listener, error) {
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return boundedListener{listener}, nil
+}
 
 var errRouteBusy = &network.Refusal{Code: network.RefusalFull,
 	Reason: "this session is carrying as many connections as it accepts"}
@@ -73,15 +107,15 @@ const (
 // carryFull is the router's ceiling refusing, told from a session's own limits.
 const carryFull = "this router carries all the players and spectators it can"
 
-// carryKinds is what one of each holds of the router's memory, its buffers, stacks
-// and the runtime's share, by the route it came in on and more where it is carried
-// on a door's stream, as read (doc/kubernetes-fleet.md §6), and how a dial past the
-// ceiling is refused.
+// carryKinds is what one of each holds of the router's memory, its buffers, stacks and
+// the runtime's share, by the route it came in on, as read (doc/kubernetes-fleet.md §6),
+// the window more its door's stream may hold unread, and how a dial past the ceiling is
+// refused.
 var carryKinds = [...]struct {
 	frontDoor, browser, door int64
 	full                     *network.Refusal
 }{
-	carryPlayer:    {24 << 10, 44 << 10, 12 << 10, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
+	carryPlayer:    {24 << 10, 44 << 10, parameter.NetworkTunnelStreamWindow, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
 	carrySpectator: {16 << 10, 24 << 10, 0, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
 }
 
@@ -609,6 +643,7 @@ func (r *tcpRouter) place(client net.Conn, from net.Addr, said func()) (net.Conn
 	}
 	upstream, err := net.DialTimeout("tcp", net.JoinHostPort(podIP, r.game), podDialTimeout)
 	if err == nil {
+		boundWrites(upstream)
 		// Re-encoded rather than copied: the pod reads the name, and nothing else a
 		// stranger put in that header reaches it.
 		_ = upstream.SetWriteDeadline(time.Now().Add(routeTimeout))
@@ -762,7 +797,7 @@ func splice(client, upstream net.Conn) (in, out int64) {
 	pipe := func(dst, src net.Conn, n *atomic.Int64) {
 		// A bare reader and stallBounded's writer: either end's own copy would take
 		// a buffer of its own, eight times this one.
-		copied, _ := io.CopyBuffer(stallBounded{dst}, struct{ io.Reader }{src}, make([]byte, spliceBuffer))
+		copied, _ := io.CopyBuffer(&stallBounded{Conn: dst}, struct{ io.Reader }{src}, make([]byte, spliceBuffer))
 		n.Store(copied)
 		if half, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = half.CloseWrite()
@@ -781,10 +816,22 @@ func splice(client, upstream net.Conn) (in, out int64) {
 	return sent.Load(), received.Load()
 }
 
-// stallBounded renews the write deadline before each write; see spliceStall.
-type stallBounded struct{ net.Conn }
+// stallBounded bounds how long its writes wait for room: each by spliceStall, and all by
+// spliceCrawl. A wait lets the next few writes through at once however slowly the far
+// end reads, so what counts back from the waits is the time between writes, when the
+// splice had nothing to send.
+type stallBounded struct {
+	net.Conn
+	waited time.Duration // what the writes waited, less the time between them
+	last   time.Time     // when the last write returned
+}
 
-func (s stallBounded) Write(p []byte) (int, error) {
-	_ = s.SetWriteDeadline(time.Now().Add(spliceStall))
-	return s.Conn.Write(p)
+func (s *stallBounded) Write(p []byte) (int, error) {
+	began := time.Now()
+	s.waited = max(s.waited-began.Sub(s.last), 0)
+	_ = s.SetWriteDeadline(began.Add(min(spliceStall, spliceCrawl-s.waited)))
+	n, err := s.Conn.Write(p)
+	s.last = time.Now()
+	s.waited += s.last.Sub(began)
+	return n, err
 }

@@ -2606,8 +2606,8 @@ has not read, the shares `derive` gives its ceiling of the node's memory (two th
 of the lesser of the runtime's budget, four fifths of the unit's limit where
 `GOMEMLIMIT` sets none, and half of what the machine could give it, with an eighth
 of the limit and a sixteenth of the machine kept free) with the ceiling carried in
-full under a unit's limits, the kernel's memory a socket, which the kept reading
-(`TestWhatTheRouterHoldsOfWhatItCarries`) does not see, and what the node's
+full under a unit's limits, the kernel's memory a socket on the node, read on loopback
+alone ([Fleet §6](kubernetes-fleet.md#the-routers-own-cost)), and what the node's
 processors and its uplink carry past the first GiB, which no bound of the router's
 follows, each read on the node by `vif-router load`; the passphrase door's Argon2
 (64 MiB, three passes, one lane) timed on a page and a phone, since a dial pays it

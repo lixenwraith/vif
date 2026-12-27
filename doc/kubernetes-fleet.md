@@ -306,17 +306,34 @@ A budget's key holds 147 bytes for an IPv4 host and 230 for an IPv6 /64. A splic
 copying through 32 KiB buffers, as `io.Copy` gives it, held 81 and 97 KiB a player's
 connection to a pod and 89 and 104 to a door, read 2026-12-13: the 4 KiB ones
 (`spliceBuffer`) carry a session's frames, a joiner's world in a few dozen of them.
-A door's stream holds its window, more than is charged, only while a joiner's world
-passes: a quiet one drops the buffer, and read with the world sent before the splice
-ran it held 32 and 48 KiB, which the charge of 12 KiB more keeps room for.
+A door's stream holds its window, `NetworkTunnelStreamWindow`, only while a joiner's
+world passes or its player does not read: a quiet one drops the buffer, and is charged
+the window whole all the same, since its far end says how long it is held.
 
 The browser route's extra is what net/http's handshake leaves its socket, the reader
 among it. A message costs the router within the reading's noise, ±2 µs on TCP and
-WebSocket alike, against 8-10 µs for the two ends (read 2026-11-27), and the kernel
-holds 3 to 8 KiB a socket. A feed's writer and a socket drop, past 4 KiB, what a
-burst grew their buffers to (`feedKeep`, `writeKeep`); keeping it, a spectator held 39
-and 78 KiB, a browser connection 135, and a browser spectator of a feed with 256 KiB
-starting points a copy of one, 314 KiB, where it now holds 26.
+WebSocket alike, against 8-10 µs for the two ends (read 2026-11-27). A feed's writer and
+a socket drop, past 4 KiB, what a burst grew their buffers to (`feedKeep`,
+`writeKeep`); keeping it, a spectator held 39 and 78 KiB, a browser connection 135, and
+a browser spectator of a feed with 256 KiB starting points a copy of one, 314 KiB,
+where it now holds 26.
+
+The kernel holds 3 to 8 KiB a quiet socket, and what a far end does not read. The router
+asks for a send buffer of 64 KiB on each connection (`socketBuffer`), where the kernel
+grows one to `tcp_wmem`'s most. Read on 2026-12-27 (Linux 6.18.44, loopback, `tcp_wmem`
+to 4 MiB, `SO_MEMINFO` of the router's sockets), KiB a player's socket and its pod's,
+their players reading nothing while the pod sends:
+
+```
+                      As the kernel grows it   32 KiB asked   64 KiB      128 KiB
+100 that do not read  3,876 and 896            68 and 132     136 and 133  268 and 149
+1,000                 not read                 68 and 132     136 and 138  268 and 173
+```
+
+What is left is the receive buffer of the pod's side, which goes with the splice, thirty
+seconds after its player stopped at most. 1,000 joins of a 200 kB world opened in the
+same 0.35 s; on a real link 64 KiB should cost that world no round trip, which no
+reading here shows.
 
 A watched session costs the router its copy of the feed beside its spectators: the
 reader's 16 KiB, the newest starting point and the records since, 128 at most. The
@@ -325,18 +342,18 @@ unused until 2026-12-13.
 
 The ceiling charges each kind that, rounded up (`carryKinds`, the router's
 [Ceiling](../tool/vif-router/README.md#ceiling)): a player's connection 24 and 44
-KiB and 12 more on a door, a spectator 16 and 24, a door 16 and a log stream 88, the
-streams a sixteenth of the ceiling at most; a
-connection waiting to speak is charged nothing, the waiting room bounding them, and
-the reading fails where one holds a sixteenth more than its charge. The game sets
-the bytes
+KiB and 64 more on a door, its stream's window, a spectator 16 and 24, a door 16 and a
+log stream 88, the streams a sixteenth of the ceiling at most; a connection waiting to
+speak is charged nothing, the waiting room bounding them, and the reading fails where
+one holds a sixteenth more than its charge. The game sets the bytes
 ([Netcode §3](netcode-design.md#3-readings)): a host sends a guest 1.8 to 2.5 kB/s on
 `fighter` at two to four players and a feed is 0.9 to 1.9 kB/s; a pod's players cross
 the uplink once, a routed game's twice, in from its host and out to each guest. Each
 GiB the ceiling carries is, of one kind alone:
 
 ```
-23,831 browser players          60 MB/s out, and as much in again for a routed game's
+23,831 browser players on pods  60 MB/s out
+ 9,709 browser players on doors 24 MB/s out, and as much in again
 43,690 browser spectators       83 MB/s out
 65,536 front-door spectators   125 MB/s out, 1 Gbit/s
 ```

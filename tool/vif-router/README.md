@@ -408,12 +408,12 @@ to nobody, and a dial that only watches one is told so. The design is
 
 The ceiling bounds all the router carries at once, every session's and door's players'
 connections and spectators over both routes, each charged what one was measured to
-hold of the router's memory
+hold of the router's memory, and one on a door the window its stream may hold beside
 ([Fleet §6](../../doc/kubernetes-fleet.md#the-routers-own-cost)):
 
 ```
                         front door   browser route
-a player's connection   24 KiB       44 KiB         and 12 KiB more on a door
+a player's connection   24 KiB       44 KiB         and 64 KiB more on a door
 a spectator             16 KiB       24 KiB
 a door                  16 KiB
 a log stream                         88 KiB
@@ -432,8 +432,10 @@ the machine, the router carries nothing new until memory is given back. The
 descriptors the process may hold open, less 256 of the router's own and the waiting
 room's places, bound it beside the bytes: a player on a pod holds two, and one on a
 door, a spectator, a door's control connection and a connection of the API's one each;
-past them the API closes the next. The charges are readings,
-taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
+past them the API closes the next. A connection is held to its charge: the kernel
+keeps 64 KiB unsent for each (`socketBuffer`), and a splice ends once a write to one end
+stalls ten seconds, or the writes to it have waited twenty in all, less the time it had
+nothing to send. The charges but a door's window are readings, taken again with `VIF_SCRIPT_ROUTER_LOAD=1000 go test ./tool/vif-router -run
 TestWhatTheRouterHoldsOfWhatItCarries -v`, which fails where one holds a sixteenth
 more than it is charged. A change of an eighth of the ceiling is recorded (`router
 limits`), and one of what bounds it once a minute at most.

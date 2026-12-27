@@ -944,10 +944,13 @@ hundred megabytes each. What each player costs the router, and what bounds it:
   bytes a key; the identity service's `ScramServer` holds 4096 handshakes of
   30 s and every credential (10,000 at about 150 bytes is 1.5 MiB); its PostgreSQL
   pool is ten connections. All in the tens of megabytes together.
-- **The budget**: the router under 1 GiB at 10,000 connections with the edge
-  terminating TLS, the identity service under 256 MiB, PostgreSQL in its jail, and
-  the pods what remains, about 6 GiB, twelve sessions at 480 MiB each; past them
-  the site offers a hosted session through a player's door.
+- **The budget**: the router holds under 1 GiB at 10,000 quiet connections with the edge
+  terminating TLS, and is charged more, since each on a door is charged the 64 KiB
+  window its stream may hold: 860 MiB of ceiling on the front door and 1,055 on the
+  browser route, which a unit limit of 1.6 to 1.9 GiB gives. The identity service takes
+  under 256 MiB, PostgreSQL is in its jail, and the pods have what remains, about 5 GiB,
+  ten sessions at 480 MiB each; past them the site offers a hosted session through a
+  player's door.
 
 A projection is not a result: the readings are [the todo's](todo.md#take-the-auth-readings).
 

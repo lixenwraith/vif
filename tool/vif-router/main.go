@@ -201,11 +201,11 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 
 	// Bound here rather than inside Serve, so a port already taken is an error this
 	// returns and so readiness can be announced once both sockets exist.
-	listener, err := net.Listen("tcp", cfg.Listen)
+	listener, err := listen(cfg.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Listen, err)
 	}
-	routeListener, err := net.Listen("tcp", cfg.RouteListen)
+	routeListener, err := listen(cfg.RouteListen)
 	if err != nil {
 		_ = listener.Close()
 		return fmt.Errorf("listen on %s: %w", cfg.RouteListen, err)

@@ -910,14 +910,14 @@ func TestTheListingSaysWhatRoomTheRouterHas(t *testing.T) {
 		t.Fatalf("an idle router lists %+v", got)
 	}
 
-	release, err := whole.take(carryPlayer, true, false)
+	release, err := whole.take(carryPlayer, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := publish(); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !strings.Contains(err.Error(), carryFull) {
 		t.Fatalf("a publication with no room for a guest was answered %v", err)
 	}
-	if got := limits(); got.Doors != 1 || got.DoorsMax != 1 || got.Carried != doorCost+player || got.PlayersRoom != 0 || got.SpectatorsRoom != 1 {
+	if got := limits(); got.Doors != 1 || got.DoorsMax != 1 || got.Carried != doorCost+player+carryKinds[carryPlayer].door || got.PlayersRoom != 0 || got.SpectatorsRoom != 1 {
 		t.Fatalf("a router with room for a spectator alone lists %+v", got)
 	}
 	release()

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
@@ -1492,6 +1493,86 @@ func TestAFarEndsWordsReachARecordAsOnePrintableLine(t *testing.T) {
 		if text := record.Error; !strings.Contains(text, quoted) || link.PlainLine(text, link.PlainLineMax) != text {
 			t.Errorf("%q records %d bytes, %.200q; want what prints of %q within %d", message, len(text), text, quoted, link.PlainLineMax)
 		}
+	}
+}
+
+// TestASpliceEndsOnceItsFarEndReadsTooLittle: a far end that takes what it is sent a
+// batch at a time, each wait short of spliceStall and the writes after it at once, as a
+// socket's or a door's stream does, ends its splice once its waits come to spliceCrawl;
+// one on a slow link, which takes a joiner's world in its time and keeps up with the
+// frames that follow, keeps its splice however many worlds come.
+func TestASpliceEndsOnceItsFarEndReadsTooLittle(t *testing.T) {
+	const linkRate = loadBurst / 10 // bytes a second: a joiner's world in ten
+	for name, tc := range map[string]struct {
+		sends func(pod net.Conn) error
+		reads func(client net.Conn) error
+		ends  time.Duration // how long the splice may stand past its linger, 0 to its pod's own end
+	}{
+		"a batch every five seconds": {
+			sends: func(pod net.Conn) error {
+				for began := time.Now(); time.Since(began) < 2*time.Minute; {
+					if _, err := pod.Write(make([]byte, spliceBuffer)); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+			reads: func(client net.Conn) error {
+				for batch := make([]byte, 8*spliceBuffer); ; time.Sleep(spliceStall / 2) {
+					if _, err := io.ReadFull(client, batch); err != nil {
+						return err
+					}
+				}
+			},
+			ends: spliceCrawl,
+		},
+		"a slow link that keeps up": {
+			sends: func(pod net.Conn) error {
+				for range 4 {
+					if _, err := pod.Write(make([]byte, loadBurst)); err != nil {
+						return err
+					}
+					for range 15 * time.Second / standBeat {
+						if _, err := pod.Write(make([]byte, loadBeat)); err != nil {
+							return err
+						}
+						time.Sleep(standBeat)
+					}
+				}
+				return nil
+			},
+			reads: func(client net.Conn) error {
+				for p := make([]byte, spliceBuffer); ; {
+					n, err := client.Read(p)
+					if err != nil {
+						return err
+					}
+					time.Sleep(time.Duration(n) * time.Second / linkRate)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, far := net.Pipe()
+				upstream, pod := net.Pipe()
+				sent := make(chan error, 1)
+				go func() {
+					sent <- tc.sends(pod)
+					_ = pod.Close()
+				}()
+				go func() { _ = tc.reads(far) }()
+				began := time.Now()
+				splice(client, upstream)
+				took, err := time.Since(began), <-sent
+				switch stands := tc.ends == 0; {
+				case stands && err != nil:
+					t.Errorf("the splice ended after %s with its pod still sending: %v", took, err)
+				case !stands && (err == nil || took > tc.ends+spliceLinger):
+					t.Errorf("the splice stood %s, its pod's sending ending %v; want it ended within %s", took, err, tc.ends+spliceLinger)
+				}
+			})
+		})
 	}
 }
 
