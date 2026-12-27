@@ -42,8 +42,23 @@ once, as the node sees them, and every later update carries them over:
 ./deploy/update.sh --proxy-from any router    # back to trusting whoever reaches the ports
 ```
 
-Until then the router starts under the file's `any`; it refuses to start with
-`VIF_ROUTER_ROUTE_PROXY_PROTOCOL` on and no edge named.
+Until then the router starts under the file's `any`, safe only while nothing but the
+edge reaches its ports; it refuses to start with `VIF_ROUTER_ROUTE_PROXY_PROTOCOL` on and
+no edge named.
+
+The address is the one the node sees the edge connect from, which is the edge's own only
+where nothing on the way rewrites it; whatever else reaches the node from it is believed
+as the edge is. With the site's lobby open in a browser, this prints it, on the lines
+whose peer is not loopback:
+
+```sh
+sudo ss -Htn state established '( sport = :7777 or sport = :9080 )'
+```
+
+An update cannot tell a wrong one, since it probes the router from loopback, always
+believed: join a session through the site after it. A wrong one closes every native dial
+and has the browser's players share one budget, each recorded as
+[Why a helper refused](#why-a-helper-refused) lists.
 
 The certificates the edge serves are named in `/etc/vif-router/route.leaves`, a
 `sha256:<hex>` line each, which no update writes: whatever renews the edge's certificate
@@ -212,7 +227,8 @@ are held: a player's own dial is turned away where the load has filled either.
 | `empty the fleet first … or update only: …` | `k3s`, `image`, `router`, `logwisp`, or the log tmpfs's mount or drop-in, differs while a fleet object exists. | `./deploy/k3s/session.sh drain`, or run only the components it names. |
 | `<component>: could not tell what is installed`, `… names no VIF_ROUTER_IMAGE; run update-vif-image.sh first` | `update.sh` checks every selected component before it changes any, and could not read this one; the line above says why. For `router` it is an installed env without `VIF_ROUTER_IMAGE`; for `logwisp`, upstream `main` unreachable. | `./deploy/update.sh image` first, or retry once upstream answers. |
 | `revision is not on LogWisp main` | A revision given to a LogWisp helper names a commit upstream `main` does not contain: a pull-request head a squash merge discarded, or one a rewritten `main` dropped. | Give a commit on `main`, or none for its head. |
-| `logwisp.service must be active before an update`, `vif-router.service must be active …` | The updater replaces a running service and keeps one rollback set; it will not install onto a stopped one, but for a router stopped with status 78, below. | `sudo systemctl start` the unit it names |
+| `logwisp.service must be active before an update`, `vif-router.service must be active …; it is …` | The updater replaces a running service and keeps one rollback set; it will not install onto a stopped one, but for a router stopped with status 78, below. A router that stopped cleanly may be held by an update still under way, as the session image builds, or left by one cut short. | `sudo systemctl start` the unit it names, once no other update is running |
+| `connected, but no vif session answered there` from a native join; in the router's journal `front door connection from a peer that is not the edge` or `a client address from a peer that is not the edge` | `VIF_ROUTER_ROUTE_PROXY_FROM` does not name where the edge connects from. The record's `peer` is an address the router saw instead. | Where that `peer` is the edge, `./deploy/update.sh --proxy-from '<address>' router` with it, its port left off; any other is somebody else's dial, and right to close. |
 | `missing installed file: …` | The router or LogWisp updater found nothing installed to replace: the component was never installed on this node. | Install it first, [§10](../doc/kube-docker-deploy.md#10-logwisp-the-node-log-reader) or [§11](../doc/kube-docker-deploy.md#11-the-router) of the procedure. |
 | `refusing to replace existing path: …` | `install-logwisp.sh` is the first install only, and LogWisp is already there. | `./deploy/update.sh logwisp` |
 | `the vif-fleet identity is missing; install the log tmpfs first` | `install-logwisp.sh` reads the session logs through the `vif-fleet` group, which the log tmpfs install creates. | Install the log tmpfs ([§7](../doc/kube-docker-deploy.md#7-the-nodes-log-tmpfs)) first. |
