@@ -74,6 +74,7 @@ type apiServer struct {
 	ticketKeys   []string                  // the public keys the router's tickets verify under, current first
 	accounts     *identityClient           // the identity service, forwarded to and asked; nil publishes no accounts
 	unattributed atomic.Bool               // warned once that a request named no address
+	unbelieved   atomic.Bool               // warned once that one's named address was not believed
 	creates      *network.AdmissionLimiter // per address, and per account under its own burst
 	attempts     *network.AdmissionLimiter // per address, a create's asking, never given back
 	accountBurst int
@@ -591,6 +592,11 @@ func (s *apiServer) playerAddr(r *http.Request) net.Addr {
 	case s.clientHeader == "":
 		return nil
 	case !fromEdge(peer, s.edge):
+		// Every player shares that peer's budgets if it is the edge, misnamed.
+		if len(values) != 0 && !s.unbelieved.Swap(true) {
+			s.log.Warn("a client address from a peer that is not the edge; the peer's budgets bound it",
+				"header", s.clientHeader, "peer", r.RemoteAddr)
+		}
 		return peer
 	case len(values) == 1:
 		if ip, err := netip.ParseAddr(strings.TrimSpace(values[0])); err == nil {

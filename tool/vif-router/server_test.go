@@ -473,6 +473,37 @@ func TestTheClientAddressIsBelievedFromTheEdgeAlone(t *testing.T) {
 	}
 }
 
+// TestAClientAddressNotBelievedIsRecordedOnce: the first request whose header names an
+// address and whose peer is not the edge leaves one record naming that peer, and no later
+// one another; a peer that names nobody, and the edge's own requests, leave none.
+func TestAClientAddressNotBelievedIsRecordedOnce(t *testing.T) {
+	logs := &accountingLog{}
+	api := newAPIServer(&fakeSessionAllocator{}, slog.New(slog.NewTextHandler(logs, nil)), nil,
+		allocatorConfig{ClientAddressHeader: "X-Real-IP"}, nil, nil)
+	api.edge = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
+	const why = "a client address from a peer that is not the edge"
+	for _, step := range []struct {
+		peer    string
+		named   []string
+		records int
+	}{
+		{"203.0.113.7:4000", []string{"198.51.100.1"}, 0},
+		{"192.0.2.50:4000", nil, 0},
+		{"192.0.2.51:4000", []string{"198.51.100.1"}, 1},
+		{"192.0.2.52:4000", []string{"198.51.100.1"}, 1},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/vif/api/sessions", nil)
+		request.RemoteAddr, request.Header["X-Real-Ip"] = step.peer, step.named
+		api.clientAddr(request)
+		if got := strings.Count(logs.String(), why); got != step.records {
+			t.Fatalf("after a request from %s naming %v the log holds %d records, want %d", step.peer, step.named, got, step.records)
+		}
+	}
+	if !strings.Contains(logs.String(), "peer=192.0.2.51:4000") {
+		t.Fatalf("the record names no peer: %s", logs)
+	}
+}
+
 // A list names its caller's address's wait for a create, private to it: the seconds
 // the window has left once the address spent its budget, nothing for another.
 func TestAListNamesTheWaitItsAddressHasForACreate(t *testing.T) {
