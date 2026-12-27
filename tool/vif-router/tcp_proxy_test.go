@@ -618,8 +618,10 @@ type askingPod struct {
 	bound   chan network.Admission
 	ended   chan error // how each handshake it answered ended
 	gate    *network.TicketGate
-	passes  network.Key // the session's authority, whose passes it takes; empty takes none
-	open    bool        // it takes any key and no ticket
+
+	mu     sync.Mutex  // over what a test changes while dials are answered (takes)
+	passes network.Key // the session's authority, whose passes it takes; empty takes none
+	open   bool        // it takes any key and no ticket
 }
 
 func startAskingPod(t *testing.T, router network.Key) *askingPod {
@@ -643,9 +645,20 @@ func startAskingPod(t *testing.T, router network.Key) *askingPod {
 	return pod
 }
 
+// takes has the dials answered from here on admitted by passes of the authority given,
+// and, where open, by any key and no ticket.
+func (pod *askingPod) takes(passes network.Key, open bool) {
+	pod.mu.Lock()
+	defer pod.mu.Unlock()
+	pod.passes, pod.open = passes, open
+}
+
 // answer runs the pod's handshake on a dial, its own listener's or a tunnel's stream.
 func (pod *askingPod) answer(conn net.Conn) {
 	defer conn.Close()
+	pod.mu.Lock()
+	passes, open := pod.passes, pod.open
+	pod.mu.Unlock()
 	c := network.Coordinator{
 		Name: routedID,
 		Ticket: func(shown *network.Signed, keys []string) (*network.TicketBody, error) {
@@ -662,13 +675,13 @@ func (pod *askingPod) answer(conn net.Conn) {
 			return network.SessionOffer{}, &network.Refusal{Code: network.RefusalFull, Reason: "the stand-in seats nobody"}
 		},
 	}
-	if pod.open {
+	if open {
 		c.Ticket, c.Leaves = nil, nil
 	}
-	if pod.passes.Valid() {
-		c.Authority = pod.passes.ID
+	if passes.Valid() {
+		c.Authority = passes.ID
 		c.Pass = func(shown *network.Signed, _ []string) (*network.PassBody, error) {
-			body, err := network.VerifyPass(shown, func(network.AuthorityTerm) []byte { return pod.passes.Public() }, time.Now())
+			body, err := network.VerifyPass(shown, func(network.AuthorityTerm) []byte { return passes.Public() }, time.Now())
 			return &body, err
 		}
 	}
@@ -1011,9 +1024,9 @@ func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
 
 	// A redial shows its pass, which admits it with no ticket: the one it comes with says
 	// what it was shown and is spent by nobody.
-	pod.passes = network.NewKey()
-	kept := network.NewKey()
-	pass, err := network.SignPass(pod.passes, network.PassBody{Session: routedID, Authority: pod.passes.Public(),
+	authority, kept := network.NewKey(), network.NewKey()
+	pod.takes(authority, false)
+	pass, err := network.SignPass(authority, network.PassBody{Session: routedID, Authority: authority.Public(),
 		Key: kept.Public(), Kind: network.AdmitPlay, Term: network.FirstTerm}, time.Now(), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -1037,7 +1050,7 @@ func TestADialIsBoundToTheCertificateItsRouteShowsIt(t *testing.T) {
 	if _, _, err := network.DialSession("vifs://"+edge, cfg); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !boundTo(<-pod.bound, nil) {
 		t.Errorf("a redial through a router that signs no ticket ended %v; want it admitted unbound", err)
 	}
-	pod.open = true
+	pod.takes(authority, true)
 	if err := join("vifs://"+front+"/"+routedID, routedID); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !boundTo(<-pod.bound, nil) {
 		t.Errorf("a dial on a session that takes no ticket ended %v; want it admitted unbound", err)
 	}

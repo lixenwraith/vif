@@ -8,6 +8,8 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -235,20 +237,34 @@ func TestALimiterAnswersAsItsRule(t *testing.T) {
 	}
 }
 
+// openWindows is how many windows tally has open, which its timers close.
+func openWindows(tally *Tally) int {
+	tally.mu.Lock()
+	defer tally.mu.Unlock()
+	return len(tally.held)
+}
+
 // TestATallyWritesTheFirstOfAWindowAndACountOfTheRest: a key's first record in a window
 // is written, and the window's end tells once how many followed it, or nothing where
 // none did; another key's window is its own, and a key's next opens at its next record.
 func TestATallyWritesTheFirstOfAWindowAndACountOfTheRest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tally := NewTally(time.Minute, 8)
+		var mu sync.Mutex // told is written by the timers
 		var told []string
 		note := func(host string) bool {
-			return tally.First(keyOf(host, 1), func(n int) { told = append(told, fmt.Sprint(host, " ", n)) })
+			return tally.First(keyOf(host, 1), func(n int) {
+				mu.Lock()
+				defer mu.Unlock()
+				told = append(told, fmt.Sprint(host, " ", n))
+			})
 		}
 		after := func(d time.Duration, want ...string) {
 			t.Helper()
 			time.Sleep(d)
 			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
 			if !slices.Equal(told, want) {
 				t.Fatalf("told %q, want %q", told, want)
 			}
@@ -265,8 +281,8 @@ func TestATallyWritesTheFirstOfAWindowAndACountOfTheRest(t *testing.T) {
 			t.Fatal("the next window's first record is held back")
 		}
 		after(time.Hour, "10.0.0.1 3")
-		if len(tally.held) != 0 {
-			t.Fatalf("%d windows are open with nothing to tell", len(tally.held))
+		if open := openWindows(tally); open != 0 {
+			t.Fatalf("%d windows are open with nothing to tell", open)
 		}
 	})
 }
@@ -276,20 +292,21 @@ func TestATallyWritesTheFirstOfAWindowAndACountOfTheRest(t *testing.T) {
 func TestATallyKeepsNoMoreRowsThanItIsGiven(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tally := NewTally(time.Minute, 4)
-		written, told := 0, 0
-		more := func(n int) { told += n }
+		written := 0
+		var told atomic.Int64 // written by the timers
+		more := func(n int) { told.Add(int64(n)) }
 		for i := range 100 {
 			if tally.First(keyOf(fmt.Sprintf("10.0.0.%d", i), 1), more) {
 				written++
 			}
 		}
-		if tally.First(BudgetKey{}, more) || written != 4 || len(tally.held) != 4 {
-			t.Fatalf("100 keys wrote %d records and hold %d rows, want 4 of each", written, len(tally.held))
+		if tally.First(BudgetKey{}, more) || written != 4 || openWindows(tally) != 4 {
+			t.Fatalf("100 keys wrote %d records and hold %d rows, want 4 of each", written, openWindows(tally))
 		}
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		if told != 97 || len(tally.held) != 0 {
-			t.Fatalf("the windows told of %d records held back and leave %d rows, want 97 and none", told, len(tally.held))
+		if told.Load() != 97 || openWindows(tally) != 0 {
+			t.Fatalf("the windows told of %d records held back and leave %d rows, want 97 and none", told.Load(), openWindows(tally))
 		}
 	})
 }
