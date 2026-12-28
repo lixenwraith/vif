@@ -1989,24 +1989,6 @@ joined under a hold whose host ran 80 ticks before its first tick diverged in 6 
 settled, or the settle is journaled as a note, and `replayTarget.Install`
 reconciles as many; a new field of the record bumps `event.JournalSchema`.
 
-### Let the selective-apply test see an adopted owner-authored cell
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/migration_test.go`
-- Guide: [Domain design D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer)
-
-`TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay` lowers the
-follower's energy so a correction adopting it would show, but owner sync hands
-the successor the new value first and the receiver compares its tick-close
-capture, so no correction carries a differing cell: the test stays green with
-every D-13 guard off at once (`applyShard`'s owner check, the encoder's
-exclusion, both owner-authored cursor sets, `RebindCursorRoster`'s restore).
-Change the follower's cell with no tick before the correction and assert the
-successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorState`
-does on a direct link, and show under `go test -overlay` that the test then fails
-with each guard off.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3

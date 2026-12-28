@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -923,23 +924,38 @@ func TestTheFirstCorrectionAfterAHandoffIsHashOnly(t *testing.T) {
 	}
 }
 
-// TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay is the invariant
-// that must not regress. A successor authors the Shared domain and nothing else:
-// it does not begin authoring the D-13 owner-authored cells of cursors it does not
-// simulate, and a relayed answer carries no Player-domain state either.
+// TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay is the invariant that must
+// not regress. A successor authors the Shared domain and nothing else: whatever it sends a
+// guest, on a link or through a relay, leaves the owner-authored cells of every cursor
+// (D-13) and the Player domain as that guest holds them.
 func TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay(t *testing.T) {
 	t.Parallel()
-	apps := meshSession(t, 0x5EEDBEEF, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})
+	apps := meshSession(t, 0x5EEDBEEF, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}})
 	local := localCursors(t, apps)
 	primeRetention(t, apps)
 
-	owned := func(a *App, e core.Entity) component.EnergyComponent {
+	closeParticipant(apps[0])
+	survivors := apps[1:]
+	if !settleAuthority(t, survivors, func() bool {
+		return !slices.ContainsFunc(survivors, func(a *App) bool { return authorityOf(a).Term == network.FirstTerm })
+	}) {
+		t.Fatal("no succession")
+	}
+	successor, guests, advance := survivors[0], survivors[1:], func() { tickAll(survivors) }
+	// A swarm's row stands beside the cursors' in a store their owners author
+	successor.Context().PushCrossing(event.EventSwarmSpawnRequest, &event.SwarmSpawnRequestPayload{X: 40, Y: 20})
+	deliverCorrection(t, successor, guests, advance)
+
+	energy := func(a *App, e core.Entity) int64 {
 		var out component.EnergyComponent
 		a.World().RunSafe(func() { out, _ = a.World().Components.Energy.GetComponent(e) })
-		return out
+		return out.Current
 	}
-	players := func(a *App) int {
-		n := 0
+	mirrors := func(a *App, e core.Entity) (ok bool) {
+		a.World().RunSafe(func() { ok = a.World().Components.Combat.HasEntity(e) })
+		return ok
+	}
+	players := func(a *App) (n int) {
 		a.World().RunSafe(func() {
 			for _, e := range a.World().Positions.Entities() {
 				if e.Domain() == core.DomainPlayer {
@@ -949,45 +965,67 @@ func TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay(t *testing.T) {
 		})
 		return n
 	}
-
-	// Perturb the follower's own owner-authored cells so a correction that adopted
-	// them would be visible.
-	follower := apps[2]
-	follower.World().RunSafe(func() {
-		if c, ok := follower.World().Components.Energy.GetPtr(local[2]); ok {
-			c.Current = max(c.Current-7, 0)
+	authored := int64(100)
+	for i, g := range guests {
+		own, who := local[2+i], 3+i
+		// kept corrects g with no tick since its own cell moved, for no owner sync to have told of
+		kept := func(what string, correct func()) {
+			t.Helper()
+			advance()
+			authored++
+			g.World().RunSafe(func() {
+				c, _ := g.World().Components.Energy.GetPtr(own)
+				c.Current = authored
+			})
+			want := players(g)
+			if energy(successor, own) == authored {
+				t.Fatalf("participant %d: the successor holds the cell it has yet to be told of", who)
+			}
+			correct()
+			if got := energy(g, own); got != authored {
+				t.Errorf("participant %d: %s set its own energy to %d, it authored %d", who, what, got, authored)
+			}
+			if got := players(g); got != want {
+				t.Errorf("participant %d: %s moved its player-domain population from %d to %d", who, what, want, got)
+			}
+			if !mirrors(g, local[1]) {
+				t.Errorf("participant %d: %s took a cell of the successor's cursor from its mirror", who, what)
+			}
 		}
-	})
-
-	closeParticipant(apps[0])
-	survivors := apps[1:]
-	if !settleAuthority(t, survivors, func() bool {
-		return authorityOf(survivors[1]).Term > network.FirstTerm
-	}) {
-		t.Fatal("no succession")
-	}
-
-	// Sampled across the correction rather than around the ticks between two: the
-	// player domain is this instance's own simulation and moves on its own, and
-	// what the invariant claims is that a correction does not move it.
-	for range 3 {
-		for range parameter.NetworkBarrierDelayTicks + 1 {
-			tickAll(survivors)
+		pages := statOf(g, "snapshot.pages_repaired")
+		kept("an index", func() { deliverCorrectionNow(t, successor, guests, func() {}) })
+		if got := statOf(g, "snapshot.pages_repaired"); got != pages {
+			t.Errorf("participant %d repaired %d pages for cells no correction carries", who, got-pages)
 		}
-		wantPlayers := players(follower)
-		wantOwned := owned(follower, local[2])
-		deliverCorrectionNow(t, survivors[0], []*App{survivors[1]}, func() {})
-		if got := owned(follower, local[2]); got != wantOwned {
-			t.Fatalf("the successor authored a cursor it does not simulate: %+v, was %+v",
-				got, wantOwned)
+		g.World().RunSafe(func() {
+			w := g.World()
+			w.Components.Combat.Each(func(e core.Entity, c *component.CombatComponent) bool {
+				struck := e.Domain() == core.DomainShared && !w.Components.Cursor.HasEntity(e)
+				if struck {
+					c.HitPoints--
+				}
+				return !struck
+			})
+		})
+		kept("a repair", func() { deliverCorrectionNow(t, successor, guests, func() {}) })
+		if statOf(g, "snapshot.pages_repaired") == pages {
+			t.Errorf("participant %d was sent no page of a store it holds a cursor's row in", who)
 		}
-		if got := players(follower); got != wantPlayers {
-			t.Fatalf("a correction under the new term moved the player-domain population from %d to %d",
-				wantPlayers, got)
+		kept("a whole world", func() {
+			applied := statOf(g, "snapshot.corrections_applied")
+			g.corrections.Receive(uint32(2+i), mustEncodeCorrection(t, mustCaptureShared(t, successor)))
+			if g.ApplyPendingCorrections(); statOf(g, "snapshot.corrections_applied") == applied {
+				t.Errorf("participant %d took no whole world", who)
+			}
+		})
+		kept("a direct write, as a join's", func() {
+			if err := g.glue.InstallShared(mustCaptureShared(t, successor)); err != nil {
+				t.Errorf("participant %d: %v", who, err)
+			}
+		})
+		if !ownsCursor(g, own) {
+			t.Errorf("participant %d stopped simulating its own cursor", who)
 		}
-	}
-	if !ownsCursor(follower, local[2]) {
-		t.Fatal("the follower stopped simulating its own cursor")
 	}
 }
 
