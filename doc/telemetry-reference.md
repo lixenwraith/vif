@@ -318,7 +318,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.predictions_pending` (int) | Predicted species kills held for authoritative confirmation |
 | `snapshot.predictions_confirmed` (int) | Held kills released as `EventSpeciesKillConfirmed`: proved by an authoritative capture, paid out past `PredictionLedgerMax`, or released once nothing corrects this instance |
 | `snapshot.predictions_dropped` (int) | Held kills an authoritative capture refuted: the entity is still alive a convergence floor (`SnapshotFloorKeyframeTicks`) later, or the authority's allocator never issued it |
-| `snapshot.manifests_sent`, `snapshot.manifests_received` (int) | Correction indexes published, and indexes received, including superseded ones |
+| `snapshot.manifests_sent`, `snapshot.manifests_received` (int) | Correction indexes published, and indexes received, including superseded ones but not one that does not read |
 | `snapshot.manifests_off_tick` (int) | Indexes compared against this receiver's present because no reading at their tick was held |
 | `snapshot.manifest_bytes_sent`, `snapshot.manifest_bytes_received` (int) | What the indexes cost. On a converged link, this is the whole of a correction |
 | `snapshot.corrections_hash_only` (int) | Corrections that carried no state because the roots agreed |
@@ -326,7 +326,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.sections_compared`, `snapshot.pages_compared` (int) | Sections of its own world a receiver indexed to answer, and page hashes it computed where the roots differed |
 | `snapshot.hash_us` (int) | What indexing and comparing a capture cost outside the world lock. Read it beside `capture_us` |
 | `snapshot.selective_bytes` (int) | The measured wire cost of a non-keyframe correction, which the cadence controller and admission are priced from |
-| `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, one for each repair that did not verify or answered nothing awaited, each request refused, each chunk or unserved notice that came with no repair awaited off its link, each chunk its assembly refused and each repair the link would not take, and pages spliced into a capture whose root then verified |
+| `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, one for each repair that did not verify or answered nothing awaited, each request refused, each unserved notice that does not read, each chunk or unserved notice that came with no repair awaited off its link, each chunk its assembly refused and each repair the link would not take, and pages spliced into a capture whose root then verified |
 | `snapshot.shard_bytes_sent`, `snapshot.shard_bytes_received`, `snapshot.request_bytes` (int) | Repair cost per peer from each end, and what this instance's own answers to indexes cost; a holder's sent figures include the in-process links of its own seats |
 | `snapshot.{pages,entities,cells}_repaired` (int), `snapshot.repair_sections` (string) | Pages a verified repair replaced, the distinct entities behind them and the rows it wrote, and the sections the last one moved, which the debug record `repair rows` names row by row |
 | `snapshot.proof_failures` (int) | Repairs whose rows or result did not reproduce their declared hash, or panicked as they were checked. Nothing was written |

@@ -630,18 +630,20 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	// the authority has moved past, and answering it would spend a round trip
 	// repairing this instance onto a world nobody holds any more.
 	newest := manifests[len(manifests)-1]
-	if want, err := snapshot.DecodeManifest(newest); err == nil {
-		c.hear(want.Header, from)
-		// Compared at the tick it describes, for the reason a correction is applied
-		// there: this instance's world moves, and an index over a tick it has not
-		// reached would name every page different and buy a repair of nothing. Past
-		// the hold window it is answered now; the repair then jumps the clock.
-		if ahead, ok := c.manifestAhead(want); ok && ahead <= c.holdWindow() {
-			c.selectiveMu.Lock()
-			c.selective.heldManifest = newest
-			c.selectiveMu.Unlock()
-			return
-		}
+	want, ok := c.readIndex(newest, from)
+	if !ok {
+		return
+	}
+	c.hear(want.Header, from)
+	// Compared at the tick it describes, for the reason a correction is applied
+	// there: this instance's world moves, and an index over a tick it has not
+	// reached would name every page different and buy a repair of nothing. Past
+	// the hold window it is answered now; the repair then jumps the clock.
+	if ahead, ok := c.manifestAhead(want); ok && ahead <= c.holdWindow() {
+		c.selectiveMu.Lock()
+		c.selective.heldManifest = newest
+		c.selectiveMu.Unlock()
+		return
 	}
 	tick, ok := c.answerManifest(newest, from, int64(len(manifests)))
 	if !ok {
@@ -649,6 +651,38 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	}
 	c.holdForward(newest, from, tick)
 	c.flushForward()
+}
+
+// readIndex decodes an index off from, and compareIndex is this instance's answer to one, mine
+// being its own index of that tick. Either reports whether it read: one that does not, a panic
+// over it included, is refused and counted.
+func (c *Corrections) readIndex(body []byte, from uint32) (want snapshot.CorrectionManifest, ok bool) {
+	want, err := func() (want snapshot.CorrectionManifest, err error) {
+		defer c.refusePanic("correction index", from, &err)
+		return snapshot.DecodeManifest(body)
+	}()
+	return want, c.indexRead(from, err)
+}
+
+func (c *Corrections) compareIndex(mine *snapshot.Manifest, want snapshot.CorrectionManifest, from uint32) (req snapshot.CorrectionRequest, sections, pages int, ok bool) {
+	err := func() (err error) {
+		defer c.refusePanic("correction index", from, &err)
+		req, sections, pages = snapshot.CompareRequest(mine, want)
+		return nil
+	}()
+	return req, sections, pages, c.indexRead(from, err)
+}
+
+// indexRead reports that an index off from was read, counting one that err refuses.
+func (c *Corrections) indexRead(from uint32, err error) bool {
+	if err == nil {
+		return true
+	}
+	c.tel.BaselineRefusals.Add(1)
+	if c.log.On("converge", vlog.LevelDebug) {
+		c.log.Debug("converge", "msg", "manifest refused", "peer", from, "error", err.Error())
+	}
+	return false
 }
 
 // manifestAhead reports how far ahead of this instance's clock a manifest's tick is, and
@@ -813,12 +847,8 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) (t
 	m.ManifestRecv.Add(arrived)
 	m.ManifestBytesRecv.Add(int64(len(body)))
 
-	want, err := snapshot.DecodeManifest(body)
-	if err != nil {
-		m.BaselineRefusals.Add(1)
-		if c.log.On("converge", vlog.LevelDebug) {
-			c.log.Debug("converge", "msg", "manifest refused", "error", err.Error())
-		}
+	want, ok := c.readIndex(body, from)
+	if !ok {
 		return 0, false
 	}
 	// An index of the term held is its authority's word, so it is answered where that
@@ -886,7 +916,10 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) (t
 			return 0, false
 		}
 	}
-	req, sections, pages := snapshot.CompareRequest(index, want)
+	req, sections, pages, ok := c.compareIndex(index, want, from)
+	if !ok {
+		return 0, false
+	}
 	req.Term = want.Header.Term
 	m.HashUS.Store(time.Since(started).Microseconds())
 	m.SectionsCompared.Add(int64(sections))
@@ -1134,16 +1167,17 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 	}
 	switch frame {
 	case network.MsgStateManifest:
-		c.selective.source = from
+		m, ok := c.readIndex(body, from)
+		if !ok {
+			break // not kept to be read again, nor its link taken for the source
+		}
+		at := c.inst.Position()
+		c.selective.source, c.selective.newest = from, m
 		c.selective.manifests = keepNewest(
 			append(c.selective.manifests, body), parameter.SnapshotCorrectionQueue)
-		if m, err := snapshot.DecodeManifest(body); err == nil {
-			at := c.inst.Position()
-			c.selective.newest = m
-			for _, t := range []uint64{m.Header.Tick, m.Next} {
-				if m.Header.Run == at.Run && t > at.Tick && !slices.Contains(c.selective.want, t) {
-					c.selective.want = keepNewest(append(c.selective.want, t), 2)
-				}
+		for _, t := range []uint64{m.Header.Tick, m.Next} {
+			if m.Header.Run == at.Run && t > at.Tick && !slices.Contains(c.selective.want, t) {
+				c.selective.want = keepNewest(append(c.selective.want, t), 2)
 			}
 		}
 	case network.MsgStateShard:

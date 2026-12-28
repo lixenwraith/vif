@@ -574,6 +574,75 @@ func TestARequestThatBreaksItsReaderIsRefused(t *testing.T) {
 	}
 }
 
+// TestAnIndexThatBreaksItsReaderIsRefused: a panic as an index is decoded, as it arrives or
+// as it is answered, or as it is compared, is that index's refusal, counted as any other.
+// One refused as it arrives is not kept: neither its link nor its tick is the source's. The
+// next index is answered, so none left the exchange's lock behind.
+func TestAnIndexThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	diverge(guest, 9)
+	outstandingRepair(t, host, guest, nil)
+	deliver(runs, 2)
+	state := &guest.c.selective
+	source, newest := state.source, state.newest.Header.Tick
+	refused := func(when string, want int64) {
+		t.Helper()
+		if got := guest.stat("snapshot.baseline_refusals"); got != want {
+			t.Fatalf("an index that panicked its reader %s left %d refused, want %d", when, got, want)
+		}
+	}
+	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), 7, unread())
+	refused("as it arrived", 1)
+	if state.source != source || state.newest.Header.Tick != newest || len(state.manifests) != 0 {
+		t.Fatalf("an index refused as it arrived moved the source %d to %d, the newest tick %d to %d, or left %d to answer",
+			source, state.source, newest, state.newest.Header.Tick, len(state.manifests))
+	}
+	guest.c.answerNewest([][]byte{unread()}, 1)
+	refused("as the newest", 2)
+	if _, ok := guest.c.answerManifest(unread(), 1, 1); ok {
+		t.Fatal("an index that panicked its reader was answered")
+	}
+	refused("as it was answered", 3)
+	if _, _, _, ok := guest.c.compareIndex(nil, state.newest, 1); ok {
+		t.Fatal("an index that panicked its comparison was answered")
+	}
+	refused("as it was compared", 4)
+
+	diverge(guest, 13)
+	outstandingRepair(t, host, guest, nil)
+	applied := guest.stat("snapshot.shards_applied")
+	if deliver(runs, 2); guest.stat("snapshot.shards_applied") == applied {
+		t.Fatal("the index after them was not answered, or its repair not taken")
+	}
+	refused("and one that did not", 4)
+}
+
+// TestAnUnservedNoticeThatBreaksItsReaderIsRefused: a panic as a relay's notice is decoded is
+// that notice's refusal, counted as a repair's is. What it would have ended the wait for is
+// awaited still, and one that reads ends it for a whole world.
+func TestAnUnservedNoticeThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	diverge(guest, 9)
+	_, tick := outstandingRepair(t, host, guest, nil)
+	guest.c.ReceiveSelective(uint8(network.MsgStateUnserved), 1, unread())
+	guest.c.applyAnswers()
+	if refused, awaits := guest.stat("snapshot.shards_refused"), len(guest.c.selective.awaiting); refused != 1 || awaits != 1 || guest.c.Selective().Keyframe {
+		t.Fatalf("a notice that panicked its decode was refused %d times, %d still awaited, a whole world wanted %t; want once, one and none",
+			refused, awaits, guest.c.Selective().Keyframe)
+	}
+	body, err := snapshot.EncodeUnserved(snapshot.CorrectionUnserved{Version: snapshot.ManifestVersion, Tick: tick, Term: network.FirstTerm, From: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.c.ReceiveSelective(uint8(network.MsgStateUnserved), 1, body)
+	if guest.c.applyAnswers(); !guest.c.Selective().Keyframe || len(guest.c.selective.awaiting) != 0 {
+		t.Fatal("the notice after one that panicked its decode did not end the wait")
+	}
+}
+
 // TestARepairThatBreaksItsReaderIsRefused: a panic as a repair is decoded, or as it is
 // checked and spliced, is that repair's refusal, counted as any other. The first leaves what
 // is awaited to the repair that does read; the second drops it, the capture it was asked of

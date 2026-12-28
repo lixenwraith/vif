@@ -1911,20 +1911,6 @@ took four installs. What leaves one has to spare an index ahead of the clock, wh
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
 
-### Refuse an index or an unserved notice that panics its reader
-
-- Priority: P3
-- Status: needs decision
-- Affected files: `internal/converge/selective.go` (`ReceiveSelective`, `answerNewest`,
-  `answerManifest`), `internal/converge/relay.go` (`applyUnserved`)
-- Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline)
-
-A request, a repair, a body and a capture that panic their reader are refused
-(`Corrections.refusePanic`). An index and an unserved notice, which a guest reads off its
-way up, are decoded with no such net, an index under the world lock as it arrives. Whether
-they take one is the choice: closed by `refusePanic` round each decode and round
-`CompareRequest`, each ending in the refusal it has.
-
 ### Run the fuzz targets and the divergence gate in CI
 
 - Priority: P3

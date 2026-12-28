@@ -162,10 +162,11 @@ round rate is its fastest peer's:
    cannot author one, so it answers `MsgStateUnserved`, as it does for a tick it
    does not retain, and asks its own source for a whole world in its next answer,
    which reaches the receiver through it. A panic over what a peer sent is that input's
-   refusal too, counted as its other refusals are: a request as it is read or its repair
-   built, a repair as it is read or spliced, a body as it is resolved, a capture as it is
-   staged or projected, its staging world thrown away. The live world's write has no such
-   net.
+   refusal too, counted as its other refusals are: an index as it is read, arriving or
+   answered, or compared, a request as it is read or its repair built, a repair as it is
+   read or spliced, an unserved notice as it is read, a body as it is resolved, a capture
+   as it is staged or projected, its staging world thrown away. The live world's write has
+   no such net. An index refused as it arrives is dropped there, not read again.
 
 The environment is a declared system-state carrier. A capture therefore includes
 each wind field's force, normalized direction, form and remaining duration, and the
