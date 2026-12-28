@@ -3529,17 +3529,19 @@ func aForksWraithsWaitTheirTime(t *testing.T, door, returns bool) {
 
 // TestAForkKeepsTheHoldItsLostHostSet: a run its session gave up goes on in a session
 // of its own paused, as its host left it, and says so, for its own :pause to end; a
-// freeze, which no host set, ends there.
+// freeze, which no host set, ends there. Each names what was lost, the host or the relay.
 func TestAForkKeepsTheHoldItsLostHostSet(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		stop   func(*engine.GameContext)
+		cutOff bool
 		held   bool
 		notice string
 	}{
-		{"the host's hold", func(ctx *engine.GameContext) { ctx.Hold(true) }, true, "Host connection lost; paused in a session of your own"},
-		{"a freeze", func(ctx *engine.GameContext) { ctx.HoldAs(engine.HoldFreeze) }, false, "Host connection lost; playing on in a session of your own"},
+		{"the host's hold", func(ctx *engine.GameContext) { ctx.Hold(true) }, false, true, "Host connection lost; paused in a session of your own"},
+		{"a freeze", func(ctx *engine.GameContext) { ctx.HoldAs(engine.HoldFreeze) }, false, false, "Host connection lost; playing on in a session of your own"},
+		{"no hold, its relay lost", func(*engine.GameContext) {}, true, false, "Relay connection lost; playing on in a session of your own"},
 	} {
 		a := mustHeadless(t, fixtureSeed, 120, 40)
 		t.Cleanup(a.Close)
@@ -3553,6 +3555,7 @@ func TestAForkKeepsTheHoldItsLostHostSet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		a.world.Resources.Status.Bools.Get("network.relay_lost").Store(tt.cutOff)
 		membership.ForkCell(a.world).Store(true) // as giveUp leaves it
 		askLeave(t, a)                           // as a fork asks its loop
 		a.membership.LeaveSession()

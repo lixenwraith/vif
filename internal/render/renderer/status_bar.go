@@ -225,6 +225,7 @@ type StatusBarRenderer struct {
 	statLoss        *atomic.Int64
 	statHostLost    *atomic.Bool
 	statHostLosses  *atomic.Int64
+	statRelayLost   *atomic.Bool
 	statMigrating   *atomic.Bool
 	statCadence     *atomic.Int64
 	statConstrained *atomic.Bool
@@ -285,6 +286,7 @@ func NewStatusBarRenderer(gameCtx *engine.GameContext) *StatusBarRenderer {
 		statLoss:       statusReg.Ints.Get("network.link_loss_pct"),
 		statHostLost:   statusReg.Bools.Get("network.host_lost"),
 		statHostLosses: statusReg.Ints.Get("network.host_losses"),
+		statRelayLost:  statusReg.Bools.Get("network.relay_lost"),
 		statMigrating:  statusReg.Bools.Get("network.migrating"),
 
 		statCadence:     statusReg.Ints.Get("snapshot.cadence_ticks"),
@@ -677,21 +679,24 @@ func (r *StatusBarRenderer) networkItem() (statusItem, bool) {
 	} else {
 		r.lossesSeen = n
 	}
-	// A link that went down is news for a while, then noise beside a solo game; a
-	// lost host or a succession stays news for as long as it lasts, the link's own
+	// A link that went down is news for a while, then noise beside a solo game; a lost
+	// host or relay or a succession stays news for as long as it lasts, the link's own
 	// time running beneath it
 	if down := ok && state == "down"; !down {
 		r.downSince = time.Time{}
 	} else if r.downSince.IsZero() {
 		r.downSince = now
 	} else if now.Sub(r.downSince) >= parameter.StatusNetworkDownDuration {
-		ok = r.statMigrating.Load() || r.statHostLost.Load()
+		ok = r.sessionLost()
 	}
 	// A succession's own badge outranks the loss that opened it, flash and all
 	if !r.statMigrating.Load() {
 		text, since := " Host lost ", r.lostSince
 		if !r.statHostLost.Load() && !r.downSince.IsZero() && r.downSince.After(since) {
 			text, since = " Net: down ", r.downSince
+			if r.statRelayLost.Load() {
+				text = " Relay lost "
+			}
 		}
 		if age := now.Sub(since); !since.IsZero() && age < parameter.StatusFlashDuration {
 			r.netHeld = statusItem{}
@@ -722,7 +727,13 @@ func flashSeverity(age time.Duration) int {
 // reads: none for a run with no link, nor for one hosting where nobody can dial.
 func (r *StatusBarRenderer) networkShown() (state string, ok bool) {
 	state = r.statNet.Load()
-	return state, r.statMigrating.Load() || r.statHostLost.Load() || (state != "" && state != "off" && state != "idle")
+	return state, r.sessionLost() || (state != "" && state != "off" && state != "idle")
+}
+
+// sessionLost reports a run without its host, whatever its links read: the host or the
+// relay it was reached through is lost, or a succession is open.
+func (r *StatusBarRenderer) sessionLost() bool {
+	return r.statMigrating.Load() || r.statHostLost.Load() || r.statRelayLost.Load()
 }
 
 // networkBadge is the session in one badge: the round trip, which is the reading
@@ -744,8 +755,12 @@ func (r *StatusBarRenderer) networkBadge() (statusItem, bool) {
 		}
 		return r.pal.net[severityDegrading].with(text), true
 	}
-	// Losing the authority with no succession open outranks everything else,
-	// including the link state that described the host that went.
+	// Losing the authority with no succession open outranks everything else, including the
+	// link state that described the host that went; a run cut off from its relay lost no
+	// host it knows of, and goes on alone as such.
+	if r.statRelayLost.Load() {
+		return r.pal.net[severityFailing].with(" Relay lost "), true
+	}
 	if r.statHostLost.Load() {
 		return r.pal.net[severityFailing].with(" Host lost "), true
 	}

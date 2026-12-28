@@ -667,6 +667,7 @@ const (
 	noticeNextHost     = "Host lost; waiting for the next host"
 	noticeReconnecting = "Host lost; reconnecting; :leave plays on alone"
 	noticePlayingOn    = "Host lost; playing on while reconnecting; :leave gives the session up"
+	noticeCutOff       = "Relay connection lost; looking for another path to the host" // as NetworkSystem.reportDisconnect says it
 )
 
 // waitNotice is which of them holds now, for :session: a run its host is lost to stands

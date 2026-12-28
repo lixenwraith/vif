@@ -436,7 +436,7 @@ func TestAGuestNoCandidateReachesForks(t *testing.T) {
 	if got := authorityOf(cutOff); !got.Fork || got.Term != network.FirstTerm || !boolOf(cutOff, "network.host_lost") {
 		t.Fatalf("the guest no candidate reached did not fork where it stood, saying so: %+v", got)
 	}
-	if line := cutOff.SessionSummary(); !strings.HasSuffix(line, "; HOST LOST, continuing locally from the last authoritative state") {
+	if line := cutOff.SessionSummary(); !strings.HasSuffix(line, "; Host connection lost; continuing locally from the last authoritative state") {
 		t.Fatalf(":session of the fork reads %q; want it to say it continues locally", line)
 	}
 

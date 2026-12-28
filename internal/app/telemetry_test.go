@@ -109,8 +109,8 @@ func persistentTelemetryKey(kind, key string) bool {
 	case "bool":
 		// Host loss changes this process into an explicit local continuation. A
 		// game reset starts a new run inside that continuation; it does not restore
-		// the missing authority, so the player-facing fact must survive.
-		return key == "network.host_lost"
+		// the missing authority or path, so the player-facing fact must survive.
+		return key == "network.host_lost" || key == "network.relay_lost"
 	case "string":
 		switch key {
 		case "context.mode", "engine.breakpoint", "engine.speed":

@@ -300,14 +300,14 @@ the speed and the D-14 map latch. `configForJoin` runs before `newApp`, so
 participant IDs and roster slots; every instance creates the roster in slot order
 and marks only its own cursor human-controlled.
 
-The status bar draws one network badge, chosen by severity: `Migrating`, then
-`Host lost`, then `Net: down` or `Net: wait`, otherwise `<players>P` with this
-instance's slot when it has one and the round trip to its slowest link (§9); a
-spectator's reads `Spectating <slot> of <players>P`, its feed having no round trip
-to read. The D-14 latch is not on it: a session run holds the latch from before its first
-joiner to after its last one leaves, and a solo run never does, so it is a fact
-about the run that `:session` names and the `network.session` card exposes beside
-state, peer count and connected state.
+The status bar draws one network badge, chosen by severity: `Migrating`, then `Relay
+lost`, then `Host lost`, then `Net: down` or `Net: wait`, otherwise `<players>P` with
+this instance's slot when it has one and the round trip to its slowest link (§9); a
+spectator's reads `Spectating <slot> of <players>P`, its feed having no round trip to
+read. The D-14 latch is not on it: a session run holds the latch from before its first
+joiner to after its last one leaves, and a solo run never does, so it is a fact about
+the run that `:session` names and the `network.session` card exposes beside state, peer
+count and connected state.
 
 ## 7. Transport roles and lifecycle
 
@@ -1166,21 +1166,21 @@ unrecoverable operating condition mid-session, on the host from its estimate and
 on the guest from `snapshot.cadence_keyframe_age_ticks`, which is how long since one
 was installed or proved there.
 
-Beside them the authority surface says who is publishing at all.
-`network.authority` groups the term this instance holds, the participant it
-believes is authoring, how many handoffs it has adopted and what their records
-cost, how many artifacts the term gate ignored or refused, how many participants
-it evicted and how many it shed to keep its own tick, and the run-level facts:
-`network.fork`, set when this instance is a local continuation rather than part of
-a session; `network.host_lost`, raised when
-a guest loses its link to the authority or a succession ends as a fork, which draws
-`Host lost` unless `Migrating` stands over it; both clear once a handoff is adopted or
-the run opens a session of its own; and
-`network.migrating`, which draws `Migrating` over it while a succession is open in a
-session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is adopted — carrying
-`network.rejoin_attempts` beside it while a survivor with no link is walking the
-succession list. `:session` prints the term, the authority when it is somebody
-else, the handoff count once there has been one, a succession in progress, the
+Beside them the authority surface says who is publishing at all. `network.authority`
+groups the term this instance holds, the participant it believes is authoring, how many
+handoffs it has adopted and what their records cost, how many artifacts the term gate
+ignored or refused, how many participants it evicted and how many it shed to keep its
+own tick, and the run-level facts: `network.fork`, set when this instance is a local
+continuation rather than part of a session; `network.host_lost`, raised when a guest
+loses its link to the authority or a succession ends as a fork, which draws `Host lost`
+unless `Migrating` stands over it; both clear once a handoff is adopted or the run
+opens a session of its own; `network.relay_lost`, which draws `Relay lost` over it
+while a run has no path to its authority, its relay gone, and has heard nothing of its
+host; and `network.migrating`, which draws `Migrating` over it while a succession is
+open in a session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is
+adopted — carrying `network.rejoin_attempts` beside it while a survivor with no link is
+walking the succession list. `:session` prints the term, the authority when it is
+somebody else, the handoff count once there has been one, a succession in progress, the
 fork state, how many succession candidates the chain holds and whether this one is
 listening.
 

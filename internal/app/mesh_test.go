@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -563,6 +564,35 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 			t.Fatalf("half a window after the relay left, the host holds as Wraiths %s", got)
 		}
 		host.Tick(1)
+	}
+}
+
+// TestAPersonCutOffFromItsRelaySaysTheRelayWasLost: a relayed person whose relay goes has
+// lost no host it knows of, so its status line, :session and the badge's cell name the
+// relay, for as long as the run has no path.
+func TestAPersonCutOffFromItsRelaySaysTheRelayWasLost(t *testing.T) {
+	t.Parallel()
+	const cutOff = "Relay connection lost; looking for another path to the host"
+	apps := meshSession(t, 0xA3A6, 3, [][2]int{{1, 2}, {2, 3}})
+	localCursors(t, apps)
+	person := apps[2]
+	reads := func() [2]bool {
+		return [2]bool{boolOf(person, "network.relay_lost"), boolOf(person, "network.host_lost")}
+	}
+
+	closeParticipant(apps[1])
+	person.Tick(1) // reads the link's loss
+	person.Tick(1)
+	msg, line := person.Context().GetStatusMessage(), person.SessionSummary()
+	if msg != cutOff || !strings.HasSuffix(line, "; "+cutOff) || reads() != [2]bool{true, false} {
+		t.Fatalf("cut off, the person says %q, reads %q in :session and its relay and host lost as %v; want %q in both and the relay alone",
+			msg, line, reads(), cutOff)
+	}
+
+	transportOf(t, person).Mesh().Peer(1, 3)
+	person.Tick(2)
+	if line := person.SessionSummary(); strings.Contains(line, cutOff) || reads() != [2]bool{} {
+		t.Fatalf("on a link to its host the person still reads %q, its relay and host lost as %v", line, reads())
 	}
 }
 

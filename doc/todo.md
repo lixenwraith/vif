@@ -2283,9 +2283,6 @@ spawns that do not anchor on a cursor: the gold cycle fails and retries with non
 A fork, a `:leave` and a dropped player go on in a session with no door, which
 shows no badge and keeps the places §5.5 says. What the run says of itself is
 still off:
-- A relayed person cut off from its relay is told "Host connection lost", though
-  its host may be alive, and reads `Net: down` for 3 s and then nothing while it
-  redials the relay and walks.
 - A run with its own bots shows their in-process links as a network session's,
   `2P:0 4ms`.
 - On Android, a fork made while the player is away plays on unpaused, since away
@@ -2295,7 +2292,7 @@ still off:
 - A replay's badge reads the journaled session latch (`publishConnectionTelemetry`),
   which says only whether a peer is linked, so a replay never reads `idle` or
   `waiting`: where the run showed no badge (`idle`) or `Net: wait`, at a fresh door or
-  at one opened where the run's bots had been, the replay shows `Net: down` for 10 s,
+  at one opened where the run's bots had been, the replay shows `Net: down` for 3 s,
   then nothing. The latch would carry what the port reads (`idle`, `waiting` or
   `down`) as it carries `Peers`, for presentation only, at the cost of a journal
   field.

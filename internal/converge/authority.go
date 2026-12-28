@@ -160,6 +160,7 @@ type Authority struct {
 	statFork       *atomic.Bool
 	statMigrating  *atomic.Bool
 	statHostLost   *atomic.Bool
+	statRelayLost  *atomic.Bool
 }
 
 // newAuthority builds the authority half of a session. Like the correction half
@@ -177,6 +178,7 @@ func newAuthority(inst Instance, tel snapshot.Telemetry, reg *status.Registry) *
 		statFork:       reg.Bools.Get("network.fork"),
 		statMigrating:  reg.Bools.Get("network.migrating"),
 		statHostLost:   reg.Bools.Get("network.host_lost"),
+		statRelayLost:  reg.Bools.Get("network.relay_lost"),
 		watch:          make(map[link.PeerID]slowWatch),
 		ingress:        parameter.NetworkIngressBytesPerSecond,
 		metered:        make(map[link.PeerID]slowWatch),
@@ -553,6 +555,7 @@ func (u *Authority) Open(o network.SessionOffer, local link.PeerID) {
 	u.mu.Unlock()
 	u.statMigrating.Store(false)
 	u.statHostLost.Store(false)
+	u.statRelayLost.Store(false)
 	u.publish()
 }
 
@@ -1084,11 +1087,16 @@ func (u *Authority) driveWalk(now time.Time) {
 // driveCutOff gives up a session this instance has had no path to for as long as a
 // walk down the whole list takes: no candidate it reached carries it. It starts over as
 // the link of a relay let go closes, since only then does that one's door take it back.
+// Until then it reads its relay lost, since its host may be alive (network.relay_lost).
 func (u *Authority) driveCutOff(cut bool, now time.Time) {
 	u.mu.Lock()
 	relay := u.relay
 	if !cut {
 		u.cutSince, u.cutRedialing = time.Time{}, false
+	}
+	// One that follows its relay heard its host go, and a fork goes on as what it lost.
+	if lost := cut && relay != 0 && !u.following; !u.fork {
+		u.statRelayLost.Store(lost)
 	}
 	u.mu.Unlock()
 	if !cut {
@@ -1300,8 +1308,12 @@ func (u *Authority) giveUp(why string) {
 	if u.inst.Redials() {
 		return // its loop takes it out of the session, and says so; its links go with the port
 	}
+	lost := "Host"
+	if u.statRelayLost.Load() {
+		lost = "Relay"
+	}
 	u.inst.SetStatusMessage(
-		"Host connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
+		lost+" connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
 	for _, id := range u.inst.Downstream() {
 		u.inst.DropParticipant(id)
 	}

@@ -2065,19 +2065,21 @@ in a live session — the authority included. `App.Reset` is `ClassBus`, so it c
 on the authority and is refused on a guest, as `:new` is.
 
 The status bar renders the whole of this as **one badge**, chosen by severity, so a
-worse fact hides a lesser one rather than sitting beside it: `Migrating [n]`,
-`Host lost`, `Net: down`, `Net: wait`, or
-`<players>P:<local hex slot> <round trip>` with at most one qualifier — `slow!`,
-`desync <ticks>`, `loss <pct>%` or `slow` — and a
-background that is green, amber or red by the worst of the round trip and that
-qualifier. A run in no session shows none, nor does one hosting at no door with
-nobody linked, which nobody can reach (`link.StateIdle`); a door `:host` opens there
-reads `Net: wait` as a fresh host's does, whoever the session held before.
-`Host lost` and `Net: down` flash red and amber for `StatusFlashDuration` (3 s)
-as the loss lands, a lost host's even where the run plays on alone at once; then
-`Net: down` leaves, and `Host lost` and `Migrating` stay while the loss lasts. The rest of the measurements — jitter,
-cadence, keyframe interval, byte rate, the D-14 latch — are read in the status
-snapshot and in `:session`, where they can be compared.
+worse fact hides a lesser one rather than sitting beside it: `Migrating [n]`, `Relay
+lost`, `Host lost`, `Net: down`, `Net: wait`, or `<players>P:<local hex slot> <round
+trip>` with at most one qualifier — `slow!`, `desync <ticks>`, `loss <pct>%` or `slow`
+— and a background that is green, amber or red by the worst of the round trip and that
+qualifier. A run in no session shows none, nor does one hosting at no door with nobody
+linked, which nobody can reach (`link.StateIdle`); a door `:host` opens there reads
+`Net: wait` as a fresh host's does, whoever the session held before. `Relay lost`,
+`Host lost` and `Net: down` flash red and amber for `StatusFlashDuration` (3 s) as the
+loss lands, a lost host's even where the run plays on alone at once; then `Net: down`
+leaves, and the others and `Migrating` stay while the loss lasts. A run cut off from
+the relay it came in through has lost no host it knows of, so its badge, its status
+line and `:session` name the relay, on the fork that may come of it too
+(`network.relay_lost`). The rest of the measurements — jitter, cadence, keyframe
+interval, byte rate, the D-14 latch — are read in the status snapshot and in
+`:session`, where they can be compared.
 
 ## 8. Remaining gaps
 

@@ -42,6 +42,7 @@ func TestAKeySplitsIntoABoundedSemanticGroup(t *testing.T) {
 		{"fsm.state", "fsm", "state"},
 		{"network.map_latched", "network.session", "map_latched"},
 		{"network.shed", "network.authority", "shed"},
+		{"network.relay_lost", "network.authority", "relay_lost"},
 		{"player.0.boost.active", "player.0", "boost.active"},
 		{"player.0.weapon.rod", "player.0.weapon", "rod"},
 		{"player.0.peer", "player.0.roster", "peer"},

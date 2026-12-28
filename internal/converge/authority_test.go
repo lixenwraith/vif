@@ -885,7 +885,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 		return r, mesh
 	}
 	lostHost := func(r *run) bool {
-		return r.reg.Bools.Get("network.host_lost").Load() && !r.reg.Bools.Get("network.migrating").Load()
+		return r.reg.Bools.Get("network.host_lost").Load() && !r.reg.Bools.Get("network.migrating").Load() &&
+			!r.reg.Bools.Get("network.relay_lost").Load()
 	}
 
 	held, _ := relayed(true, true, nil)
@@ -983,6 +984,7 @@ func TestALeavingInstanceAuthorsOnlyTheSessionItReopens(t *testing.T) {
 	if !guest.u.State().Fork {
 		t.Fatal("a pinned guest did not fork on losing its host; the case below proves nothing")
 	}
+	guest.reg.Bools.Get("network.relay_lost").Store(true) // as one cut off leaves it
 	guest.c.Receive(1, []byte("a correction the left session sent"))
 	guest.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 1, []byte("a report it sent"))
 
@@ -996,8 +998,8 @@ func TestALeavingInstanceAuthorsOnlyTheSessionItReopens(t *testing.T) {
 	if err != nil || got.Fork || got.Authority != 2 || got.Term != network.FirstTerm+1 || !guest.u.isAuthority() {
 		t.Fatalf("after leaving (%v) the instance holds %+v; want it authoring the next term", err, got)
 	}
-	if guest.reg.Bools.Get("network.host_lost").Load() || guest.reg.Bools.Get("network.fork").Load() {
-		t.Fatal("the session it reopened still reports the host it lost")
+	if guest.reg.Bools.Get("network.host_lost").Load() || guest.reg.Bools.Get("network.relay_lost").Load() || guest.reg.Bools.Get("network.fork").Load() {
+		t.Fatal("the session it reopened still reports the host or the relay it lost")
 	}
 	guest.c.inboxMu.Lock()
 	inbox := len(guest.c.inbox)
@@ -2415,7 +2417,8 @@ func TestACutOffParticipantGoesOnAlone(t *testing.T) {
 // TestARelayThatStaysAForkLetsThoseBehindItGo: a relay keeps the links of whoever is behind
 // it while it looks for a path, and closes them as it goes on alone, cut off from its relay
 // or its pinned host lost, where no loop takes it out of the session, since they wait on it
-// while it ticks. A person's run leaves that to its loop, which reads who is linked.
+// while it ticks, and says which it lost. A person's run leaves both to its loop, which reads
+// who is linked.
 func TestARelayThatStaysAForkLetsThoseBehindItGo(t *testing.T) {
 	t.Parallel()
 	for name, loopless := range map[string]bool{"a run with no loop": true, "a person's run": false} {
@@ -2438,8 +2441,16 @@ func TestARelayThatStaysAForkLetsThoseBehindItGo(t *testing.T) {
 				r.u.drive()
 			}
 			var want []uint32
+			var says []string
 			if loopless {
-				want = []uint32{4}
+				want, says = []uint32{4}, []string{"Relay connection lost; continuing locally from the last authoritative state"}
+			}
+			if loopless && pinned {
+				says = []string{"Host connection lost; continuing locally from the last authoritative state"}
+			}
+			r.u.drive() // a fork's next pass
+			if cell := r.reg.Bools.Get("network.relay_lost").Load(); !slices.Equal(r.world.said, says) || cell == pinned {
+				t.Errorf("%s, its pinned host lost %v: said %q, its relay lost %v; want %q", name, pinned, r.world.said, cell, says)
 			}
 			if got := r.world.dropped; !r.u.State().Fork || !slices.Equal(got, want) {
 				t.Errorf("%s, its pinned host lost %v: fork %v, the links to %v closed; want a fork that closed those to %v", name, pinned, r.u.State().Fork, got, want)

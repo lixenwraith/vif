@@ -1304,7 +1304,8 @@ func (m *Membership) leaveLocked() error {
 // their places back once its door is shut. Runs on Loop, which holds no lock: the port
 // it closes waits for handshakes that take the world lock.
 func (m *Membership) LeaveSession() {
-	lost := ForkCell(m.world).Load() // read before the reopen clears it
+	loss := m.forkedFor() // read before the reopen clears it
+	lost := loss != ""
 	bots := m.SeatGraphs()
 	m.CloseSeats(true)
 	m.closeAudience("The host left the session", false, nil)
@@ -1335,7 +1336,7 @@ func (m *Membership) LeaveSession() {
 			m.log.Info("session", "msg", "session left", "tick", m.run.Position().Tick,
 				"bots", len(bots), "host_lost", lost, "held", held)
 		}
-		said, kind := leftNotice(err, lost, held, len(bots) > 0, behind && doorErr == nil)
+		said, kind := leftNotice(err, loss, held, len(bots) > 0, behind && doorErr == nil)
 		if froze {
 			kind = parameter.StatusAlert // over the loss it answers, which an alert said
 		}
@@ -1353,23 +1354,36 @@ func (m *Membership) LeaveSession() {
 	})
 }
 
-// leftNotice is what a run says once it plays on in a session of its own: after
-// :leave, or after its session gave it up, lost, which is an alert, with the people it
-// relayed or without.
-func leftNotice(err error, lost, held, bots, relayed bool) (string, parameter.StatusKind) {
+// forkedFor is what this run's session gave it up for, as its status line says it, and
+// empty for a run no session gave up.
+func (m *Membership) forkedFor() string {
 	switch {
-	case err != nil && lost:
-		return "Host connection lost: " + err.Error(), parameter.StatusAlert
+	case !ForkCell(m.world).Load():
+		return ""
+	case m.world.Resources.Status.Bools.Get("network.relay_lost").Load():
+		return "Relay connection lost"
+	}
+	return "Host connection lost"
+}
+
+// leftNotice is what a run says once it plays on in a session of its own: after
+// :leave, or after its session gave it up for loss, which is an alert, with the people
+// it relayed or without.
+func leftNotice(err error, loss string, held, bots, relayed bool) (string, parameter.StatusKind) {
+	switch {
+	case err != nil && loss != "":
+		return loss + ": " + err.Error(), parameter.StatusAlert
 	case err != nil:
 		return "Leave: " + err.Error(), parameter.StatusAlert
-	case lost && held && relayed:
-		return "Host connection lost; paused with the players you relay", parameter.StatusAlert
-	case lost && held:
-		return "Host connection lost; paused in a session of your own", parameter.StatusAlert
-	case lost && relayed:
-		return "Host connection lost; playing on with the players you relay", parameter.StatusAlert
-	case lost:
-		return "Host connection lost; playing on in a session of your own", parameter.StatusAlert
+	case loss != "":
+		goes, where := "playing on", "in a session of your own"
+		if held {
+			goes = "paused"
+		}
+		if relayed {
+			where = "with the players you relay"
+		}
+		return loss + "; " + goes + " " + where, parameter.StatusAlert
 	case bots:
 		return "Left the session; playing on with your bots", parameter.StatusNotice
 	}
@@ -1642,9 +1656,11 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 		line += ", listening"
 	}
 	// A survivor a relay carries walks with no loss of its own to report
-	switch lost := reg.Bools.Get("network.host_lost").Load(); {
-	case ForkCell(m.world).Load():
-		return line + "; HOST LOST, continuing locally from the last authoritative state"
+	switch loss, lost := m.forkedFor(), reg.Bools.Get("network.host_lost").Load(); {
+	case loss != "":
+		return line + "; " + loss + "; continuing locally from the last authoritative state"
+	case reg.Bools.Get("network.relay_lost").Load():
+		return line + "; " + noticeCutOff
 	case lost || m.authority != nil && m.authority.Migrating():
 		return line + "; " + m.waitNotice()
 	}
