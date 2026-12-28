@@ -1629,31 +1629,36 @@ A door is an attribute of an entry and not a candidacy: a participant with a doo
 port is still a leaf. A relayed person tells the authority through its relay, which
 passes the step on with the link it came up on (`passRelayJoinLocked`).
 
-**The router routes doors.** `vif-router` places a dial by the name in its first
-frame on the pod that answers to it; a **tunnel** is a door it places the same way. A
-run publishes its door through the router (`-relay vif://<site>:7777`, `vifs://`
-where TLS fronts it, the router's address and no name) by holding a control
-connection open to the front door: the router names the door, from the pods'
-identifier space, and answers with the link (`vif://<site>:7777/<session-id>`, `vifs://`
-under TLS) and a token the run resumes the same name with after a
-blip, within `NetworkTunnelResumeWindow` of losing its control connection, a name
-the router never issued being nobody's to take; the run declares that link as its
-door. For each dial the front door places on
-it, after the route frame, the budget and the ceiling it applies to a pod, the
-router opens a stream on the control connection, which the run takes, and splices
-the dial to it, re-encoding to the door the name the run answers to; a run that
-takes none within the route timeout refuses the dial as a pod out of reach does.
-The streams are multiplexed on that one connection (`mux`: a frame names its
-stream, each end grants the other credit as its reader reads, a window of
-`NetworkTunnelStreamWindow`, and a chunk of `NetworkTunnelChunk` is the most a frame
-holds), `NetworkTunnelStreams` at once, so a publishing run costs its address one
-connection whatever its roster, a stalled stream blocks its own writer alone, and
-every stream ends with the control connection: a run ends its feed and its links
-before its door (`App.Close`, `FeedHub.Settled`). So a door behind a NAT is reached at the site's address, with
-the budget, the ceiling and the refusals the pods have, its run charging no budget
-of its own (`doorHandshake`), the router never dialing an address a caller named,
-and the run never binding a port the world can reach. A browser relays nothing and
-publishes nothing, as before.
+**The router routes doors.** `vif-router` places a dial by the name in its first frame
+on the pod that answers to it; a **tunnel** is a door it places the same way. A run
+publishes its door through the router (`-relay vif://<site>:7777`, `vifs://` where TLS
+fronts it, the router's address and no name) by holding a control connection open to
+the front door: the router names the door, from the pods' identifier space, and answers
+with the link (`vif://<site>:7777/<session-id>`, `vifs://` under TLS) and a token the
+run resumes the same name with after a blip, within `NetworkTunnelResumeWindow` of
+losing its control connection, a name the router never issued being nobody's to take;
+the run declares that link as its door. For each dial the front door places on it,
+after the route frame, the budget and the ceiling it applies to a pod, the router opens
+a stream on the control connection, which the run takes, and splices the dial to it,
+re-encoding to the door the name the run answers to; a run that takes none within the
+route timeout refuses the dial as a pod out of reach does. The streams are multiplexed
+on that one connection (`mux`: a frame names its stream, each end grants the other
+credit as its reader reads, a window of `NetworkTunnelStreamWindow`, and a chunk of
+`NetworkTunnelChunk` is the most a frame holds), `NetworkTunnelStreams` at once, so a
+publishing run costs its address one connection whatever its roster, a stalled stream
+blocks its own writer alone, and every stream ends with the control connection: a run
+ends its feed and its links before its door (`App.Close`, `FeedHub.Settled`). A door
+its run ends for good, a relay's or a routed game's, takes no further dial, lets each
+stream end with what its holder still sends, and says so (`MsgTunnelEnd`): the router
+gives the name up and closes the connection, which the run waits for, reading on, since
+a close over unread bytes would reset it (`DoorTunnel.release`), `NetworkTunnelEndWait`
+at most. A run that quits waits so for each of its doors, one `:leave` ended in the
+background among them (`Membership.AwaitDoors`). One lost with no word keeps its name
+for the resume window. So a door behind a NAT is reached at the site's address, with
+the budget, the ceiling and the refusals the pods have, its run charging no budget of
+its own (`doorHandshake`), the router never dialing an address a caller named, and the
+run never binding a port the world can reach. A browser relays nothing and publishes
+nothing, as before.
 
 **A fork keeps its door for its people.** A relay that forks from a session pinned
 to its host takes the people it relayed along (§5.5), and its door, at the address
@@ -2382,9 +2387,10 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     and fails CI's race run, so a new socket test runs once under `-race`.
   - A router's hub (`routerStandIn`) reads each door's control connection on a
     goroutine of its own, and a door's tunnel names its link before it keeps its
-    document: what a run's `Close` or `CloseDoor` told the router shows in
-    `TunnelHub.Has`, `Number` and `Games` after the call returned, and `routedLink`
-    returns before `DoorStore` holds the door. Wait for each (`waitUntil`).
+    document. A door ended for good is gone from the hub once the run's `Close`
+    returned; one lost (`CloseDoor(true)`) shows in `TunnelHub.Has`, `Number` and `Games`
+    after the call returned, and `routedLink` returns before `DoorStore` holds the door:
+    wait for each (`waitUntil`).
   - Code that traces a refusal inside `admissibleFromSource` takes no lock of the
     network system's: `eachRosterScheduled` calls it with `mu` held, and a tracer that
     read `participantID` there hung a test for its whole timeout.

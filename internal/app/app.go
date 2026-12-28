@@ -701,6 +701,7 @@ func (a *App) Close() {
 	// Last of the links: a door's guests and its feed ride its control connection,
 	// so what the run told them on its way out goes before the door ends.
 	a.membership.CloseDoor(req != nil && req.Host != "")
+	a.membership.AwaitDoors()
 	a.membership.ClosePassphraseDoor()
 	a.scribe.CloseAtExit()
 	// What the process's runs set of the settings, written before it may end; a writer

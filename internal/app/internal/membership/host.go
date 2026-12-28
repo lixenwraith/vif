@@ -964,7 +964,9 @@ func (m *Membership) publishGameLocked(router string) {
 		}
 		m.ctx.SetStatusMessage("Hosting on "+gameLinks(door, t.WebDoor())+listed, parameter.StatusNotice)
 	})
+	m.doors.Add(1)
 	core.Go(func() {
+		defer m.doors.Done()
 		err := t.Run(ctx, published, func(conn net.Conn) {
 			port := m.joinPort()
 			if port == nil || port.ServeConn(conn, accept, watch, m.admitLateJoiner) != nil {

@@ -244,10 +244,7 @@ func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		world := engine.NewWorld()
-		m := &Membership{run: stubRun{mode: config.ModePlay}, scenario: &resource.Scenario{MaxPlayers: 4}, world: world,
-			ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()), life: lifecycle.New(lifecycle.Policy{}),
-			cfg: &config.Membership{DoorPin: link.DoorPin{Addr: tt.by, TLS: pin}}, wiring: &Wiring{}, log: vlog.Default()}
+		m := publisher(config.Membership{DoorPin: link.DoorPin{Addr: tt.by, TLS: pin}})
 		if tt.ca != "" {
 			if m.cfg.Trust, err = link.TrustTLS(tt.ca); err != nil {
 				t.Fatal(err)
@@ -272,6 +269,69 @@ func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 		}
 		stop()
 	}
+}
+
+// TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem: a run that closes a door it
+// published, a relay's or its game's, tells its router the door is over, waits on it for
+// nothing meanwhile, and waits for it before it ends itself; where the run built in its
+// place reopens the game's, the router is told nothing.
+func TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem(t *testing.T) {
+	t.Parallel()
+	router, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer router.Close()
+	at := "vif://" + router.Addr().String()
+	for _, tt := range []struct {
+		who            string
+		publish        func(*Membership, string)
+		reopened, told bool
+	}{
+		{"a relay", (*Membership).publishDoor, false, true}, {"a relay", (*Membership).publishDoor, true, true},
+		{"a host", (*Membership).publishGameLocked, false, true}, {"a host", (*Membership).publishGameLocked, true, false},
+	} {
+		m := publisher(config.Membership{})
+		tt.publish(m, at)
+		conn, err := router.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if msg, err := link.Decode(conn); err != nil || msg.Type != network.MsgSessionPublish {
+			t.Fatalf("%s published %v, %v", tt.who, msg, err)
+		}
+		body, _ := json.Marshal(network.Published{ID: "0123456789abcdef", Link: at + "/0123456789abcdef"})
+		_ = link.NewMessage(network.MsgSessionPublished, body).Encode(conn)
+		m.CloseDoor(tt.reopened)
+		over := make(chan struct{})
+		go func() { m.AwaitDoors(); close(over) }()
+		msg, err := link.Decode(conn)
+		if told := err == nil && msg.Type == network.MsgTunnelEnd; told != tt.told {
+			t.Errorf("%s closing its door, reopened %t, sent its router %v, %v; want its end told %t", tt.who, tt.reopened, msg, err, tt.told)
+		}
+		select {
+		case <-over:
+			if tt.told {
+				t.Errorf("%s was over before its router closed the door it ended", tt.who)
+			}
+		case <-time.After(20 * time.Millisecond): // [wall] a run that did not wait is over by now
+		}
+		_ = conn.Close()
+		select {
+		case <-over:
+		case <-time.After(parameter.NetworkTunnelEndWait / 2):
+			t.Errorf("%s waited on past its router's close", tt.who)
+		}
+	}
+}
+
+// publisher is a run of cfg with what publishing a door through a router reads of it.
+func publisher(cfg config.Membership) *Membership {
+	world := engine.NewWorld()
+	return &Membership{run: stubRun{mode: config.ModePlay}, scenario: &resource.Scenario{MaxPlayers: 4}, world: world,
+		ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()), life: lifecycle.New(lifecycle.Policy{}),
+		cfg: &cfg, wiring: &Wiring{}, log: vlog.Default()}
 }
 
 // TestALostDoorIsToldOnceUntilItIsBack: a player reads why a door is not at its router

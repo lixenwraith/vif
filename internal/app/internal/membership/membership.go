@@ -183,18 +183,16 @@ type Membership struct {
 	seatSerial uint64
 
 	relay relayDesk
-	// tunnelMu guards the -relay door, and nests with sessionMu in neither order:
-	// tunnelStop ends one published through a router (publishDoor); relayBound is where the
-	// run bound one itself (serveRelay); returnDoor names the session whose people a pinned
-	// fork's door alone takes back (reopenRelayDoor); game is the host's own routed door,
-	// which gameStop ends (publishGameLocked); doorKept its document's name (keepDoor).
+	// tunnelMu guards the -relay door and the routed game's, and nests with sessionMu in
+	// neither order.
 	tunnelMu   sync.Mutex
-	tunnelStop context.CancelFunc
-	relayBound string
-	returnDoor *string
-	game       *network.DoorTunnel
+	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
+	relayBound string              // where the run bound one itself (serveRelay)
+	returnDoor *string             // the session whose people a pinned fork's door alone takes back (reopenRelayDoor)
+	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
 	gameStop   context.CancelFunc
-	doorKept   string
+	doorKept   string         // the name of game's document (keepDoor)
+	doors      sync.WaitGroup // the tunnels of either door still running (AwaitDoors)
 
 	// joinedThrough is the relay this run joined the session through, whose door it
 	// redials: zero on a dial to the authority, and once that relay left for good.

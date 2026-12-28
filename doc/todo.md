@@ -1579,27 +1579,6 @@ run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Th
 through a published door. A page hosts after
 [Host a routed game from a page](#host-a-routed-game-from-a-page).
 
-### Leave an ended door for its router to close
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/network` (`DoorTunnel.End`, `hold`),
-  `internal/app/internal/membership` (`closeGame`), `internal/app` (`App.Close`),
-  `internal/parameter/network.go`
-- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
-
-A run that ends its door writes `MsgTunnelEnd` and closes the control connection
-at once. Its guests' streams ride that connection, so a guest's bytes may still be
-coming in, and a close over unread bytes resets the connection and drops what was
-not yet sent, the goodbye with it on a link whose window is full. The router then
-keeps the name for a resume, and the listing reads `host away` for
-`NetworkTunnelResumeWindow` over a game that is over. What would close it: where
-the run ended the door, the connection's release waits for the router's close, a
-few seconds at most under a bound of its own (`context.AfterFunc` in `hold`), and
-`App.Close` waits for `Run` to return; `leaveSessionLocked` holds the update lock
-and must not wait. A door its run ended gives its name up at once, and one lost
-with no end keeps it for the router's window, as today.
-
 ### Host a routed game from a page
 
 - Priority: P3

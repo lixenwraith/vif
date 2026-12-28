@@ -209,6 +209,9 @@ const (
 	// after its control connection went, for the run that held it to resume it, a
 	// public routed game listed as its host away meanwhile.
 	NetworkTunnelResumeWindow = SessionAwayWindow
+	// NetworkTunnelEndWait bounds how long a run that ended its door waits for the
+	// router to close it, its streams' last bytes sent first, and so the run's own end.
+	NetworkTunnelEndWait = 3 * time.Second
 	// NetworkTunnelDropGrace is how long a game its router's operator drops keeps its
 	// door after its host was told why, for the host to say so to everyone in it.
 	NetworkTunnelDropGrace = time.Second

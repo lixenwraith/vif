@@ -68,20 +68,23 @@ func (m *Membership) serveRelay() {
 // listener took would, on the port the run holds then (doorHandshake), and the link
 // the router names is the door the chain carries.
 func (m *Membership) publishDoor(router string) {
+	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, Trust: m.cfg.Trust, DoorPin: m.cfg.DoorPin}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.tunnelMu.Lock()
 	if m.tunnelStop != nil {
 		m.tunnelStop()
 	}
-	m.tunnelStop = cancel
+	// For good whatever ends it: a run built in this one's place publishes its own.
+	m.tunnelStop = func() { t.End(); cancel() }
 	m.tunnelMu.Unlock()
-	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, Trust: m.cfg.Trust, DoorPin: m.cfg.DoorPin}
 	published, lost := m.routerDoor("Relaying", router, func(door string) {
 		m.log.Info("session", "msg", "relaying joins through a router", "router", router, "door", door)
 		m.ctx.SetStatusMessage("Relaying joins at "+door, parameter.StatusNotice)
 		m.tellAuthority(network.RelayJoin{Step: network.RelayDoor, Door: door})
 	})
+	m.doors.Add(1)
 	core.Go(func() {
+		defer m.doors.Done()
 		t.Run(ctx, published, func(conn net.Conn) {
 			port, accept := m.doorHandshake()
 			if port == nil || port.ServeConn(conn, accept, nil, m.releaseRelayedJoiner) != nil {
@@ -107,8 +110,9 @@ func (m *Membership) routerDoor(doing, router string, published func(door string
 }
 
 // CloseDoor ends the doors this run publishes through a router, if any, and whatever
-// the -relay door took back for a fork: the session it served is being left. A routed
-// game's door ends for good, unless reopened by the run rebuilt in its place.
+// the -relay door took back for a fork: the session it served is being left. Each ends
+// for good, but a routed game's reopened by the run rebuilt in its place, and in the
+// background, which AwaitDoors waits for.
 func (m *Membership) CloseDoor(reopened bool) {
 	m.tunnelMu.Lock()
 	if m.tunnelStop != nil {
@@ -141,6 +145,18 @@ func (m *Membership) closeGame(reopened bool) {
 		}
 	}
 	stop()
+}
+
+// AwaitDoors waits until each door this run published through a router is over, one
+// that went with a session it left among them, NetworkTunnelEndWait at most: the process
+// may end next, and what a door still had to say with it. Caller holds no lock.
+func (m *Membership) AwaitDoors() {
+	over := make(chan struct{})
+	go func() { m.doors.Wait(); close(over) }()
+	select {
+	case <-over:
+	case <-time.After(parameter.NetworkTunnelEndWait): // [wall] one still dialing its router sees no end
+	}
 }
 
 // doorHandshake is the port a connection at the -relay door a router publishes

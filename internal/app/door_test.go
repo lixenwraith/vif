@@ -98,10 +98,10 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 }
 
 // TestARelayPublishesItsDoorThroughTheRouter: a guest with -relay vif://<router>, or
-// vifs:// at a front door under TLS, publishes its door through the router rather
-// than binding one, the chain names the link the router gave it, and a person who
-// dials that link joins through the guest, the router placing the dial on a stream
-// of the connection the guest holds to it.
+// vifs:// at a front door under TLS, binds no door but publishes one through the router,
+// whose link the chain names: a person dialing it joins through the guest, on a stream
+// of the connection the guest holds there, and the router has forgotten the door's name
+// by the time the guest's run is over.
 func TestARelayPublishesItsDoorThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { relayThroughRouter(t, scheme) })
@@ -114,7 +114,7 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
 	waitForCursors(t, host, 2)
 	router, hub := routerStandIn(t, scheme)
-	relay, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr,
+	relay, endRelay := driveBot(t, Config{Membership: Membership{JoinAddress: addr,
 		RelayAddress: scheme + router}}, "default", nil)
 	waitForCursors(t, host, 3)
 	relayID := link.PeerID(relay.membership.LocalParticipant())
@@ -132,7 +132,7 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	if e.TLS {
 		join = "vifs://" + e.Addr
 	}
-	person, _ := driveBot(t, Config{Membership: Membership{JoinAddress: join, SessionName: e.Name}}, "default", nil)
+	person, endPerson := driveBot(t, Config{Membership: Membership{JoinAddress: join, SessionName: e.Name}}, "default", nil)
 	for _, a := range []*App{host, relay, person} {
 		waitForCursors(t, a, 4)
 	}
@@ -141,13 +141,18 @@ func relayThroughRouter(t *testing.T, scheme string) {
 			through, person.membership.SessionTransport().PeerCount())
 	}
 	waitForMotion(t, host, cursorOf(t, host, person.membership.LocalParticipant()), "the person's cursor on the host")
+	endPerson()
+	endRelay()
+	if hub.Number(e.Name) != 0 {
+		t.Fatal("the router kept the relay's door for a resume past its run")
+	}
 }
 
 // TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://,
 // publishes the host's own door through it and binds none, a listing word needing one:
 // the router names the link, shown with a page's, lists the game as its player asked in
 // the lifetime's words, a person dialing the link joins it and the router hears its
-// game change, its tick as it runs; a host that quits leaves the listing at once.
+// game change, its tick as it runs; a host that quits has left the listing by then.
 func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
@@ -189,7 +194,9 @@ func hostThroughRouter(t *testing.T, scheme string) {
 		"the game's tick reported as it runs")
 	stop()
 	host.Close()
-	waitUntil(t, func() bool { return len(hub.Games()) == 0 && !hub.Has(e.Name) }, "the ended game gone from the listing")
+	if len(hub.Games()) != 0 || hub.Number(e.Name) != 0 {
+		t.Fatal("the ended game is listed, or its name kept, past its host's run")
+	}
 }
 
 // standInWeb is where routerStandIn says a page joins a door, its name appended.
@@ -301,8 +308,9 @@ func TestARestartedHostResumesItsRoutedGamesLink(t *testing.T) {
 	if names, _ := doors.Names(); len(names) != 0 {
 		t.Fatalf("a game ended for good left its door kept as %v", names)
 	}
-	// The router reads the goodbye on a goroutine of its own, after the run has closed
-	waitUntil(t, func() bool { return hub.Number(e.Name) == 0 }, "the router forgetting the ended game's name")
+	if hub.Number(e.Name) != 0 {
+		t.Fatal("the router kept the name of a game ended for good")
+	}
 }
 
 // TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router
