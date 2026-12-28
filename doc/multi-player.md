@@ -1022,8 +1022,8 @@ wait, then followed through the relay for good, as is the coordinator a relayed
 person joined behind, which has no chain address.
 A participant with no path to its authority, a person whose relay's link went,
 first redials the door it joined that relay at for one window, as step 2 redials a
-host, and a relay still running admits it back into its place; refused, nothing
-answering, or past the window, it walks every candidate for one that carries it and
+host, and a relay still running admits it back into its place; refused, its place gone,
+nothing answering, or past the window, it walks every candidate for one that carries it and
 forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`). One
 that let its relay go with the link standing (§5) walks at once, and redials that door
 as the link closes, its walk's time started over.

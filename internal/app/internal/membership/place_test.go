@@ -722,3 +722,20 @@ func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
 		t.Fatal("a redial ends on a refusal no retry helps and on its host's door gone, and dials a relay's door again")
 	}
 }
+
+// TestARedialToldToSignInAtItsSeatHasNoPlace: a door that asks a redial for a credential
+// may be a relay's about to fork, which asks its people none, so the run dials on. One that
+// seated it before it said so found no place under its key, which ends the redial, and the
+// run says its place is gone.
+func TestARedialToldToSignInAtItsSeatHasNoPlace(t *testing.T) {
+	t.Parallel()
+	_, run, _ := relayedSession(t)
+	hosting(run)
+	told := fmt.Errorf("refused by the host: %w", errUnvouched)
+	if run.turnedAway(nil, told, false) || run.placeGone.Load() != 0 {
+		t.Error("a door's question ended the redial, or was read as its place gone")
+	}
+	if !run.turnedAway(&JoinDial{}, told, false) || run.placeGone.Load() != uint32(run.authority.Holder()) {
+		t.Error("a seat refused for no pass left the redial dialing, or its place read as kept")
+	}
+}

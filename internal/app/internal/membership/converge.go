@@ -838,7 +838,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		if err != nil {
 			// A relay's door nothing answers at may be its run on the way back to a
 			// relay of its own, and is dialed again; a host's is that host gone.
-			if m.turnedAway(err, !relay) {
+			if m.turnedAway(d, err, !relay) {
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
@@ -887,13 +887,16 @@ func (m *Membership) turnDown(d *JoinDial, c *place) (gone bool) {
 	return gone
 }
 
-// turnedAway is redialEnds, noting a session that dropped this run while it was away, as
-// turnDown does one that gave its place up: the refusal is its host's word at every door.
-func (m *Membership) turnedAway(err error, gone bool) (ends bool) {
-	if errors.Is(err, &network.Refusal{Code: network.RefusalDropped}) {
+// turnedAway is redialEnds, noting a session that holds this run's place no more, as
+// turnDown does: one that dropped it while it was away, its host's word at every door, or
+// one whose seat, d's, refused it for no pass, as only a newcomer to a relay's door is
+// (errUnvouched). A door that asks before a seat, d nil, may ask nothing once it forks.
+func (m *Membership) turnedAway(d *JoinDial, err error, gone bool) (ends bool) {
+	none := d != nil && errors.Is(err, errUnvouched)
+	if none || errors.Is(err, &network.Refusal{Code: network.RefusalDropped}) {
 		m.placeGone.Store(uint32(m.authority.Holder()))
 	}
-	return redialEnds(err, gone)
+	return none || redialEnds(err, gone)
 }
 
 // rejoinThrough dials, while this run walks for the host it lost, each candidate
@@ -929,7 +932,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 				err = d.seat(wire.Holder != 0)
 			}
 			if err != nil {
-				if m.turnedAway(err, true) {
+				if m.turnedAway(d, err, true) {
 					done[id] = true
 					m.log.Info("session", "msg", "a candidate refused the rejoin", "candidate", uint64(id), "error", err.Error())
 				}
