@@ -2989,14 +2989,14 @@ func TestARestartNoticeIsTheAuthoritysAlone(t *testing.T) {
 }
 
 // TestARestartNoticeNamesAnAddressThatPrints: the address a rebuilding authority says to
-// come back to is dialed and shown, so one longer than a link's name may be, or holding
-// what a line does not print, is dropped and counted; no address is one too.
+// come back to, every door of its host's, are dialed and shown, so one past a line, or
+// holding what a line does not print, is dropped and counted; no address is one too.
 func TestARestartNoticeNamesAnAddressThatPrints(t *testing.T) {
 	t.Parallel()
 	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
 	heard := []string{}
 	s.world.Resources.Network.OnSessionRestart = func(_ uint32, addr string) { heard = append(heard, addr) }
-	longest := strings.Repeat("a", network.MaxSessionName)
+	longest := strings.Repeat("a", link.PlainLineMax)
 	for _, addr := range []string{"", "host.example:7777", longest, longest + "a", "host\n:7777", "host\x1b[2J:7777", "host\xff:7777"} {
 		s.dispatchMessage(1, &link.Message{Type: network.MsgSessionRestart, Payload: []byte(addr)})
 	}

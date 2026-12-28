@@ -3020,8 +3020,8 @@ func (s *NetworkSystem) receiveSessionRestart(from uint32, addr []byte) {
 		return
 	}
 	to := string(addr)
-	if link.PlainLine(to, network.MaxSessionName) != to {
-		s.statDrop.Add(1) // an address, which prints on a line
+	if link.PlainLine(to, link.PlainLineMax) != to {
+		s.statDrop.Add(1) // a host's doors, which print on a line
 		return
 	}
 	r.OnSessionRestart(from, to)
