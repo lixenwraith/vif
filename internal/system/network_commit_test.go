@@ -1673,7 +1673,7 @@ func comesBack(t *testing.T, r returning) (applied [2]int, fed int, run *Network
 	}
 	fences := authority.AppliedCrossingFences()
 	own, _, _ := run.LocalReplaySuffix(fences.Seq(2))
-	elsewhere, _, _ := authority.RetainedAfter(authority.localTick(), fences) // as any third run retains it
+	elsewhere, _, _, _ := authority.RetainedAfter(authority.localTick(), fences, 0) // as any third run retains it
 	return applied, len(own) + len(elsewhere), run
 }
 
@@ -1746,7 +1746,7 @@ func TestAWorldPastAnArrivalLetsGoOfWhatItHolds(t *testing.T) {
 				s.scheduleCrossings(1, arrival)
 			}
 			own, _, whole := s.LocalReplaySuffix(0)
-			others, _, _ := s.RetainedAfter(130, nil)
+			others, _, _, _ := s.RetainedAfter(130, nil, 0)
 			if len(own)+len(others) != 0 || !whole {
 				t.Errorf("participant %d, the arrival's frames late %t: %d own crossings and %d of others' are fed again, its suffix usable %t; want none of either, and a usable one",
 					local, late, len(own), len(others), whole)
@@ -1821,12 +1821,12 @@ func TestACrossingHeldForAReturnGoesOutAsMadeLater(t *testing.T) {
 
 	held()
 	s.applyDue(110)
-	s.applied = append(s.applied, barrierArtifact{frame: event.WireFrame{Event: event.EventDrainDefeated, Seq: 9}, applyTick: 110, source: 2})
+	s.retainApplied([]barrierArtifact{{frame: event.WireFrame{Event: event.EventDrainDefeated, Seq: 9}, applyTick: 110, source: 2}})
 	s.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
 	if fed, _, _ := s.LocalReplaySuffix(0); len(fed) != 1 {
 		t.Errorf("a crossing applied here and still unsent, which no capture holds, is fed %d times, want once", len(fed))
 	}
-	if fed, _, _ := s.RetainedAfter(109, nil); len(fed) != 1 {
+	if fed, _, _, _ := s.RetainedAfter(109, nil, 0); len(fed) != 1 {
 		t.Errorf("a barrier-bound artifact, which a capture holds by its tick alone, is fed to one read before it %d times, want once", len(fed))
 	}
 }

@@ -12,22 +12,32 @@ import (
 // is assembled from the manifest, and a run without a network system has nothing
 // to project rather than being broken.
 type ReplaySource interface {
-	LocalReplaySuffix(fence uint64) ([]event.ScheduledWireFrame, []event.Origin, bool)
+	LocalReplaySuffix(fence uint64, fed ...event.ScheduledWireFrame) ([]event.ScheduledWireFrame, []event.Origin, bool)
 	ReplaySuffixSize() (int, int64)
-	RetainedAfter(tick uint64, fences link.CrossingFences) ([]event.ScheduledWireFrame, []uint32, []event.Origin)
+	RetainedAfter(tick uint64, fences link.CrossingFences, fed uint64) ([]event.ScheduledWireFrame, []uint32, []event.Origin, uint64)
+}
+
+// projectionFeed is what one projection was fed so far, which its next feed leaves out:
+// this instance's own crossings by name, and the retained artifacts up to a place in the
+// order they applied in. holed says the own ones had a gap, so that no feed takes any.
+type projectionFeed struct {
+	own    []event.ScheduledWireFrame
+	agreed uint64
+	holed  bool
 }
 
 // replaySink is the projection world's half of the same seam.
 type replaySink interface {
-	ScheduleReplay([]event.ScheduledWireFrame, []uint32, []event.Origin)
+	ScheduleReplay(fresh bool, frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin)
 }
 
 // feedProjectionLocked schedules on the projection world what this instance applied
 // after the capture and the capture lacks: its own crossings past the authority's fence
-// for its source and the agreed artifacts due after its tick, each at its own tick, so
-// the projection is the world this instance would have reached (multi-player.md §3.3);
-// a suffix missing a record is unavailable, not shorter. Caller MUST hold updateMutex.
-func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.CaptureHeader) {
+// for its source and the agreed artifacts due after its tick, each at its own tick, so the
+// projection is the world this instance would have reached (multi-player.md §3.3), and none
+// of what an earlier hold fed. Own ones with a gap are fed no further, and not at all where
+// the first feed met it. Caller MUST hold updateMutex.
+func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.CaptureHeader, fed *projectionFeed) {
 	src, local := c.replaySourceLocked()
 	if src == nil {
 		return // no session barrier: nothing was ever retained
@@ -43,26 +53,30 @@ func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.Cap
 	// because a duplicate is repaired by the next correction and a discarded
 	// action is not.
 	fence := header.Crossings.Seq(link.PeerID(local))
-	frames, origins, available := src.LocalReplaySuffix(fence)
+	frames, origins, available := src.LocalReplaySuffix(fence, fed.own...)
 	retained, dropped := src.ReplaySuffixSize()
 
 	m := c.telemetry
 	m.ReplaySuffix.Store(int64(retained))
 	m.ReplayOverflow.Store(dropped)
-	m.ReplayUnusable.Store(!available)
-	if !available {
+	if !available && !fed.holed {
 		m.ReplaySkipped.Add(1)
 		c.log.Warn("converge", "msg", "local replay skipped",
 			"tick", tick, "retained", retained, "dropped", dropped)
+	}
+	if fed.holed = fed.holed || !available; fed.holed {
 		frames, origins = nil, nil
 	}
+	m.ReplayUnusable.Store(fed.holed)
 	sources := make([]uint32, len(frames))
 	for i := range sources {
 		sources[i] = local
 	}
-	agreed, agreedSources, agreedOrigins := src.RetainedAfter(tick, header.Crossings)
-	dst.ScheduleReplay(append(frames, agreed...), append(sources, agreedSources...),
+	agreed, agreedSources, agreedOrigins, last := src.RetainedAfter(tick, header.Crossings, fed.agreed)
+	fresh := len(fed.own) == 0 && fed.agreed == 0 // or nothing was fed, which clears the same
+	dst.ScheduleReplay(fresh, append(frames, agreed...), append(sources, agreedSources...),
 		append(origins, agreedOrigins...))
+	fed.own, fed.agreed = append(fed.own, frames...), last
 	m.ReplayReplayed.Add(int64(len(frames)))
 	if len(frames)+len(agreed) > 0 {
 		if c.log.On("converge", vlog.LevelDebug) {

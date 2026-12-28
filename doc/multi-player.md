@@ -305,8 +305,8 @@ artifacts due after the capture's tick, each at its own apply tick. Fences, not
 ticks, choose membership; the tick a crossing was due at only bounds its age. The
 live barrier is the one source: it retains each artifact until a capture read at
 or past it is installed, and the staging world's barrier, which outlives an
-install, schedules nothing of its own, so each projection applies an artifact
-once. A crossing still pending on the live barrier is not fed — the barrier
+install, schedules nothing of its own and drops what a refused projection left there as
+the next begins, so each projection applies an artifact once. A crossing still pending on the live barrier is not fed — the barrier
 applies it at its tick, or its next once that has passed, and an install leaves
 the barrier and the D-18 queue alone, but for what a world ahead of the clock holds
 already, whose own placements it settles and records for a replay
@@ -316,9 +316,20 @@ its own; if the local suffix has a hole, none of this instance's own crossings a
 fed and the replay is reported skipped, rather than guessing at a partial history;
 the others' and the barrier-bound ones still are.
 
-The whole commit — projection and write — runs under the live world lock, so no
-live tick can land between the tick the projection reached and the write. The write
-compares the staging world's stores against the live ones where they stand and
+A commit simulates off the live world lock (`StagedInstall.Commit`). One hold of it makes
+the staging world the predictor and feeds it; the ticks it is behind run with the lock
+free, live ticks beside them; and a second hold takes the owner-authored values and the
+lead anew, feeds what applied since the first, simulates the ticks the live world ran
+meanwhile, lands what is still past due and writes. So no live tick can land between the
+tick the projection reached and the write. A projection of no ticks takes one hold.
+
+The second feed leaves out what the first took: a retained artifact by the place it was
+retained at, an own crossing by its sequence. A hole met by the first keeps this instance's
+own crossings out of both. An arrival that applies between the two lets go of what is
+retained of its identity, so what that one crossed since the first feed waits for the next
+capture, which holds it.
+
+The write compares the staging world's stores against the live ones where they stand and
 moves the cells that differ; neither world is captured for it. A projection that panics
 refuses its capture with nothing of the live world moved, and the staging world goes.
 
@@ -331,9 +342,9 @@ the live world does not (`TestAStagingWorldPlaysItsRunsTick`).
 A projection goes no further than `SnapshotProjectTicks` (80), and retention keeps
 all that one as long may lack, `SnapshotReplayTicks` (100) of crossings, the first of
 which may have been committed `NetworkCommitLateTicks` past the tick it was due at. A
-capture further behind the clock is refused ahead of its staging, and again under the
-live lock, since the clock went on meanwhile; so is one whose game a reset ended
-there. Nothing of the live world has moved by then. A guest whose host stood still is
+capture further behind the clock is refused ahead of its staging, and again in each hold
+of the live lock, since the clock goes on between them; so is one whose game a reset
+ended by then. Nothing of the live world has moved by then. A guest whose host stood still is
 that far past everything it is sent: it installs nothing and answers no index while
 its pacing stands the gap out (§3.5), since nothing it asked for could be installed,
 and the first index inside the span it answers with the need of a whole world. Its

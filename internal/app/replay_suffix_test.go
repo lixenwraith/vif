@@ -2,7 +2,11 @@ package app
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
+	"maps"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
@@ -11,6 +15,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
+	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -626,6 +631,273 @@ func TestAnInstallJudgesTheBarrierByTheTickItsCaptureWasReadAt(t *testing.T) {
 			t.Fatalf("a spawn that reached the guest late, %+v, left it %d swarms", late, n)
 		}
 	}
+}
+
+// TestAProjectionAppliesAllThatIsPastDue: a source lands its share of a tick on one, so more
+// of its crossings than that outlast a short projection. The write waits for the rest, those
+// the first feed left when a live tick ran beside the projection among them, and what a
+// projection refused as its clock outran it left over is no later one's.
+func TestAProjectionAppliesAllThatIsPastDue(t *testing.T) {
+	t.Parallel()
+	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+	lagHostReceive(t, host, 2*parameter.SnapshotProjectTicks) // so no capture here holds what the guest made
+	const made = 2*parameter.NetworkScheduledPerTick + 26
+	for range made / 2 {
+		inject(t, guest, intentMotion(input.MotionRight, 1), intentMotion(input.MotionLeft, 1))
+	}
+	for range parameter.NetworkBarrierDelayTicks + 3 {
+		advance()
+	}
+	for _, beside := range []int{parameter.SnapshotProjectTicks, 0, 1} {
+		cap := mustCaptureShared(t, host)
+		advance()
+		staged, err := guest.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		applied, ran := 0, false
+		stagingOf(staged).SetDispatchTap(func(ev event.GameEvent) {
+			if ev.Type == event.EventCursorMoveRequest {
+				applied++
+			}
+			if !ran {
+				ran = true
+				host.scheduler.RunTicks(beside)
+				guest.scheduler.RunTicks(beside)
+			}
+		})
+		switch err := staged.Commit(); {
+		case beside == parameter.SnapshotProjectTicks && errors.Is(err, snapshot.ErrOutrun):
+			continue
+		case err != nil || beside == parameter.SnapshotProjectTicks:
+			t.Fatalf("commit with %d ticks run beside it: %v", beside, err)
+		}
+		if applied != made {
+			t.Errorf("a tick behind with %d run beside it, a projection applied %d of %d crossings", beside, applied, made)
+		}
+	}
+}
+
+// whileItProjects runs live once, on a goroutine of its own, as staged first simulates a
+// tick, which goes on once live ends or calls beside, and counts the crossings its projection
+// applies by name; ended waits live out. An install that holds the live lock there fails,
+// since live waits for it.
+func whileItProjects(t *testing.T, guest *App, staged *corrector.StagedInstall, live func(beside func())) (applied map[string]int, ended func()) {
+	t.Helper()
+	applied, ran, done := map[string]int{}, false, make(chan struct{})
+	stagingOf(staged).SetDispatchTap(func(ev event.GameEvent) {
+		switch p := ev.Payload.(type) {
+		case *event.CursorMoveRequestPayload:
+			applied[fmt.Sprintf("move to %d", p.X)]++
+		case *event.SwarmSpawnRequestPayload:
+			applied[fmt.Sprintf("swarm at %d", p.X)]++
+		}
+		if ran {
+			return
+		}
+		if ran = true; !guest.World().TryLock() {
+			t.Fatal("the live lock is held as a capture is projected")
+		}
+		guest.World().Unlock()
+		beside := make(chan struct{})
+		go func() { defer close(done); live(sync.OnceFunc(func() { close(beside) })) }()
+		select {
+		case <-done:
+		case <-beside:
+		}
+	})
+	return applied, func() { <-done }
+}
+
+// TestATickRunWhileACaptureProjectsIsProjectedToo: the ticks an install is behind are
+// simulated off the live lock, and one the guest runs meanwhile applies a move of its own and
+// a spawn of its host's. The install leaves the world one begun a tick later leaves, its
+// host's: what applied before it and in that tick once each, what is still to come at its tick.
+func TestATickRunWhileACaptureProjectsIsProjectedToo(t *testing.T) {
+	t.Parallel()
+	install := func(meanwhile bool) []string {
+		host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+		deliverCorrection(t, host, []*App{guest}, advance)
+		advance()
+		cap, from := mustCaptureShared(t, host), cursorCell(t, guest, 1).X
+		for i := range 5 { // three of each, due a tick apart: ahead of the install, in the tick beside it and past it
+			if i < 3 {
+				inject(t, guest, intentMotion(input.MotionRight, 1))
+			}
+			if i >= 2 { // the host's lead is two ticks shorter
+				host.Context().PushCrossing(event.EventSwarmSpawnRequest, &event.SwarmSpawnRequestPayload{X: 38 + i, Y: 20})
+			}
+			if i < 4 {
+				advance()
+			}
+		}
+		divergeGuest(t, guest) // which the write closes
+		heat := func(a *App) (h component.HeatComponent) {
+			a.World().RunSafe(func() { h, _ = a.World().Components.Heat.GetComponent(a.World().Resources.Player.Slot(1)) })
+			return h
+		}
+		live := func(beside func()) {
+			guest.World().RunSafe(func() {
+				guest.World().PushLocal(event.EventHeatSetRequest, &event.HeatSetRequestPayload{Entity: guest.World().Resources.Player.Entity, Value: 37})
+			})
+			host.scheduler.RunTicks(1)
+			guest.SetDispatchTap(func(event.GameEvent) { beside() }) // the tick has the live lock, which the install waits for
+			guest.scheduler.RunTicks(1)
+			guest.SetDispatchTap(nil)
+		}
+		if !meanwhile {
+			live(func() {})
+		}
+		staged, err := guest.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		staging, applied, ended := stagingOf(staged), map[string]int{}, func() {}
+		if meanwhile {
+			applied, ended = whileItProjects(t, guest, staged, live)
+		}
+		if err := staged.Commit(); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+		ended()
+		want := map[string]int{fmt.Sprintf("move to %d", from+1): 1, fmt.Sprintf("move to %d", from+2): 1, "swarm at 40": 1, "swarm at 41": 1}
+		if meanwhile && !maps.Equal(applied, want) {
+			t.Fatalf("a projection a tick ran beside applied %v, want %v", applied, want)
+		}
+		if got, own := heat(staging), heat(guest); got != own || own.Current != 37 {
+			t.Fatalf("the tick was projected on the guest's heat as %+v, which stands at %+v by then", got, own)
+		}
+		assertCorrected(t, host.SnapshotShared(), guest, "the guest")
+		if x, n := cursorCell(t, guest, 1).X, swarmsOf(guest); x != from+2 || n != 2 {
+			t.Fatalf("the install left the guest %d cells on beside %d swarms, want the two of each applied", x-from, n)
+		}
+		written := guest.SnapshotShared()
+		advance()
+		if x, n := cursorCell(t, guest, 1).X, swarmsOf(guest); x != from+3 || n != 3 {
+			t.Fatalf("a tick on the guest stands %d cells on beside %d swarms, want what was still to come applied", x-from, n)
+		}
+		assertCorrected(t, host.SnapshotShared(), guest, "a tick on, the guest")
+		return written
+	}
+	if idx, later, beside, differs := snapshot.FirstDiff(install(false), install(true)); differs {
+		t.Fatalf("a tick beside a projection left another world than one ahead of it, line %d\n  ahead:  %s\n  beside: %s", idx, later, beside)
+	}
+}
+
+// TestACaptureRefusedAsItProjectsMovesNothing: a reset, or a clock that outran the capture,
+// that lands while it is projected refuses it. The live world stands as that left it, its
+// deaths unproved and its barrier with them, and the next capture is installed whole.
+func TestACaptureRefusedAsItProjectsMovesNothing(t *testing.T) {
+	t.Parallel()
+	for what, tc := range map[string]struct {
+		land   func(host, guest *App)
+		outrun bool
+		deaths int64
+	}{
+		"a reset": {func(host, guest *App) {
+			for _, a := range []*App{host, guest} {
+				halfReset(a, false)
+				a.scheduler.RunTicks(4)
+			}
+		}, false, 0},
+		"a clock past it": {func(host, guest *App) {
+			for _, a := range []*App{host, guest} {
+				a.scheduler.RunTicks(parameter.SnapshotProjectTicks)
+			}
+		}, true, 1},
+	} {
+		host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+		deliverCorrection(t, host, []*App{guest}, advance)
+		cap := mustCaptureShared(t, host)
+		inject(t, guest, intentMotion(input.MotionRight, 1))
+		for from := cursorCell(t, guest, 1); cursorCell(t, guest, 1) == from; {
+			advance()
+		}
+		guest.World().RunSafe(func() {
+			w := guest.World() // a death this guest alone derived, which any install settles
+			w.PushEventFull(event.EventSpeciesKilled, &event.SpeciesKilledPayload{Entity: w.CreateEntity(core.DomainShared)},
+				event.OriginSystem, core.DomainShared)
+		})
+		guest.Settle()
+		staged, err := guest.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		var (
+			before []string
+			at     event.Stamp
+			kept   int
+		)
+		src, installed := replaySourceOf(t, guest), statOf(guest, "snapshot.install_tick")
+		whileItProjects(t, guest, staged, func(func()) {
+			tc.land(host, guest)
+			before, at = guest.Snapshot(), guest.Position()
+			kept, _ = src.ReplaySuffixSize()
+		})
+		if err := staged.Commit(); err == nil || errors.Is(err, snapshot.ErrOutrun) != tc.outrun {
+			t.Fatalf("past %s the capture was refused as %v, want outrun %t", what, err, tc.outrun)
+		}
+		held := statOf(guest, "snapshot.predictions_pending")
+		if retained, _ := src.ReplaySuffixSize(); guest.Position() != at || held != tc.deaths || retained != kept || statOf(guest, "snapshot.install_tick") != installed {
+			t.Fatalf("past %s the refused capture left the clock at %+v, %d deaths unproved and %d crossings retained, want %+v, %d and %d",
+				what, guest.Position(), held, retained, at, tc.deaths, kept)
+		}
+		if idx, want, got, differs := snapshot.FirstDiff(before, guest.Snapshot()); differs {
+			t.Fatalf("past %s the refused capture changed the live world, line %d\n  before: %s\n  after:  %s", what, idx, want, got)
+		}
+		want := deliverCorrection(t, host, []*App{guest}, advance)
+		assertCorrected(t, want, guest, "past "+what+", the guest")
+	}
+}
+
+// TestAnInstallIsJournaledWhereItWasWritten: the world an install leaves is journaled at the
+// tick and place of the hold that wrote it, whatever the guest ran and crossed while it
+// projected, so the replay writes it where the run did and stands on every tick as it stood.
+func TestAnInstallIsJournaledWhereItWasWritten(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, fixtureSeed, 2, [][2]int{{1, 2}})
+	localCursors(t, apps)
+	host, guest := apps[0], apps[1]
+	rec, want := journal.NewCapture(), map[event.Stamp][]string{}
+	tick := func() {
+		host.scheduler.RunTicks(1)
+		guest.scheduler.RunTicks(1)
+		p := guest.Position()
+		want[event.Stamp{Run: p.Run, Tick: p.Tick}] = guestSurface(guest)
+	}
+	for range 20 {
+		tick()
+	}
+	guest.cfg.JournalSink = rec
+	if _, err := guest.scribe.OpenJournal(); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	transportOf(t, guest).SetShape(link.LinkShape{LatencyTicks: 6}) // so its host's moves are the installs' to bring
+	for range 4 {
+		inject(t, host, intentMotion(input.MotionRight, 1))
+		inject(t, guest, intentMotion(input.MotionRight, 1))
+		tick()
+		tick()
+		cap := mustCaptureShared(t, host)
+		tick()
+		staged, err := guest.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		whileItProjects(t, guest, staged, func(func()) { tick(); tick() })
+		if err := staged.Commit(); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+		if staged.Difference().Entries == 0 {
+			t.Fatal("an install that brought its host's move wrote nothing")
+		}
+		for range 20 {
+			tick()
+		}
+	}
+	guest.World().RunSafe(func() { _ = guest.scribe.StopJournalLocked(-1) })
+	guest.scribe.ServeJournal()
+	replayMatches(t, rec, want, guestSurface)
 }
 
 // lagHostReceive delays everything one instance receives, leaving what it sends

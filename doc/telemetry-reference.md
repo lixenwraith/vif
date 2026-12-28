@@ -304,7 +304,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | Key | Meaning |
 |---|---|
 | `snapshot.bytes`, `snapshot.capture_us`, `snapshot.encode_us` (int) | The last shared-world capture this instance read: its encoded length, its cost under the world lock (the one stall a join is allowed), and its encoding cost outside the lock |
-| `snapshot.stage_us`, `snapshot.commit_us`, `snapshot.project_us`, `snapshot.write_us`, `snapshot.install_tick`, `snapshot.catch_up_ticks` (int) | The last install: staging cost, commit cost and its two parts under the live lock (the projection, its preparation included, then the comparison of its stores against the live ones in place and the write), the tick it described, and the ticks simulated afterwards to close the gap |
+| `snapshot.stage_us`, `snapshot.commit_us`, `snapshot.project_us`, `snapshot.write_us`, `snapshot.install_tick`, `snapshot.catch_up_ticks` (int) | The last install: staging cost, the longest it held the live lock (`commit_us`, the most a tick waited for it), the projection on and off that lock, its preparation included (`project_us`), the comparison of its stores against the live ones in place and the write, under it (`write_us`), the tick it described, and the ticks simulated afterwards to close the gap |
 | `snapshot.keyframes` (int) | Whole captures this host made, for a join, the keyframe cadence or a peer's request |
 | `snapshot.corrections_sent`, `snapshot.correction_bytes_sent` (int) | Corrections broadcast, keyframes and deltas together, and their total size |
 | `snapshot.corrections_applied` (int) | Corrections this instance installed |

@@ -11,8 +11,8 @@ import (
 // surface: a host publishes what a read cost it and a guest what an install cost
 // it, and neither is a fact about the world they share.
 type Telemetry struct {
-	// Capture and install cost. ProjectUS and WriteUS split CommitUS, the live lock
-	// an install holds: the ticks the staging world simulated under it, then the
+	// Capture and install cost. CommitUS is the longest an install held the live lock,
+	// ProjectUS what the staging world's projection took on and off it, and WriteUS the
 	// comparison of its stores against the live ones in place and the write.
 	CaptureUS, EncodeUS, Bytes, StageUS, CommitUS, InstallTick, CatchUp *atomic.Int64
 	ProjectUS, WriteUS                                                  *atomic.Int64

@@ -178,8 +178,59 @@ func TestRetentionFeedsTheLongestProjection(t *testing.T) {
 	s := &NetworkSystem{}
 	s.retainApplied([]barrierArtifact{{source: 1, applyTick: late - 2}, {source: 1, applyTick: captured + 1, frame: frameAt(1)}})
 	s.retainApplied([]barrierArtifact{{source: 1, applyTick: now, frame: frameAt(2)}})
-	if frames, _, _ := s.RetainedAfter(captured, nil); !slices.Equal(frameSequences(frames), []uint64{1, 2}) || len(s.applied) != 2 {
+	if frames, _, _, _ := s.RetainedAfter(captured, nil, 0); !slices.Equal(frameSequences(frames), []uint64{1, 2}) || len(s.applied) != 2 {
 		t.Fatalf("it is offered a peer's %v of the %d kept, want both due after it and none older", frameSequences(frames), len(s.applied))
+	}
+}
+
+// TestAProjectionIsFedEachCrossingOnce: a projection fed twice is offered the second time
+// what applied since the first alone: an own crossing that was pending, though a departure had
+// let go of a later one, and one of an identity's next holder under a number its last one
+// used. What the first took leaves no hole as it ages out, what neither did is one, and the
+// projection world drops at the next one's start whatever this left scheduled there.
+func TestAProjectionIsFedEachCrossingOnce(t *testing.T) {
+	s := &NetworkSystem{localSource: 2}
+	for seq := uint64(1); seq <= 3; seq++ {
+		s.retainLocked(frameAt(seq), 100, 103, event.OriginInput)
+	}
+	s.scheduled = []barrierArtifact{{source: 2, applyTick: 103, frame: frameAt(2)}}
+	s.retainApplied([]barrierArtifact{{source: 1, applyTick: 102, frame: frameAt(7)}, {source: 3, applyTick: 102, frame: frameAt(5)}})
+	feed := func(fed []event.ScheduledWireFrame, past uint64) (own, others []event.ScheduledWireFrame, last uint64) {
+		own, _, whole := s.LocalReplaySuffix(0, fed...)
+		others, _, _, last = s.RetainedAfter(100, nil, past)
+		if !whole {
+			t.Fatal("a suffix that lost only what the projection was fed was refused")
+		}
+		return own, others, last
+	}
+	own, others, last := feed(nil, 0)
+	if !slices.Equal(frameSequences(own), []uint64{1, 3}) || len(others) != 2 {
+		t.Fatalf("the first feed took own crossings %v and %d of others', want 1 and 3, and both", frameSequences(own), len(others))
+	}
+	s.scheduled = nil
+	s.unretainLocked(1)
+	s.retainApplied([]barrierArtifact{{source: 1, applyTick: 104, frame: frameAt(7)}})
+	s.lostSeq = 3
+	since, theirs, _ := feed(own, last)
+	if !slices.Equal(frameSequences(since), []uint64{2}) || len(theirs) != 1 || theirs[0].ApplyTick != 104 {
+		t.Fatalf("the second feed took own crossings %v and others' %+v, want 2 and the one due at 104 alone", frameSequences(since), theirs)
+	}
+	s.lostSeq = 4
+	if _, _, whole := s.LocalReplaySuffix(0, own...); whole {
+		t.Fatal("a crossing neither feed held was lost and its suffix was offered as whole")
+	}
+
+	world := &NetworkSystem{}
+	put := func(fresh bool, frames []event.ScheduledWireFrame) []uint64 {
+		world.ScheduleReplay(fresh, frames, make([]uint32, len(frames)), make([]event.Origin, len(frames)))
+		var out []uint64
+		for _, a := range world.scheduled {
+			out = append(out, a.frame.Seq)
+		}
+		return out
+	}
+	if put(true, own); !slices.Equal(put(false, since), []uint64{1, 3, 2}) || !slices.Equal(put(true, theirs), []uint64{7}) || world.scheduledBytes != frameBytes(frameAt(7)) {
+		t.Fatalf("the projection world holds %d crossings, %d bytes of them, want the next projection's one", len(world.scheduled), world.scheduledBytes)
 	}
 }
 

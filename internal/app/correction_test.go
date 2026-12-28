@@ -426,6 +426,38 @@ func TestACaptureThatBreaksItsProjectionIsRefused(t *testing.T) {
 	}
 }
 
+// TestAStagingWorldIsBuiltBesideAResize: a new game takes a staging world of its own, which
+// the correction loop builds as its player resizes, reading this run's size under its lock:
+// the race detector alone tells.
+func TestAStagingWorldIsBuiltBesideAResize(t *testing.T) {
+	t.Parallel()
+	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+	stage := func() *App {
+		staged, err := guest.StageShared(mustCaptureShared(t, host))
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		defer staged.Discard()
+		return stagingOf(staged)
+	}
+	first := stage()
+	host.World().RunSafe(func() {
+		host.World().PushEventDomain(event.EventGameResetRequest, &event.GameResetPayload{}, core.DomainPlayer)
+	})
+	for guest.Position().Run == 0 || host.Position().Run == 0 {
+		advance()
+	}
+	built := make(chan *App, 1)
+	go func() { built <- stage() }()
+	for i := 0; len(built) == 0; i++ {
+		guest.Resize(60+i%60, 20+i%20)
+	}
+	if again := <-built; again == nil || again == first {
+		t.Fatal("the new game's capture resolved into the last one's staging world")
+	}
+}
+
 // TestReconcileMatchesAFullInstall is what lets a commit stop being a second full
 // write. A correction moves the live world onto the capture instead of clearing and
 // re-inserting it, and the only thing that makes that safe is that the two produce

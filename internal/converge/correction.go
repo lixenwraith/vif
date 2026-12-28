@@ -1115,9 +1115,9 @@ func keepNewest[T any](q []T, n int) []T {
 	return append(q[:0], q[len(q)-n:]...)
 }
 
-// StartCorrector runs the guest's apply loop. A tick runs entirely inside one
-// acquisition of the update mutex, so a commit that takes it is between two ticks
-// by construction — which is why this can be its own goroutine.
+// StartCorrector runs the guest's apply loop. A tick runs entirely inside one acquisition
+// of the update mutex, and so does a commit's write, which is then between two ticks by
+// construction — which is why this can be its own goroutine.
 func (c *Corrections) StartCorrector() {
 	c.correctOnce.Do(func() { core.Go(c.correct) })
 }

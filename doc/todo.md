@@ -1636,28 +1636,6 @@ runs host work about 3.9x slower than a native core: `fighter` with eight
 participants takes under half the page's thread and `td` does not fit, so the
 authority belongs in a Worker of its own.
 
-### Project a correction outside the live lock
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/corrector/snapshot_stage.go` (`Commit`),
-  `replay_suffix.go` (`feedProjectionLocked`), `internal/system/network.go`
-  (`RetainedAfter`, `LocalReplaySuffix`)
-- Guide: [Netcode design](netcode-design.md#less-work-under-the-live-lock)
-
-The live lock still holds an install's projection: each projected tick adds a
-simulation tick, 2.6 ms at td, so a repair 16 ticks behind holds it past 45 ms.
-Moving it out: project to the live tick off the lock, then under it feed
-what the barrier retained since the first feed, project the ticks the live world
-advanced meanwhile, and write. Any out-of-lock or incremental design must keep
-[Multi-player](multi-player.md) §3.3: fence membership, pending barrier crossings
-not fed, the ledger settled before projection, the journal's place and mark, and no
-live tick between the final projection and the write; the second feed needs a
-retention watermark the barrier does not keep, since `RetainedAfter` and
-`LocalReplaySuffix` select by the capture's tick and fences and would feed the first
-feed's records again. WASM gains scheduling time, not
-parallel CPU.
-
 ### Offer lixen.com games on the start screen
 
 - Priority: P1
