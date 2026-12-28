@@ -4070,6 +4070,10 @@ func (s *keptPlaces) key(t *testing.T) network.Key {
 	return network.Key{}
 }
 
+// awayEnergy and awayHealth are what the guest of awayGuest last synced, the energy near
+// enough, as its shield drains it.
+const awayEnergy, awayHealth = 4321, 37
+
 // away is a full session of two whose guest left under the key its run joined
 // with, its cursor waiting as a Wraith: the host, ticking until stop; the guest's
 // participant and slot; and the key, as its process's store kept it.
@@ -4094,16 +4098,52 @@ func awayGuest(t *testing.T, cfg ...Membership) away {
 	guest, port := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
 	a := away{host: host, key: store.key(t), stop: stop}
 	a.id, a.slot = arrival(t, host, guest)
+	guest.world.RunSafe(func() {
+		own := guest.world.Resources.Player.Entity
+		guest.world.Components.Energy.SetComponent(own, component.EnergyComponent{Current: awayEnergy})
+		held, _ := guest.world.Components.Combat.GetPtr(own)
+		held.HitPoints = awayHealth
+	})
+	waitUntil(t, func() bool { guest.Tick(1); _, health := statsIn(host, a.slot); return health == awayHealth },
+		"what the guest's cursor holds reaching its host")
 	_ = port.Close()
 	guest.Close()
 	waitUntil(t, func() bool { return wraithIn(host, a.slot) }, "the departed guest's cursor waiting as a Wraith")
 	return a
 }
 
+// statsIn is what the cursor in slot holds in a's world: its energy and its health.
+func statsIn(a *App, slot uint8) (energy int64, health int) {
+	a.world.RunSafe(func() {
+		e := a.world.Resources.Player.Slot(slot)
+		held, _ := a.world.Components.Energy.GetComponent(e)
+		combat, _ := a.world.Components.Combat.GetComponent(e)
+		energy, health = held.Current, combat.HitPoints
+	})
+	return energy, health
+}
+
+// assertComesBackWhole ticks host, which nothing else does meanwhile, until the arrival
+// it crossed takes the Wraith in slot back, and holds what the cursor has on that tick to
+// what the guest of awayGuest last synced.
+func assertComesBackWhole(t *testing.T, host *App, slot uint8) {
+	t.Helper()
+	for deadline := time.Now().Add(socketWait); wraithIn(host, slot); time.Sleep(joinTestTickInterval / 5) {
+		if time.Now().After(deadline) {
+			t.Fatal("the returning player's arrival never applied")
+		}
+		host.Tick(1)
+	}
+	if energy, health := statsIn(host, slot); energy < awayEnergy/2 || energy > 2*awayEnergy || health != awayHealth {
+		t.Fatalf("after the arrival the place has energy %d and health %d; want near the %d and the %d its cursor last synced",
+			energy, health, awayEnergy, awayHealth)
+	}
+}
+
 // TestAFullSessionTakesBackAPlayerWhoseWraithKeepsItsPlace: a dial proving the key a
 // Wraith waits under is given that place at once, a full session's too, and no
-// newcomer is meanwhile; its arrival takes the cursor back with what its player
-// brought of the game it left.
+// newcomer is meanwhile; its arrival takes the cursor back with what the session last
+// committed of it, a joiner that only proves its key having no say.
 func TestAFullSessionTakesBackAPlayerWhoseWraithKeepsItsPlace(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	a := awayGuest(t)
@@ -4115,27 +4155,32 @@ func TestAFullSessionTakesBackAPlayerWhoseWraithKeepsItsPlace(t *testing.T) {
 	if _, _, err := dialOnce(a.host.HostAddr()); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
 		t.Fatalf("a newcomer was answered %v while the place came back; want the session full", err)
 	}
-	record := &event.CursorRecord{Energy: 4321, HitPoints: 37}
-	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40, Record: record})
+	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40})
 	a.stop()
-	// Read on the tick the arrival applies, the first the cursor is no Wraith on.
-	var energy int64
-	var health int
-	for wraith, deadline := true, time.Now().Add(socketWait); wraith; time.Sleep(joinTestTickInterval / 5) {
-		if time.Now().After(deadline) {
-			t.Fatal("the returning player's arrival never applied")
-		}
-		a.host.Tick(1)
-		a.host.world.RunSafe(func() {
-			e := a.host.world.Resources.Player.Slot(a.slot)
-			en, _ := a.host.world.Components.Energy.GetComponent(e)
-			combat, _ := a.host.world.Components.Combat.GetComponent(e)
-			wraith, energy, health = a.host.world.Components.Wraith.HasEntity(e), en.Current, combat.HitPoints
-		})
+	assertComesBackWhole(t, a.host, a.slot)
+}
+
+// TestASuccessorGivesBackWhatTheSessionHeld: a guest that joined after a player left, and
+// took the session over since, gives that player its place back with what its first host
+// had last committed of it.
+func TestASuccessorGivesBackWhatTheSessionHeld(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	a := awayGuest(t, Membership{Participants: 3, Migrate: true})
+	next, _ := mustSocketJoiner(t, a.host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Play = takingOver() })
+	arrival(t, a.host, next)
+	waitUntil(t, func() bool { next.Tick(1); return authorityOf(next).Retained != 0 }, "the guest retaining a world to host from")
+	a.stop()
+	a.host.Close()
+	stop := tickInBackground(next)
+	defer stop()
+	waitUntil(t, func() bool { return authorityOf(next).Authoring() && wraithIn(next, 0) }, "the guest taking the session over")
+	back, offered := dialSession(t, next.reach.DeclaredAddr(), a.key)
+	if offered.Assigned != a.id || assignedSlot(offered) != a.slot {
+		t.Fatalf("the successor gave the player %d on slot %d; want its own place, %d on slot %d", offered.Assigned, assignedSlot(offered), a.id, a.slot)
 	}
-	if energy != record.Energy || health != record.HitPoints {
-		t.Fatalf("after the arrival the place has energy %d and health %d; want it taken back with %+v", energy, health, *record)
-	}
+	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40})
+	stop()
+	assertComesBackWhole(t, next, a.slot)
 }
 
 // TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting: a place a key took back
@@ -4466,7 +4511,8 @@ func (h heldAway) resume(others ...*App) {
 // TestAHeldSessionTakesBackAPlayerWhoseLinkDropped: a held session reads a departure
 // it crossed and cannot apply as away, so the key takes its place back held, its
 // cursor live and driven by nobody. However the hold ends, the departure and the
-// arrival behind it apply in order on every instance, and the player drives it.
+// arrival behind it apply in order on every instance, and the player drives it, with
+// what it held where the game goes on.
 func TestAHeldSessionTakesBackAPlayerWhoseLinkDropped(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, shape := range []struct {
@@ -4492,9 +4538,16 @@ func TestAHeldSessionTakesBackAPlayerWhoseLinkDropped(t *testing.T) {
 				h.resume(back)
 			}
 			for _, a := range []*App{h.host, back, h.witness} {
-				if a != nil && (wraithIn(a, h.slot) || !cursorIn(a, h.slot) || a.Context().TimeCtl.Held()) {
+				if a == nil {
+					continue
+				}
+				if wraithIn(a, h.slot) || !cursorIn(a, h.slot) || a.Context().TimeCtl.Held() {
 					t.Fatalf("participant %d: the place's cursor waits as a Wraith %v, held %v; want it live and the session running",
 						a.membership.LocalParticipant(), wraithIn(a, h.slot), a.Context().TimeCtl.Held())
+				}
+				if _, energy := h.cursor(a); (energy > 4000) != (!shape.start && !shape.newGame) {
+					t.Fatalf("participant %d: the place's cursor holds energy %d; want near the 4321 it held, and none of it in a new game",
+						a.membership.LocalParticipant(), energy)
 				}
 			}
 			if got := back.membership.LocalSlot(); got != h.slot || !portOf(t, h.host).Connected(uint32(h.id)) {
@@ -4635,8 +4688,8 @@ func TestARunWhoseHostGoesBeforeItsArrivalDrivesItsOwnCursor(t *testing.T) {
 
 // TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession: a run that took its place back
 // under a hold and loses its host before anyone else heard of it follows the next host,
-// which crosses the run before it out and it in, with what its player brought back: from
-// there it drives its cursor on every instance.
+// which crosses the run before it out and it in, with what that host holds of the cursor:
+// from there it drives its cursor on every instance.
 func TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, play := range []bool{false, true} { // a person's run lends its place to a redial first

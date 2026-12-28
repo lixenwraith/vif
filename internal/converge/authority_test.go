@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/linkpace"
@@ -347,13 +346,13 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 
 // TestARunWaitingForItsArrivalAsksItsNextHostForOne: a run that took its place back and
 // waits for its own arrival, which went with the authority that scheduled it, follows the
-// next host and is crossed in by it with what its player brought back, live as that host
-// still holds the run before it. It takes no term at its own turn.
+// next host and is crossed in by it, live as that host still holds the run before it. It
+// takes no term at its own turn.
 func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})
 	host, back := runs[1], runs[2]
-	back.world.waits = &event.CursorRecord{Energy: 41}
+	back.world.waits = true
 	if err := runs[0].c.PublishDue(); err != nil {
 		t.Fatalf("keyframe: %v", err)
 	}
@@ -376,7 +375,7 @@ func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	}
 	deliver(runs, 2)
 	candidate := runs[1]
-	candidate.world.waits = back.world.waits
+	candidate.world.waits = true
 	candidate.u.beginSuccession(1)
 	if got := candidate.u.State(); got.Term != network.FirstTerm || got.Fork {
 		t.Fatalf("at its own turn the run holds %+v; want no term taken, its walk open", got)
@@ -2758,7 +2757,7 @@ func TestAnAuthorityRetiresAPersonItNeitherLinksNorHears(t *testing.T) {
 	}
 	host := hosting(1, mesh.Node(1))
 	// The stub's roster shows a departure as it crosses, a run's once it applies
-	pending := func() { host.world.CrossReturn(3, nil) }
+	pending := func() { host.world.CrossReturn(3, false) }
 
 	look(host, 0, 0, "first seen")
 	look(host, window-1, 0, "a tick short of the window")

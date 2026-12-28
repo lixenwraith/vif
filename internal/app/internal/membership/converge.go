@@ -24,15 +24,7 @@ func (m *Membership) Rate() engine.TimeScale { return m.ctx.TimeCtl.Scale() }
 
 func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval() }
 
-func (m *Membership) Superseding() *event.CursorRecord {
-	if !m.world.Session().Superseding {
-		return nil
-	}
-	if p := cmp.Or(m.place.Load(), m.lent.Load()); p != nil && p.Record != nil { // lent as its host went
-		return p.Record
-	}
-	return &event.CursorRecord{}
-}
+func (m *Membership) Superseding() bool { return m.world.Session().Superseding }
 
 func (m *Membership) LocalParticipant() uint32 { return m.localParticipant() }
 
@@ -307,25 +299,25 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 }
 
 // CrossReturn gives back the place of a survivor whose run plays on, and its seats',
-// each crossed as a key's return is, behind any departure still to apply: its next sync
-// brings its cursor. A place a dial holds is that dial's, one a dismissal takes nobody's.
-// One that brings a record is a run its host took back and told nobody of: the run it
-// replaces departs here, for everyone to forget its sequence, and its seats wait with it.
-func (m *Membership) CrossReturn(id link.PeerID, brings *event.CursorRecord) (back bool) {
-	m.world.RunSafe(func() { back = m.crossReturnLocked(id, brings) })
+// each crossed as a key's return is, behind any departure still to apply. A place a dial
+// holds is that dial's, one a dismissal takes nobody's. One superseding is a run its host
+// took back and told nobody of: the run it replaces departs here, for everyone to forget
+// its sequence, and its seats wait with it.
+func (m *Membership) CrossReturn(id link.PeerID, superseding bool) (back bool) {
+	m.world.RunSafe(func() { back = m.crossReturnLocked(id, superseding) })
 	return back
 }
 
 // participantHeard gives a participant whose place waits that place back on the epoch it
 // was heard by. Caller holds the world lock (NetworkResource.OnReturn).
 func (m *Membership) participantHeard(id uint32) {
-	if m.crossReturnLocked(link.PeerID(id), nil) && m.authority != nil {
+	if m.crossReturnLocked(link.PeerID(id), false) && m.authority != nil {
 		m.authority.RestoreReachable(link.PeerID(id))
 	}
 }
 
 // crossReturnLocked is CrossReturn for a caller that holds the world lock.
-func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecord) (back bool) {
+func (m *Membership) crossReturnLocked(id link.PeerID, superseding bool) (back bool) {
 	m.linksLocked(func(l relayLinks) {
 		roster := m.worldRosterLocked()
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
@@ -336,23 +328,15 @@ func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecor
 		if i < 0 || dialed || promised {
 			return
 		}
-		if brings != nil && !l.Gone(uint32(id)) {
+		if superseding && !l.Gone(uint32(id)) {
 			m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
 		}
 		if back = l.Waits(uint32(id)); !back {
 			return
 		}
-		if brings != nil {
-			m.sessionMu.Lock()
-			if m.returning == nil {
-				m.returning = make(map[link.PeerID]returnPlace)
-			}
-			m.returning[id] = returnPlace{record: brings} // which the arrival takes
-			m.sessionMu.Unlock()
-		}
 		m.crossArrivalLocked(id, roster[i].Slot)
 		for _, p := range roster {
-			if brings == nil && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
+			if !superseding && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
 				m.crossArrivalLocked(p.ID, p.Slot)
 			}
 		}
@@ -420,6 +404,9 @@ func (m *Membership) receiveSelective(kind uint8, from uint32, body []byte) {
 func (m *Membership) tickClosed(tick uint64) {
 	if m.corrections != nil {
 		m.corrections.TickClosed(tick)
+	}
+	if p := m.place.Load(); p != nil {
+		m.places.keep(p, m.sessionChain)
 	}
 	m.showPlayer()
 	m.takeShown()
@@ -703,9 +690,8 @@ func (m *Membership) thawLocked() (held bool) {
 }
 
 // forked goes on with a run its session gave up. The place it was in that session
-// under keeps its record as it stood, whatever links it still holds: what a fork
-// plays is not what its player brings back. A play run's loop takes it into a
-// session of its own (LeaveSession), with the places a session that outlives its
+// under stays that session's, whatever links it still holds. A play run's loop takes it
+// into a session of its own (LeaveSession), with the places a session that outlives its
 // host keeps; a run with no loop drops them and plays on as the fork.
 func (m *Membership) forked(roster []network.RosterEntry, local link.PeerID) {
 	if m.run.Mode() == config.ModePlay {
@@ -754,7 +740,7 @@ func redialEnds(err error, gone bool) bool {
 // to: a link that dropped on this side alone leaves a place that host's Wraith gives
 // back, under the key the run joined with. The chain names where each host but the
 // first is dialed; the first is at the door this run came in by. Only a person's run
-// redials. The place is let go for the dial to prove, its record as the drop left it.
+// redials. The place is let go for the dial to prove.
 func (m *Membership) redial(lost link.PeerID) bool {
 	var (
 		cfg  config.Membership

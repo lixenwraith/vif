@@ -127,7 +127,6 @@ type NetworkSystem struct {
 	arriveAt     uint64                       // the tick this run's own arrival applies at, once it is scheduled
 	placeAt      uint64                       // the tick the last change to its own place applies at, that arrival or a departure
 	restart      waitRestart                  // the restart of every Wraith's wait this authority owes a door's opening
-	ownRecord    *event.CursorRecord          // what this run's own cursor held at its last sync, kept through a place given back
 	ticks        uint64
 	statSent     *atomic.Int64
 	statRecv     *atomic.Int64
@@ -4115,9 +4114,6 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 		switch p := payload.(type) {
 		case *event.ParticipantJoinedPayload:
 			s.dueFor(p.Participant).arrivals++
-			if p.Participant == localSource && p.Record == nil {
-				p.Record = s.ownRecord // written ahead of the push, so a replay takes it too
-			}
 		case *event.ParticipantDepartedPayload:
 			s.dueFor(p.Participant).departures++
 		case *event.GameSpeedPayload:
@@ -4404,20 +4400,12 @@ func (s *NetworkSystem) publishStaleness(nextTick uint64) {
 // holding up the others.
 func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 	s.syncSeq++
-	r := s.world.Resources.Network
 	for i := range parameter.MaxPlayers {
 		cursor := s.world.Resources.Player.Slot(uint8(i))
 		if cursor == 0 || !s.world.SimulatesLocally(cursor) {
 			continue
 		}
 		state := s.readCursorState(cursor, uint8(i))
-		if uint8(i) == s.world.Resources.Player.LocalSlot() {
-			record := state.Record(s.localRun())
-			s.ownRecord = &record
-			if r != nil && r.OnOwnState != nil {
-				r.OnOwnState(state)
-			}
-		}
 		// The authority's own sync is committed as sent, to its next tick; a guest's
 		// goes raw, for the authority to commit.
 		f := event.ScheduledWireFrame{Frame: stateFrame(state)}
@@ -4710,8 +4698,8 @@ func (s *NetworkSystem) stateInRange(p *event.CursorStatePayload) bool {
 }
 
 // heldInRange reports whether a cursor's heat, health and charges are values play
-// produces: the part of a sync its player's record keeps, which a return is held to
-// as the sync was (CursorSystem.restore).
+// produces: the part of a sync its Wraith keeps, which the record of its return is
+// held to as the sync was (CursorSystem.restore).
 func heldInRange(heat, hitPoints int, charges []int) bool {
 	if !upTo(heat, parameter.HeatMax) || !upTo(hitPoints, parameter.CombatInitialHPCursor) {
 		return false

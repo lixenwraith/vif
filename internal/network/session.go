@@ -141,8 +141,6 @@ type sessionReply struct {
 	Listen string      `json:"listen,omitempty"`
 	Holder link.PeerID `json:"holder,omitempty"`
 	Bot    bool        `json:"bot,omitempty"`
-
-	Record *event.CursorRecord `json:"record,omitempty"`
 }
 
 // JoinerReport declares simulation identity, bot holder, and advisory geometry.
@@ -166,10 +164,6 @@ type JoinerReport struct {
 	// participant knows its port and not the address the world reaches it at.
 	Listen string
 	Remote string
-
-	// Record is what a participant coming back to its place brings of the game it
-	// left, and nothing for a new place.
-	Record *event.CursorRecord
 }
 
 // Sized reports whether this report names a usable geometry.
@@ -493,7 +487,7 @@ func HostAcceptor(c Coordinator, timeout time.Duration) func(net.Conn) (link.Pee
 		if c.Report != nil {
 			if err = c.Report(o.Assigned, JoinerReport{
 				Width: reply.Width, Height: reply.Height, Listen: reply.Listen,
-				Remote: conn.RemoteAddr().String(), Holder: reply.Holder, Bot: reply.Bot, Record: reply.Record,
+				Remote: conn.RemoteAddr().String(), Holder: reply.Holder, Bot: reply.Bot,
 			}); err != nil {
 				refuse(err)
 				return 0, err
@@ -1805,7 +1799,6 @@ func (p *PendingJoin) Complete(joinErr error, report JoinerReport) error {
 		reply.Width, reply.Height = report.Width, report.Height
 		reply.Identity = report.Identity
 		reply.Listen, reply.Holder, reply.Bot = report.Listen, report.Holder, report.Bot
-		reply.Record = report.Record
 	}
 	body, err := json.Marshal(reply)
 	if err == nil {

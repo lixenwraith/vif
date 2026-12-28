@@ -175,12 +175,13 @@ and resume from the same per-tick samples after an install. The capture also
 carries an active drift and its per-level phases; installing them moves no glyph,
 so each instance's own text continues from where it is.
 
-The owner-authored cells of every cursor a participant owns, the authority's
-included, are outside the hashed surface: each instance holds another's as a mirror
-up to `NetworkSyncTicks` old, the sync stream is their carrier, and comparing them
-would have a guest whose peer is fighting repair nearly every manifest. Cursor control
-assignment is normalized for hashing and repair. The correction magnitude leaves
-out the same cells, and all of them are re-bound locally after installation.
+The owner-authored cells of every cursor a participant owns, the authority's included,
+are outside the hashed surface: each instance holds another's as a mirror up to
+`NetworkSyncTicks` old, the sync stream is their carrier, and comparing them would have
+a guest whose peer is fighting repair nearly every manifest. What a Wraith keeps of
+them is outside it alike. Cursor control assignment is normalized for hashing and
+repair. The correction magnitude leaves out the same cells, and all of them are
+re-bound locally after installation.
 
 The manifest root intentionally excludes tick-local header metadata so a predictor
 can compare state with an earlier authority tick. A shard set must nevertheless

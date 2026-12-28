@@ -90,13 +90,12 @@ func normalizeStoreValue(store string, raw json.RawMessage) (json.RawMessage, er
 }
 
 // ownerAuthoredStores names the component stores whose cursor cells are
-// owner-authored under D-13. The list is the same one snapshot_roster.go reads
-// and restores; keeping the two in one shape is deliberate, because a store that
-// appeared in one and not the other would be either hashed and never repairable
-// or repairable and silently overwritten.
+// owner-authored under D-13, or kept of them by its Wraith. The list is
+// engine.ownedCursorBit's, deliberately: a store in one and not the other would be
+// either hashed and never repairable or repairable and silently overwritten.
 var ownerAuthoredStores = map[string]bool{
 	"energy": true, "heat": true, "shield": true, "boost": true,
-	"weapon": true, "combat": true, "cursorview": true, "ping": true,
+	"weapon": true, "combat": true, "cursorview": true, "ping": true, "wraithstats": true,
 }
 
 // ManifestRow keys component rows by entity and other rows by name.

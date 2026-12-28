@@ -1377,8 +1377,8 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 	// A leave keeps its bots' places. A run its session gave up keeps every place, for
 	// whoever hosts next to give back, unless the session is pinned: nobody hosts it
 	// next, but the people this run relayed go on with it, and their bots
-	// (relayedLocked). A bot of this run's goes on under a key of its own over the
-	// record it left with, which stays the left session's.
+	// (relayedLocked). A bot of this run's goes on under a key of its own,
+	// the one it left under staying the left session's.
 	var relayed map[link.PeerID]bool
 	if pinned {
 		relayed = m.relayedLocked(old, roster, local)
@@ -1417,8 +1417,8 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 	m.wiring.SessionNoCheats = false
 	m.sessionMu.Unlock()
 	m.ctx.SessionNoCheats.Store(false)
-	// The place the run left keeps its record as it stands, for a return to that
-	// session; the one it opens issues its own.
+	// The place the run left stays that session's, for a return to it; the one it
+	// opens issues its own.
 	prior := m.place.Swap(nil)
 	if err := m.openSessionLocked(kept); err != nil {
 		m.place.Store(prior)
@@ -1894,9 +1894,9 @@ func (m *Membership) crossParticipantArrival(id link.PeerID, slot uint8) {
 }
 
 // crossArrivalLocked is crossParticipantArrival under the world lock. A participant
-// back in a place its key took back is no longer away from here, and brings the
-// record it left with; the join a relay carried it by is spent. Caller MUST hold
-// updateMutex.
+// back in a place its key took back is no longer away from here, and comes back with
+// what this session holds of its cursor, never with its own word; the join a relay
+// carried it by is spent. Caller MUST hold updateMutex.
 func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionMu.Lock()
 	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
@@ -1905,7 +1905,7 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 		return
 	}
 	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(m.sessionRoster[i].Holder),
-		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.returning[id].record}
+		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.world.CursorRecord(uint32(id), slot)}
 	delete(m.returning, id)
 	delete(m.relayed, id)
 	m.sessionRoster[i].Away = false

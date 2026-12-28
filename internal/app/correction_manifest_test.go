@@ -208,7 +208,8 @@ func TestSeveralSectionsRepairWithoutAnUnrelatedOne(t *testing.T) {
 
 // TestTheIndexHoldsNoPlayerDomainOrOwnerAuthoredState's first
 // half: the hashed surface carries no player-domain entity at all, and no
-// owner-authored cell of a cursor another participant drives.
+// owner-authored cell of a cursor another participant drives, nor what a Wraith keeps
+// of one, which the capture itself carries.
 func TestTheIndexHoldsNoPlayerDomainOrOwnerAuthoredState(t *testing.T) {
 	t.Parallel()
 	a := mustHeadless(t, 0x5EEDBEEF, 120, 40)
@@ -216,19 +217,26 @@ func TestTheIndexHoldsNoPlayerDomainOrOwnerAuthoredState(t *testing.T) {
 	tickUntilCursor(t, a)
 	a.Tick(40)
 
-	// A second cursor, owned by someone else: its owner-authored cells are the set
-	// a receiver keeps and no repair may carry.
-	a.Context().PushEventOrigin(event.EventCursorSpawnRequest,
-		&event.CursorSpawnRequestPayload{
-			Slot: 1, X: 20, Y: 10,
-			Control: uint8(component.ControlRemote), PeerID: 2,
-		}, event.OriginDebug)
+	// Two more cursors, each owned by someone else, one away: their owner-authored cells
+	// are the set a receiver keeps and no repair may carry.
+	for slot := range uint8(2) {
+		a.Context().PushEventOrigin(event.EventCursorSpawnRequest,
+			&event.CursorSpawnRequestPayload{
+				Slot: slot + 1, X: 20, Y: 10,
+				Control: uint8(component.ControlRemote), PeerID: uint32(slot) + 2,
+			}, event.OriginDebug)
+	}
 	a.Settle()
-	remote := spawnRemoteCursor(t, a, 1, 2)
+	remote, away := spawnRemoteCursor(t, a, 1, 2), spawnRemoteCursor(t, a, 2, 3)
+	a.Context().PushEventOrigin(event.EventCursorWraithRequest, &event.CursorWraithRequestPayload{Slot: 2}, event.OriginDebug)
+	a.Settle()
 
 	cap, err := a.CaptureShared()
 	if err != nil {
 		t.Fatalf("capture: %v", err)
+	}
+	if kept := cap.World.WraithStats; len(kept) != 1 || kept[0].Entity != away {
+		t.Fatalf("the capture carries %+v of Wraith %d", kept, uint64(away))
 	}
 	index, err := snapshot.BuildManifest(cap, 1)
 	if err != nil {
@@ -236,14 +244,14 @@ func TestTheIndexHoldsNoPlayerDomainOrOwnerAuthoredState(t *testing.T) {
 	}
 
 	for _, id := range []string{snapshot.StoreSectionPrefix + "energy", snapshot.StoreSectionPrefix + "heat",
-		snapshot.StoreSectionPrefix + "weapon", snapshot.StoreSectionPrefix + "combat"} {
+		snapshot.StoreSectionPrefix + "weapon", snapshot.StoreSectionPrefix + "combat", snapshot.StoreSectionPrefix + "wraithstats"} {
 		rows, ok := index.SectionRows(id)
 		if !ok {
 			t.Fatalf("the index holds no section %q", id)
 		}
 		for _, row := range rows {
-			if row.Entity == remote {
-				t.Fatalf("section %q hashes the owner-authored cell of cursor %d", id, uint64(remote))
+			if row.Entity == remote || row.Entity == away {
+				t.Fatalf("section %q hashes the owner-authored cell of cursor %d", id, uint64(row.Entity))
 			}
 			if row.Entity.Domain() != core.DomainShared {
 				t.Fatalf("section %q hashes player-domain entity %d", id, uint64(row.Entity))

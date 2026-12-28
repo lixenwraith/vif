@@ -353,7 +353,9 @@ Position is different: it is Shared and changes through
 A capture carries owner-authored values so a joiner can materialize remote
 cursors. During an in-session correction, the receiver preserves the values for
 cursors it authors and rebuilds control/roster binding from participant identity.
-No shared-profile system computes a remote owner's values.
+No shared-profile system computes a remote owner's values. A cursor that turns Wraith
+leaves the last of them in a component of its own (`WraithStats`), which every instance
+writes off its own mirror and a correction leaves alone as it does them.
 
 A correction leaves those cells alone four ways: `applyShard`'s owner check, the
 encoder's exclusion, the owner-authored cursor sets (`ownerAuthoredCursors`,

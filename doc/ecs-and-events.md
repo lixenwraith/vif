@@ -223,7 +223,7 @@ place in the shared-world capture.
 
 | Group | Components |
 |---|---|
-| Identity and presentation | `Glyph`, `Sigil`, `Nugget`, `Cursor`, `Wraith`, `Protection`, `Kinetic`, `Wall`, `Loot`, `Gateway` |
+| Identity and presentation | `Glyph`, `Sigil`, `Nugget`, `Cursor`, `Wraith`, `WraithStats`, `Protection`, `Kinetic`, `Wall`, `Loot`, `Gateway` |
 | Player state | `Energy`, `Heat`, `Shield`, `Boost`, `Chain` (a chain boost's, an entity of its own), `Weapon`, `Orb`, `Ping`, `CursorView` |
 | General behavior | `Particle`, `Tracer`, `Navigation`, `Combat`, `Genotype`, `Lightning`, `Missile`, `Mount`, `Ray`, `Pulse`, `Spirit`, `Materialize` |
 | Species and structures | `Target`, `TargetAnchor`, `Drain`, `Quasar`, `Swarm`, `Storm`, `StormCircle`, `Bullet`, `Pylon`, `Snake`, `SnakeHead`, `SnakeBody`, `SnakeMember`, `Eye`, `Tower`, `Square`, `Kraken`, `Devourer`, `DevourerGut`, `Behavior` (every data species) |

@@ -2249,27 +2249,6 @@ host that stalls is said the same way, its link closed as the floor stands breac
 Options: say the breach only while the authority's link still delivers frames, or
 wait out the link's own silence bound before saying it.
 
-### Keep a Wraith's stats in the session
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/membership/place.go`, `identity.go`,
-  `host.go`, `internal/system/cursor.go`, `internal/system/network.go`
-- Guide: [Multi-player](multi-player.md#54-wraiths) §5.4
-
-A player coming back to its Wraith brings its cursor's stats itself
-(`event.CursorRecord`: energy, heat, health and loadout), and the session takes the
-returning run's word for them inside the ranges a sync is held to (`heldInRange`):
-energy has no bound, and an edited record names any game. The values are
-owner-authored
-([D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer)), so
-neither the host nor the shared world keeps them today. What would close it: the
-authority keeps what a cursor's last owner sync committed as it departs and fills
-the arrival from that copy (`ParticipantJoinedPayload.Record`), a successor from its
-own; the record leaves the keeper and the joiner's report (`JoinerReport.Record`,
-`NetworkResource.OnOwnState`). The copy is outside the hash and the repair, so a
-successor's may be a sync older than its host's was.
-
 ### Merge two sessions
 
 - Priority: P3

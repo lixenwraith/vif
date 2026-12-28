@@ -321,12 +321,8 @@ func (m *Membership) noteJoinerReport(id link.PeerID, report network.JoinerRepor
 		return errors.New("participant left during admission")
 	}
 	// A participant taking its place back comes back as what it left as.
-	if r, back := m.returning[id]; back {
-		if report.Holder != r.entry.Holder {
-			return errors.New("a participant comes back with the holder it left with")
-		}
-		r.record = report.Record
-		m.returning[id] = r
+	if r, back := m.returning[id]; back && report.Holder != r.entry.Holder {
+		return errors.New("a participant comes back with the holder it left with")
 	}
 	// A held participant is a bot whatever it reports; any other is one if it says so.
 	m.sessionRoster[i].Holder, m.sessionRoster[i].Bot = report.Holder, report.Holder != 0 || report.Bot
@@ -990,10 +986,9 @@ func (m *Membership) departingLocked() (departing []uint32) {
 }
 
 // returnPlace is a place a dial took back with its key, until its arrival
-// crosses: the entry as it waited and what its player brings back.
+// crosses: the entry as it waited.
 type returnPlace struct {
-	entry  network.RosterEntry
-	record *event.CursorRecord
+	entry network.RosterEntry
 }
 
 // staleLink refuses a dial whose key holds a place still linked: whoever proves the

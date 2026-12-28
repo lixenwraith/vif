@@ -188,9 +188,9 @@ func TestRemoteCursorJoinsTheRosterWithoutBecomingLocal(t *testing.T) {
 	}
 }
 
-// TestADepartedCursorWaitsAsAWraith: a Wraith keeps its entity, slot, owner and the
-// cell it stood on, and holds nothing the world reaches a cursor through, so no
-// contested mechanic finds it. Turning it is announced as the cursor leaving play,
+// TestADepartedCursorWaitsAsAWraith: a Wraith keeps its entity, slot, owner, the cell
+// it stood on and what its owner last committed, and holds nothing the world reaches a
+// cursor through, so no contested mechanic finds it. Turning it is announced as the cursor leaving play,
 // once: its wait starts when it turns.
 func TestADepartedCursorWaitsAsAWraith(t *testing.T) {
 	w, _, _ := testCursorWorld(t)
@@ -213,8 +213,8 @@ func TestADepartedCursorWaitsAsAWraith(t *testing.T) {
 	if !ok || wraith.X != 25 || wraith.Y != 5 || wraith.Waited != 0 {
 		t.Fatalf("Wraith = %+v (held %t), want cell 25,5 and nothing waited yet", wraith, ok)
 	}
-	if mask, _ := w.GetComponentMask(remote); mask != engine.MaskOf(engine.CursorBit, engine.ProtectionBit, engine.WraithBit) {
-		t.Fatalf("the Wraith holds components %b, want its cursor, protection and Wraith alone", mask)
+	if mask, _ := w.GetComponentMask(remote); mask != engine.MaskOf(engine.CursorBit, engine.ProtectionBit, engine.WraithBit, engine.WraithStatsBit) {
+		t.Fatalf("the Wraith holds components %b, want its cursor, protection, Wraith and what it comes back with alone", mask)
 	}
 	if got, _, _, ok := ClosestCursor(w, 25, 5); ok && got == remote {
 		t.Fatal("a contested mechanic found the Wraith at the cell it holds")
@@ -238,33 +238,37 @@ func TestADepartedCursorWaitsAsAWraith(t *testing.T) {
 
 // TestAnArrivalIntoItsOwnPlaceTakesItsCursorBack: a participant's spawn into the slot
 // its cursor keeps, a Wraith or one no departure turned, is that cursor again, at the
-// cell it held and with what its player brought back over the template; another
-// participant's, or one that names none, finds the slot taken.
+// cell it held and with what the session holds of it over the template; another
+// participant's, which it holds nothing of, or one that names none finds the slot taken.
 func TestAnArrivalIntoItsOwnPlaceTakesItsCursorBack(t *testing.T) {
 	w, _, _ := testCursorWorld(t)
 	remote := spawnRemoteCursor(t, w, 2, 25, 5, 7)
 	cursors := ready(NewCursorSystem(w)).(*CursorSystem)
+	record := event.CursorRecord{Charges: []int{0, 3}, Energy: 4321, Heat: 9, HitPoints: 37}
+	w.Components.Energy.SetComponent(remote, component.EnergyComponent{Current: record.Energy}) // as its last sync wrote it
+	w.Components.Heat.SetComponent(remote, component.HeatComponent{Current: record.Heat})
+	w.Components.Combat.SetComponent(remote, component.CombatComponent{HitPoints: record.HitPoints})
+	w.Components.Weapon.SetComponent(remote, component.WeaponComponent{Charges: [component.WeaponCount]int{0, record.Charges[1]}})
 	cursors.HandleEvent(event.GameEvent{Type: event.EventCursorWraithRequest,
 		Payload: &event.CursorWraithRequestPayload{Slot: 2}})
 	w.Resources.Event.Queue.Consume()
-	record := event.CursorRecord{Charges: []int{0, 3}, Energy: 4321, Heat: 9, HitPoints: 37}
 	arrive := func(slot uint8, peer uint32) (failed bool) {
 		cursors.HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest, Payload: &event.CursorSpawnRequestPayload{
-			Slot: slot, Origin: event.MapAnchorCenter, Control: uint8(component.ControlRemote), PeerID: peer, Energy: 100, Record: &record,
-			Name: "renamed", Bot: true}})
+			Slot: slot, Origin: event.MapAnchorCenter, Control: uint8(component.ControlRemote), PeerID: peer, Energy: 100,
+			Record: w.CursorRecord(peer, slot), Name: "renamed", Bot: true}})
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			failed = failed || ev.Type == event.EventCursorSpawnFailed
 		}
 		return failed
 	}
 
-	if !arrive(2, 8) || !w.Components.Wraith.HasEntity(remote) || w.Resources.Player.Slot(2) != remote {
-		t.Fatal("another participant's arrival took the Wraith's place")
+	if w.CursorRecord(8, 2) != nil || !arrive(2, 8) || !w.Components.Wraith.HasEntity(remote) || w.Resources.Player.Slot(2) != remote {
+		t.Fatal("another participant's arrival took the Wraith's place, or what it held")
 	}
 	for _, kept := range []string{"its Wraith", "its cursor no departure turned"} {
-		if arrive(2, 7) || w.Resources.Player.Slot(2) != remote || w.Components.Wraith.HasEntity(remote) {
-			t.Fatalf("an arrival into %s: slot 2 holds %d, a Wraith %t; want entity %d taken back", kept,
-				w.Resources.Player.Slot(2), w.Components.Wraith.HasEntity(remote), remote)
+		if arrive(2, 7) || w.Resources.Player.Slot(2) != remote || w.Components.Wraith.HasEntity(remote) || w.Components.WraithStats.HasEntity(remote) {
+			t.Fatalf("an arrival into %s: slot 2 holds %d, a Wraith %t, its stats kept %t; want entity %d taken back", kept,
+				w.Resources.Player.Slot(2), w.Components.Wraith.HasEntity(remote), w.Components.WraithStats.HasEntity(remote), remote)
 		}
 		if pos, ok := w.Positions.GetPosition(remote); !ok || pos.X != 25 || pos.Y != 5 {
 			t.Fatalf("an arrival into %s: the cursor taken back stands at %+v, want the cell it held, 25,5", kept, pos)
@@ -279,7 +283,7 @@ func TestAnArrivalIntoItsOwnPlaceTakesItsCursorBack(t *testing.T) {
 	weapon, _ := w.Components.Weapon.GetComponent(remote)
 	if energy.Current != record.Energy || heat.Current != record.Heat || combat.HitPoints != record.HitPoints ||
 		weapon.Charges[1] != record.Charges[1] {
-		t.Fatalf("taken back with energy %d heat %d health %d charges %v; want the record %+v",
+		t.Fatalf("taken back with energy %d heat %d health %d charges %v; want what its last sync wrote, %+v",
 			energy.Current, heat.Current, combat.HitPoints, weapon.Charges, record)
 	}
 	if held := w.Resources.Player.Slot(0); !arrive(0, 0) || w.Resources.Player.Slot(0) != held {

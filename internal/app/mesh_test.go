@@ -568,8 +568,9 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 
 // TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack: a person retired as unheard, whose run
 // has since linked to its authority itself and plays on asking for nothing, is in its
-// place again on both, with what its cursor held, and on the chain. The authority took the
-// session over, so its door's roster names them all.
+// place again on both, with what its cursor held as it was retired and not what the run
+// holds since, and on the chain. The authority took the session over, so its door's roster
+// names them all.
 func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 	t.Parallel()
 	apps := meshSession(t, 0xA3A6, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2, 4)
@@ -594,6 +595,9 @@ func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 		}
 		host.Tick(1)
 	}
+	person.World().RunSafe(func() {
+		person.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 30})
+	})
 	person.Tick(int(host.Position().Tick - person.Position().Tick)) // as one that played on
 
 	transportOf(t, host).Mesh().Peer(2, 4)
@@ -610,8 +614,9 @@ func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 			held, _ := a.World().Components.Energy.GetComponent(own)
 			energy = held.Current
 		})
-		if wraithIn(a, 3) || energy < 1<<19 {
-			t.Fatalf("run %d of two holds the person's cursor a Wraith %t with energy %d; want it live with what it held", i, wraithIn(a, 3), energy)
+		if wraithIn(a, 3) || energy < 1<<19 || energy > 1<<21 {
+			t.Fatalf("run %d of two holds the person's cursor a Wraith %t with energy %d; want it live with near the %d the session last heard of it",
+				i, wraithIn(a, 3), energy, 1<<20)
 		}
 	}
 	if !ownsCursor(person, own) {

@@ -38,10 +38,9 @@ type Instance interface {
 	// TakesOver reports whether this run's player lets a session move to it, asked
 	// as its turn on the list comes: one who turned that off since the join passes it.
 	TakesOver() bool
-	// Superseding is what its player brought back to a run still waiting for its own
-	// arrival in the place it took back, which the authority it came back through
-	// scheduled and no other holds; nil for any other run.
-	Superseding() *event.CursorRecord
+	// Superseding reports a run still waiting for its own arrival in the place it took
+	// back, which the authority it came back through scheduled and no other holds.
+	Superseding() bool
 	// KeepOut is the keys and accounts the session keeps out, as its doors hold
 	// them, which the record this instance authors carries to its successors.
 	KeepOut() []string
@@ -122,9 +121,9 @@ type Instance interface {
 	CrossDepartures(away []network.RosterEntry)
 	// CrossReturn gives a participant its place back, with its seats', as a key's return
 	// is crossed, where that place waits or a departure crossed will have it wait; it
-	// reports whether one did. brings is what a run new to its place brings back, nil for
-	// one that plays on: the run before it there departs with its seats first.
-	CrossReturn(id link.PeerID, brings *event.CursorRecord) bool
+	// reports whether one did. superseding marks a run new to its place, not one that
+	// plays on: the run before it there departs with its seats first.
+	CrossReturn(id link.PeerID, superseding bool) bool
 	Forked(roster []network.RosterEntry, local link.PeerID)
 
 	// Redial starts this run's redial of the authority it lost, at the door it came

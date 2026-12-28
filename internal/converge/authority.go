@@ -1223,7 +1223,7 @@ func (u *Authority) trySucceed(now time.Time) {
 		return
 	}
 	evidenceTick, retained := u.corrections.retentionEvidence()
-	if retained == 0 || !u.inst.TakesOver() || u.inst.Superseding() != nil {
+	if retained == 0 || !u.inst.TakesOver() || u.inst.Superseding() {
 		return
 	}
 

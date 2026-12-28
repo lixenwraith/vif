@@ -936,7 +936,7 @@ nothing.
 
 - `MsgAuthorityReport` (0x2C)
   - Payload: term, sender, the participant lost, the link it follows its host through,
-    and what its player brings back to a place whose arrival the lost host never flushed
+    and whether its arrival in a place it took back went with the lost host
   - Sent by: every survivor, flooded once: a notice at the lost term, a membership
     report at the term it joined
 - `MsgAuthorityHandoff` (0x2E)

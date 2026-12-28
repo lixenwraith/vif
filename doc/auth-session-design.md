@@ -982,8 +982,6 @@ Each in [the todo list](todo.md), with what it needs from here:
   router's own ticket (§3.6); a spectator shows no sign-in and holds no pass.
 - [Offer lixen.com games on the start screen](todo.md#offer-lixencom-games-on-the-start-screen)
   (P1): builds on the API as it stands, with `:register` and `:login` on Android.
-- [Keep a Wraith's stats in the session](todo.md#keep-a-wraiths-stats-in-the-session)
-  (P2): a key proves the run is the one that left, never that its record is true.
 - [Merge two sessions](todo.md#merge-two-sessions) and
   [Split a session under a second authority](todo.md#split-a-session-under-a-second-authority)
   (P3): the redirect is signed by the term's authority, and a pass is good at the

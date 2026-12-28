@@ -1754,7 +1754,7 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	host.membership.CrossDepartures(survivor)
 	waitForWraiths(t, host, 2)
 	// As its late report gives the places back.
-	if !host.membership.CrossReturn(survivor[0].ID, nil) {
+	if !host.membership.CrossReturn(survivor[0].ID, false) {
 		t.Fatal("the late survivor's place is not given back")
 	}
 	waitForWraiths(t, host, 0)

@@ -601,7 +601,7 @@ func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
 
 // TestAStepPastAdmissionIsReadWithinItsBound: what a dial sends once its proofs are
 // taken, to a seat or for a feed, is refused by its header past maxJoinStep, which the
-// reply of a joiner that says all it can, its place's record too, stays within.
+// reply of a joiner that says all it can stays within.
 func TestAStepPastAdmissionIsReadWithinItsBound(t *testing.T) {
 	const nonce = "a-fixed-challenge"
 	offer := testOffer()
@@ -634,8 +634,7 @@ func TestAStepPastAdmissionIsReadWithinItsBound(t *testing.T) {
 		}
 	}
 	whole := sessionReply{Identity: offer.Identity, Width: math.MaxInt32, Height: math.MaxInt32, Holder: math.MaxUint32, Bot: true,
-		Listen: "vifs://" + strings.Repeat("a", 253) + ":65535/" + strings.Repeat("n", MaxSessionName),
-		Record: &event.CursorRecord{Charges: slices.Repeat([]int{math.MaxInt}, 16), Run: math.MaxUint64, Energy: math.MinInt64, Heat: math.MinInt, HitPoints: math.MinInt}}
+		Listen: "vifs://" + strings.Repeat("a", 253) + ":65535/" + strings.Repeat("n", MaxSessionName)}
 	if id, err := join(&scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}, MsgJoinReply, whole))}); err != nil || id != offer.Assigned {
 		t.Fatalf("a joiner that said all it can was admitted as %d, %v; want %d", id, err, offer.Assigned)
 	}

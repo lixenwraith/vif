@@ -43,3 +43,15 @@ type WraithComponent struct {
 	Waited time.Duration // game time since it turned; the authority drops it at WraithTimeout
 	X, Y   int           // the cell it holds, -1 for a cursor off the map
 }
+
+// WraithStatsComponent is what a Wraith's cursor held as it turned, its owner's last
+// committed sync, for the authority to give back with its place. Each instance keeps its
+// own mirror's, a sync apart at most, so the comparison and the repair leave it out as
+// they do the cells it was read off (D-13).
+type WraithStatsComponent struct {
+	Run       uint64 // the game it was held in (event.Stamp.Run)
+	Energy    int64
+	Heat      int
+	HitPoints int
+	Charges   [WeaponCount]int
+}

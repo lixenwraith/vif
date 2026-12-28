@@ -1064,9 +1064,8 @@ return gives one, and its entry in the
 chain, which goes at everyone with that departure (`Authority.takeBack`,
 `Instance.CrossReturn`): the floor is the deadline for the report, not for the
 survivor. Its arrival stands behind a departure still to apply, which then closes
-no link of its (§5.4), and since its run plays on and shows no door a record, its own
-cursor keeps what it last synced (`NetworkSystem.dispatch`), which its next sync
-brings the others.
+no link of its (§5.4), and its cursor stands everywhere, on its own run too, as the
+session last committed it.
 
 A place the lost host was giving holds at its successor. An arrival it crossed that is
 still scheduled there applies behind the handoff, so the successor's roster has it
@@ -1215,16 +1214,17 @@ handoff.
 
 ### 5.4 Wraiths
 
-A departure leaves the participant's cursor a **Wraith** rather than removing it.
-It keeps its entity, slot, owner and holder, and `CursorSystem.wraith` strips
-everything the world reaches a cursor through, keeping `Cursor`, `Protection` and a
-`Wraith` component that holds the cell it stood on and how long it has waited, which
-`CursorSystem.Update` ages on every instance. Nothing hits, aims at, collides with or
-drains it, it touches nothing, and it is drawn at that cell as its slot label in a
-pale field whose glow turns, the boost's look slowed. Its roster entry reads `Away`,
-which succession (`SuccessionCandidates`) and the corrections owed (`owedLocked`)
-pass over: nothing reaches a participant that is not there. A holder's bots wait
-with it, and its identity and slot stay taken.
+A departure leaves the participant's cursor a **Wraith** rather than removing it. It
+keeps its entity, slot, owner and holder, and `CursorSystem.wraith` strips everything
+the world reaches a cursor through, keeping `Cursor`, `Protection`, what the session
+last committed of its stats (`WraithStats`, Coming back) and a `Wraith` component that
+holds the cell it stood on and how long it has waited, which `CursorSystem.Update` ages
+on every instance. Nothing hits, aims at, collides with or drains it, it touches
+nothing, and it is drawn at that cell as its slot label in a pale field whose glow
+turns, the boost's look slowed. Its roster entry reads `Away`, which succession
+(`SuccessionCandidates`) and the corrections owed (`owedLocked`) pass over: nothing
+reaches a participant that is not there. A holder's bots wait with it, and its identity
+and slot stay taken.
 
 A **dismissal** (`ParticipantDepartedPayload.Dismissed`) removes the cursor and its
 bots for good and returns the identity and slot to the pool: the host's `:player
@@ -1428,25 +1428,30 @@ the verifier it took (`RestartAsk.Door`), which a host that took the session ove
 holds without the phrase. A run's own bots join on a stream inside the process and
 are asked no credential, a pass included (`sessionAcceptor`, `relayAcceptor`).
 
-A player brings back what its cursor held when it left (`event.CursorRecord`: energy,
-heat, health and loadout), the last sync its run sent (`NetworkResource.OnOwnState`),
-under the game it was sent in (`Stamp.Run`).
-The record stops once the run is out of the session: it closed, or plays on after a
-fork (`converge.Instance.Forked`), its own bots still linked or not, while a
-successor carrying the session keeps its own; a run redialing the host it lost
-stops it at the drop and keeps it again if it stays; a dismissal forgets the place. The
-arrival crossing carries it, and `CursorSystem.reclaim` equips the Wraith at the free
-cell nearest the one it held, on every instance, and writes the record over the
-template only where it names the game being played, holds what a sync may and
-reads no defeat, zero heat and zero energy: a cursor comes back as new, never down
-(`CursorSystem.restore`, `heldInRange`). It is judged there, on every instance,
-never at the door: a field added to the record that play bounds joins
-`heldInRange`. A reset starts another game, at `:n` or a defeat, so a player back
-after one, or whose arrival the reset crossed again, plays the cursor the new game
-built: leaving ahead of a loss brings nothing back. Inside one game going away
-costs nothing: a player whose link drops as its cursor is about to die waits
-untouched and returns whole, which a session's own players are left to police. A
-Wraith is driven by nobody, its own participant included, until that arrival.
+A player comes back with what its session last committed of its cursor
+(`event.CursorRecord`: energy, heat, health and loadout), never with its own word.
+Every instance holds another's cursor as its owner's last committed sync wrote it
+([D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer)), so
+`CursorSystem.wraith` keeps those values as it strips them, with the game they are of
+(`Stamp.Run`), in a Shared component beside the Wraith's (`WraithStatsComponent`). A
+whole capture carries it, so a guest that joined since the departure has it too; the
+index, the repair and the correction's magnitude leave it out as they do the cells it
+was read off, so a successor's copy may be a sync older than its host's was. The
+authority fills each arrival it crosses from its own copy (`World.CursorRecord`), or
+from the live cells where the departure is still to apply, as under a hold; a newcomer
+has none. A run that plays on and is given its place back takes that copy too, on its
+own instance as on every other. The arrival crossing carries it, and
+`CursorSystem.reclaim` equips the Wraith at the free cell nearest the one it held, on
+every instance, and writes the record over the template only where it names the game
+being played, holds what a sync may and reads no defeat, zero heat and zero energy: a
+cursor comes back as new, never down (`CursorSystem.restore`, `heldInRange`). It is
+judged there, on every instance, never at the door: a field added to the record that
+play bounds joins `heldInRange`. A reset starts another game, at `:n` or a defeat, so a
+player back after one, or whose arrival the reset crossed again, plays the cursor the
+new game built: leaving ahead of a loss brings nothing back. Inside one game going away
+costs nothing: a player whose link drops as its cursor is about to die waits untouched
+and returns whole, which a session's own players are left to police. A Wraith is driven
+by nobody, its own participant included, until that arrival.
 
 A key whose place is still linked closes that link only once it has stopped, carrying
 nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge
@@ -1500,24 +1505,24 @@ The run that comes back lands on a world whose cursor in its place is the last r
 live, and **supersedes** that run (`SessionState.Superseding`): until its own arrival
 applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and applies what its
 identity crossed as a peer's, since every instance forgets that sequence only as the
-departure applies. Its own crossings number on from that run's, so a capture read before
-its arrival counts none of them. The wait ends as its arrival dispatches
+departure applies. Its own crossings number on from that run's, so a capture read
+before its arrival counts none of them. The wait ends as its arrival dispatches
 (`World.TakePlace`), at a world installed at or past the tick the arrival applies at
 (`NetworkSystem.settleArrival`), which drops what that run crossed as its departure
 would, or as the run leaves or forks, which takes the cursor in its place
 (`takeOwnPlaceLocked`). A run whose authority goes first follows the next host as any
 survivor does, taking no term itself: a held host flushed nothing, so no successor's
-group holds its arrival, and the membership report it makes carries what its player
-brought back (`AuthorityReport.Back`). Its host answers that with the departure of the
-run before it, which has everyone forget that run's sequence and its seats wait, and the
-arrival behind it (`Membership.CrossReturn`). The session note carries the wait
+group holds its arrival, and the membership report it makes says so
+(`AuthorityReport.Back`). Its host answers that with the departure of the run before
+it, which has everyone forget that run's sequence and its seats wait, and the arrival
+behind it (`Membership.CrossReturn`). The session note carries the wait
 (`SessionStatePayload.Superseding`), so a replay binds the cursor where the run did.
-Session state a replay must follow changes only through that note (`World.LatchSession`,
-`Supersede`): a flag an install or a link event flips with no note binds the replay's
-cursor at another tick, while a change a dispatch makes needs none, since the replay
-dispatches too (`World.TakePlace`). Its bots are seated once the hold ends, their
-retries lasting it (`playSeat`): a relay that joined under a hold has proved no world to
-gate them with.
+Session state a replay must follow changes only through that note
+(`World.LatchSession`, `Supersede`): a flag an install or a link event flips with no
+note binds the replay's cursor at another tick, while a change a dispatch makes needs
+none, since the replay dispatches too (`World.TakePlace`). Its bots are seated once the
+hold ends, their retries lasting it (`playSeat`): a relay that joined under a hold has
+proved no world to gate them with.
 
 A crossing made around a return, that of a run that plays on or of one that supersedes
 another, applies on the run as often as at its authority, and once from the return on. The
@@ -1579,17 +1584,16 @@ its crossings still scheduled and its journal all name that identity, and nobody
 leaves behind holds it, so the departures it produces for them cannot remove its
 own cursor, as they would if it took the coordinator's usual first identity. The
 new term puts anything still carrying the old one behind the term it holds, where
-every authoritative artifact is ignored. The place it was in the left session is
-given up with its record as it stood, so it can still take its Wraith back there
-(§5.4), and the session it opens issues its own key.
+every authoritative artifact is ignored. The place it was in stays the left session's,
+so it can still take its Wraith back there (§5.4), and the session it opens issues its
+own key.
 
 Its bots leave first, as they do when it quits, though as lost links rather than
-dropped seats, so the session left keeps their places too. The session it opens
-keeps them as well, each under a key of its own (`PlaceKeeper.carry`: a new key
-over a copy of the record the bot left with, which stays the left session's for a
-return there), and once the old door is shut each bot is seated again and takes
-its place back; a bot's journal closes with its seat. In between, the run's loop
-serves the leave, so no other command interleaves:
+dropped seats, so the session left keeps their places too. The session it opens keeps
+them as well, each under a key of its own (`PlaceKeeper.carry`), the one it left under
+staying the left session's for a return there, and once the old door is shut each bot
+is seated again and takes its place back; a bot's journal closes with its seat. In
+between, the run's loop serves the leave, so no other command interleaves:
 
 1. **Open the new session**, under the correction pipeline's apply lock, so nothing
    of the left session is applied across the swap and what it still had queued is

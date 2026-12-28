@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -28,6 +29,78 @@ func TestAWraithIsDrivenByNobody(t *testing.T) {
 	w.RebindCursorRoster(w.CaptureCursorControl())
 	if !w.SimulatesLocally(own) {
 		t.Fatal("this participant does not drive its own cursor once taken back")
+	}
+}
+
+// TestTheSessionHoldsWhatACursorLastCommitted: what a participant comes back with is what
+// its Wraith kept, whatever cells stand beside it, and the cells of a cursor no departure
+// turned, or whose Wraith a repair brought alone. It is nobody else's, a cursor off the
+// map holds none, and a repair that takes a Wraith back leaves none of what that kept.
+func TestTheSessionHoldsWhatACursorLastCommitted(t *testing.T) {
+	const participant, slot, stood, kept = 7, 2, 41, 4321
+	for name, tc := range map[string]struct {
+		cells, wraith, stats bool
+		asks                 uint32
+		want                 int64 // zero for no record
+	}{
+		"a Wraith":                      {wraith: true, stats: true, want: kept},
+		"a Wraith beside cells":         {cells: true, wraith: true, stats: true, want: kept},
+		"a Wraith a repair brought":     {cells: true, wraith: true, want: stood},
+		"a cursor in play":              {cells: true, want: stood},
+		"one a repair brought back":     {cells: true, stats: true, want: stood},
+		"a Wraith of a cursor off maps": {wraith: true},
+		"another's Wraith":              {wraith: true, stats: true, asks: 8},
+	} {
+		w := NewWorld()
+		NewGameContextWithClock(w, 40, 24, NewManualClock())
+		w.Resources.Event.Queue.NextRun()
+		e := w.CreateEntity(core.DomainShared)
+		w.Components.Cursor.SetComponent(e, component.CursorComponent{Slot: slot, PeerID: participant})
+		if tc.cells {
+			w.Components.Energy.SetComponent(e, component.EnergyComponent{Current: stood})
+		}
+		if tc.wraith {
+			w.Components.Wraith.SetComponent(e, component.WraithComponent{})
+		}
+		if tc.stats {
+			w.Components.WraithStats.SetComponent(e, component.WraithStatsComponent{Run: 1, Energy: kept})
+		}
+		w.RebindCursorRoster(w.CaptureCursorControl())
+		if left := w.Components.WraithStats.HasEntity(e); left != (tc.wraith && tc.stats) {
+			t.Errorf("%s: after a write what its Wraith kept stands %t", name, left)
+		}
+		r := w.CursorRecord(cmp.Or(tc.asks, participant), slot)
+		if tc.want == 0 && r != nil || tc.want != 0 && (r == nil || r.Energy != tc.want || r.Run != 1) {
+			t.Errorf("%s: the session holds %+v; want energy %d of run 1, none for zero", name, r, tc.want)
+		}
+	}
+}
+
+// TestWhatAWraithKeepsIsNotCompared: two worlds whose Wraiths keep another sync of one
+// owner's are no correction apart, read off their captures or in place, and a write onto
+// the other's world takes its copy with the rest.
+func TestWhatAWraithKeepsIsNotCompared(t *testing.T) {
+	keeping := func(energy int64) (*World, core.Entity) {
+		w := NewWorld()
+		NewGameContextWithClock(w, 40, 24, NewManualClock())
+		e := w.CreateEntity(core.DomainShared)
+		w.Components.Cursor.SetComponent(e, component.CursorComponent{Slot: 2, PeerID: 7})
+		w.Components.Wraith.SetComponent(e, component.WraithComponent{})
+		w.Components.WraithStats.SetComponent(e, component.WraithStatsComponent{Energy: energy})
+		return w, e
+	}
+	mine, e := keeping(41)
+	theirs, _ := keeping(43)
+	if d := SharedWorldDifference(mine.CaptureSharedWorld().WithoutLocalCursorState(), theirs.CaptureSharedWorld().WithoutLocalCursorState()); d.Entries != 0 {
+		t.Errorf("read off their captures the worlds stand %+v apart", d)
+	}
+	r := mine.ReconcileSharedFrom(theirs, false)
+	if r.Difference.Entries != 0 {
+		t.Errorf("read in place the worlds stand %+v apart", r.Difference)
+	}
+	r.Finish()
+	if kept, _ := mine.Components.WraithStats.GetComponent(e); kept.Energy != 43 {
+		t.Errorf("written onto the other's world, the Wraith keeps energy %d, want its 43", kept.Energy)
 	}
 }
 

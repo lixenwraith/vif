@@ -1551,10 +1551,6 @@ type NetworkResource struct {
 	// under the world lock; it must not block.
 	Relaying func() bool
 
-	// OnOwnState takes each sync this instance sends of the cursor it plays, which
-	// its player brings back to its Wraith should it leave. Under the world lock.
-	OnOwnState func(*event.CursorStatePayload)
-
 	// OnPeerLost reports a direct neighbor's departure to the session layer, which
 	// starts a succession if it was the one authoring; OnDeparture's identity
 	// release is local bookkeeping. It reports whether the departure was this

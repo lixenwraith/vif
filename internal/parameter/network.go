@@ -136,9 +136,9 @@ const (
 	// this many keys.
 	PlacesKept = 2 * MaxPlayers
 
-	// PlaceStoreInterval is how often at most a run writes its places to their store
-	// as its cursors sync, so a restart brings back a record that old at worst;
-	// taking or giving up a place writes at once. Wall time: a restart is.
+	// PlaceStoreInterval is how often at most a run writes its place to its store as it
+	// plays, with the hosts its session's chain names and an age a page reads (web/vif.js
+	// PLACE_WAITS_MS); taking or giving up a place writes at once. Wall time: a restart is.
 	PlaceStoreInterval = time.Second
 
 	// SessionRejoinWindow bounds a run redialing a session that refused it for a

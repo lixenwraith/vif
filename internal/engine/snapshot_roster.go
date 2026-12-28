@@ -113,11 +113,12 @@ func (w *World) restoreOwnedCursorState(s ownedCursorState) {
 	writeOwned(c.Ping, s.entity, s.ping)
 }
 
-// ownedCursorBit reports a store whose cells a cursor's owner authors: what
-// WithoutLocalCursorState leaves out and restoreOwnedCursorState puts back.
+// ownedCursorBit reports a store whose cells a cursor's owner authors, or its Wraith
+// keeps of them: what WithoutLocalCursorState leaves out and restoreOwnedCursorState puts
+// back, bar the Wraith's, which nobody drives.
 func ownedCursorBit(bit ComponentBit) bool {
 	switch bit {
-	case EnergyBit, HeatBit, ShieldBit, BoostBit, WeaponBit, CombatBit, CursorViewBit, PingBit:
+	case EnergyBit, HeatBit, ShieldBit, BoostBit, WeaponBit, CombatBit, CursorViewBit, PingBit, WraithStatsBit:
 		return true
 	}
 	return false
@@ -146,6 +147,7 @@ func (s SharedWorldState) WithoutLocalCursorState() SharedWorldState {
 	s.Combat = dropOwned(s.Combat, authored)
 	s.CursorView = dropOwned(s.CursorView, authored)
 	s.Ping = dropOwned(s.Ping, authored)
+	s.WraithStats = dropOwned(s.WraithStats, authored)
 	return s
 }
 
@@ -192,6 +194,9 @@ func (w *World) RebindCursorRoster(prior LocalControl) {
 		e := slots[slot]
 		if e == 0 {
 			continue
+		}
+		if !w.Components.Wraith.HasEntity(e) {
+			w.Components.WraithStats.RemoveEntity(e) // left by a repair that took its Wraith back
 		}
 		if c, ok := w.Components.Cursor.GetPtr(e); ok {
 			switch {
