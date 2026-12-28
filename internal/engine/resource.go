@@ -784,11 +784,9 @@ func (pr *PlayerResource) Reconcile(pos component.PositionComponent, own bool) {
 // SettleHeld settles the oldest n own placements in flight: a world this instance wrote
 // held them, so none is announced.
 func (pr *PlayerResource) SettleHeld(n uint64) {
-	q := &pr.prediction
-	shed := min(n, uint64(q.shed))
-	landed := int(min(n-shed, uint64(q.count)))
-	q.shed -= int(shed)
-	q.head, q.count = (q.head+landed)%len(q.cells), q.count-landed
+	for q := &pr.prediction; n > 0 && q.shed+q.count > 0; n-- {
+		pr.Reconcile(component.PositionComponent{}, true)
+	}
 }
 
 // PredictionState is the D-18 queue's cells, oldest first, for a journal's opening to

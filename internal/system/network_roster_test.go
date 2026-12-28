@@ -545,12 +545,11 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 	}
 }
 
-// TestAWorldInstalledPastItsArrivalEndsASupersession: a world installed at or past
-// the tick the run's own arrival applies at holds that arrival, so the cursor is
-// the run's to drive from the install, or from the arrival's late frames, and what the
-// run it replaced crossed applies no more. A world short of it leaves it, and so does an
-// arrival its identity's departure follows, another's, one no authority crossed, one off
-// the way up, or one of the game before.
+// TestAWorldInstalledPastItsArrivalEndsASupersession: a world installed at or past the tick
+// the run's own arrival applies at holds it, so the cursor is the run's to drive from there,
+// or from the arrival's late frames, and what the run it replaced crossed applies no more. A
+// world short of it leaves it, and so does an arrival its departure follows, another's, one
+// no authority crossed, one off the way up, or one of the game before.
 func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		changes   []rosterChange

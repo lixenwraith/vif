@@ -116,6 +116,7 @@ type NetworkSystem struct {
 	rosterDue    [participantSlots]rosterDue  // roster changes pushed for this tick that no handler has taken
 	closed       [participantSlots]bool       // links this instance closed as their departure applied, their loss unnoticed yet
 	arriveAt     uint64                       // the tick this run's own arrival applies at, once it is scheduled
+	placeAt      uint64                       // the tick the last change to its own place applies at, that arrival or a departure
 	restart      waitRestart                  // the restart of every Wraith's wait this authority owes a door's opening
 	ownRecord    *event.CursorRecord          // what this run's own cursor held at its last sync, kept through a place given back
 	ticks        uint64
@@ -627,7 +628,7 @@ func (s *NetworkSystem) Init() {
 	s.rawEpochs = [participantSlots]window{}
 	s.seqs = [participantSlots]window{}
 	s.ownCommitted = window{}
-	s.snapshotFloor, s.arriveAt = 0, 0
+	s.snapshotFloor, s.arriveAt, s.placeAt = 0, 0, 0
 	s.snapshotAuthority = 0
 	s.snapshotFences = nil
 	s.appliedPeerSeq = [participantSlots]uint64{}
@@ -754,9 +755,9 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 		}
 	}
 	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
-		(e == 0 || s.departed[id] || s.world.Components.Wraith.HasEntity(e)) {
+		(e == 0 || id == s.participantID() || s.departed[id] || s.world.Components.Wraith.HasEntity(e)) {
 		// A run that numbers from one, where the last under this identity may have left
-		// these ahead of the session
+		// these ahead of the session, or this one, cut off as its departure applied
 		s.mu.Lock()
 		s.epochs[id], s.rawEpochs[id], s.seqs[id], s.appliedPeerSeq[id] = window{}, window{}, window{}, 0
 		s.unretainLocked(id)
@@ -1159,8 +1160,8 @@ func (s *NetworkSystem) forgetParticipant(participant uint32) {
 			return false
 		}
 		if own {
-			if slices.ContainsFunc(s.crossings, func(f event.ScheduledWireFrame) bool { return f.Frame.Seq == a.frame.Seq }) {
-				return false // still to be sent, so it reaches everyone behind the departure
+			if s.unsentLocked(a.frame.Seq) || !s.ownCommitted.has(a.produced, parameter.NetworkSequenceWindow) {
+				return false // yet to be committed, so it reaches everyone behind the departure
 			}
 			s.closeAppliedCrossingLocked(a.frame.Seq) // it never dispatches, and its sequence goes on
 		}
@@ -1168,10 +1169,15 @@ func (s *NetworkSystem) forgetParticipant(participant uint32) {
 	})
 }
 
-// unretainLocked keeps of a participant's ordinary crossings those still to apply alone:
-// every instance starts its fence over as its arrival applies, so a capture read from
-// there on holds what applied and names no fence for it, and a projection would apply it
-// again. Caller holds s.mu.
+// unsentLocked reports an own crossing no epoch has carried yet. Caller holds s.mu.
+func (s *NetworkSystem) unsentLocked(seq uint64) bool {
+	return slices.ContainsFunc(s.crossings, func(f event.ScheduledWireFrame) bool { return f.Frame.Seq == seq })
+}
+
+// unretainLocked keeps of a participant's ordinary crossings those still to apply, or to be
+// sent, alone: every instance starts its fence over as its arrival applies, so a capture
+// read from there on holds what applied and names no fence for it, and a projection would
+// apply it again. Caller holds s.mu.
 func (s *NetworkSystem) unretainLocked(participant uint32) {
 	s.applied = slices.DeleteFunc(s.applied, func(a barrierArtifact) bool {
 		return a.source == participant && !barrierBound(a.frame.Event)
@@ -1179,9 +1185,9 @@ func (s *NetworkSystem) unretainLocked(participant uint32) {
 	if participant != s.localSource {
 		return
 	}
-	s.suffixBytes = 0
+	s.suffixBytes, s.lostSeq = 0, 0
 	s.suffix = slices.DeleteFunc(s.suffix, func(rec localCrossing) bool {
-		if !slices.ContainsFunc(s.scheduled, func(a barrierArtifact) bool {
+		if !s.unsentLocked(rec.frame.Frame.Seq) && !slices.ContainsFunc(s.scheduled, func(a barrierArtifact) bool {
 			return a.source == participant && a.frame.Seq == rec.frame.Frame.Seq
 		}) {
 			return true
@@ -1236,6 +1242,15 @@ func (s *NetworkSystem) forgetLocked(gone func(uint32) bool, drop func(barrierAr
 	s.applied = slices.DeleteFunc(s.applied, drop)
 }
 
+// passArrivalLocked lets go of what is retained of the participant whose arrival a, held by
+// the world installed, never applies here. Caller holds s.mu.
+func (s *NetworkSystem) passArrivalLocked(a barrierArtifact) {
+	v, _ := a.frame.Decode()
+	if p, ok := v.(*event.ParticipantJoinedPayload); ok {
+		s.unretainLocked(p.Participant)
+	}
+}
+
 // Cross encodes and schedules a crossing when a peer is live, taking the event: the
 // local copy is applied by the barrier at the artifact's agreed tick, in the order
 // every other instance applies it, and the pooled original is released after
@@ -1280,11 +1295,11 @@ func (s *NetworkSystem) noteOwnRoster(frames []event.ScheduledWireFrame) {
 		switch v, _ := f.Frame.Decode(); p := v.(type) {
 		case *event.ParticipantJoinedPayload:
 			if p.Participant == s.localSource {
-				s.arriveAt = f.ApplyTick
+				s.arriveAt, s.placeAt = f.ApplyTick, f.ApplyTick
 			}
 		case *event.ParticipantDepartedPayload:
 			if p.Participant == s.localSource {
-				s.arriveAt = 0
+				s.arriveAt, s.placeAt = 0, f.ApplyTick
 			}
 		}
 	}
@@ -1764,12 +1779,11 @@ func (s *NetworkSystem) refreshLink(p engine.NetworkPort) bool {
 	return active
 }
 
-// AdoptSnapshot rebases the barrier onto an installed world. captured is the tick
-// its capture was read at, which a projection may have carried the world past: what
-// that capture holds is judged by it and the fences alone (capturedBy), for late
-// arrivals too, and all else stays to apply; settled is the own placements in flight
-// among it. The production epoch never rewinds, since peers key duplicates by it.
-// Caller holds updateMutex.
+// AdoptSnapshot rebases the barrier onto an installed world. captured is the tick its
+// capture was read at, which a projection may have carried the world past: what it holds is
+// judged by that and the fences alone (capturedBy), and all else stays to apply; settled is
+// the own placements in flight among it. The production epoch never rewinds, since peers
+// key duplicates by it. Caller holds updateMutex.
 func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences link.CrossingFences) (settled uint64) {
 	defer s.settleArrival() // once the barrier stands on the installed capture
 	at := s.localTick()
@@ -1798,12 +1812,16 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 		s.statDrop.Add(int64(pendingDropped))
 	}
 	keep := s.scheduled[:0]
+	var past []barrierArtifact
 	dropped, superseded := 0, 0
 	held := 0
 	for _, a := range s.scheduled {
 		contained, bySequence := s.snapshotContainsLocked(a)
 		if contained {
 			dropped++
+			if a.frame.Event == event.EventParticipantJoined {
+				past = append(past, a)
+			}
 			if bySequence {
 				superseded++
 			}
@@ -1825,6 +1843,9 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 	}
 	s.scheduled = keep
 	s.scheduledBytes = held
+	for _, a := range past {
+		s.passArrivalLocked(a)
+	}
 	s.world.Resources.Player.SettleHeld(settled)
 	// The retained local suffix is pruned by this instance's own fence, never by
 	// tick, for the same reason the schedule is: a record the captured world does not
@@ -2945,10 +2966,10 @@ func (s *NetworkSystem) publishFeed(p engine.NetworkPort) {
 // flushCrossings freezes the epoch under the producer lock, so concurrent crossings
 // belong wholly to one marker. After an install moved the epoch past completedTick, a
 // sent epoch's frames would be discarded as duplicates, so they wait for the next unsent
-// one; a returning run's wait for its authority to close its arrival's tick, or would be
-// forgotten with what came before.
+// one; a returning run's wait for its authority to close the tick its place last changes at,
+// or would be forgotten with what came before.
 func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint64, active bool) {
-	early := active && s.authorityTick < s.arriveAt && !s.isCoordinator()
+	early := active && s.authorityTick < s.placeAt && !s.isCoordinator()
 	s.mu.Lock()
 	dropped := s.encodeErr
 	s.encodeErr = 0
@@ -2963,6 +2984,18 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 	pending := s.crossings
 	if early {
 		pending = nil
+		// The epoch each is to go out in, which says whether an authority returned it
+		next := max(epoch, completedTick+1)
+		for i := range s.suffix {
+			if rec := &s.suffix[i]; rec.produced == epoch {
+				rec.produced = next
+			}
+		}
+		for i := range s.scheduled {
+			if a := &s.scheduled[i]; a.source == s.localSource && a.produced == epoch {
+				a.produced = next
+			}
+		}
 	} else {
 		s.crossings = nil
 	}
@@ -3122,6 +3155,9 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 				installed++
 				if bySequence {
 					superseded++
+				}
+				if f.Frame.Event == event.EventParticipantJoined {
+					s.passArrivalLocked(a)
 				}
 				continue
 			}

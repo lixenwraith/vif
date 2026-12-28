@@ -1448,34 +1448,36 @@ nothing and closes no link, that dial's among them (`rosterBehind`,
 in the slot, a Wraith or one no departure turned, and is that participant back
 (`addParticipant`, `CursorSystem.spawnOne`).
 
-The run that comes back lands on a world whose cursor in its place is the last
-run's, live, and **supersedes** that run (`SessionState.Superseding`): until its
-own arrival applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and
-applies what its identity crossed as a peer's, since every instance forgets that
-sequence only as the departure applies. Its own crossings number on from that run's,
-so a capture read before its arrival counts none of them. The wait ends as its arrival
-dispatches (`World.TakePlace`), at a world installed at or past the tick the arrival
-applies at (`NetworkSystem.settleArrival`), which drops what that run crossed as its
-departure would, or as the run leaves or forks, which takes the cursor in its place
-(`takeOwnPlaceLocked`). A run whose authority goes first follows the next host as any survivor does, taking no term itself: a held host flushed nothing,
-so no successor's group holds its arrival, and the membership report it makes carries
-what its player brought back (`AuthorityReport.Back`). Its host answers that with the
-departure of the run before it, which has everyone forget that run's sequence and its
-seats wait, and the arrival behind it (`Membership.CrossReturn`). The session note carries the wait (`SessionStatePayload.Superseding`), so a
-replay binds the cursor where the run did. Session state a replay must follow
-changes only through that note (`World.LatchSession`, `Supersede`): a flag an
-install or a link event flips with no note binds the replay's cursor at another
-tick, while a change a dispatch makes needs none, since the replay dispatches too
-(`World.TakePlace`). Its bots are seated once the hold ends, their retries lasting
-it (`playSeat`): a relay that joined under a hold has proved no world to gate them
-with.
+The run that comes back lands on a world whose cursor in its place is the last run's,
+live, and **supersedes** that run (`SessionState.Superseding`): until its own arrival
+applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and applies what its
+identity crossed as a peer's, since every instance forgets that sequence only as the
+departure applies. Its own crossings number on from that run's, so a capture read before
+its arrival counts none of them. The wait ends as its arrival dispatches
+(`World.TakePlace`), at a world installed at or past the tick the arrival applies at
+(`NetworkSystem.settleArrival`), which drops what that run crossed as its departure
+would, or as the run leaves or forks, which takes the cursor in its place
+(`takeOwnPlaceLocked`). A run whose authority goes first follows the next host as any
+survivor does, taking no term itself: a held host flushed nothing, so no successor's
+group holds its arrival, and the membership report it makes carries what its player
+brought back (`AuthorityReport.Back`). Its host answers that with the departure of the
+run before it, which has everyone forget that run's sequence and its seats wait, and the
+arrival behind it (`Membership.CrossReturn`). The session note carries the wait
+(`SessionStatePayload.Superseding`), so a replay binds the cursor where the run did.
+Session state a replay must follow changes only through that note (`World.LatchSession`,
+`Supersede`): a flag an install or a link event flips with no note binds the replay's
+cursor at another tick, while a change a dispatch makes needs none, since the replay
+dispatches too (`World.TakePlace`). Its bots are seated once the hold ends, their
+retries lasting it (`playSeat`): a relay that joined under a hold has proved no world to
+gate them with.
 
-A crossing made or due around a return, that of a run that plays on or of one that
-supersedes another, applies once on the run and once at its authority. The run sends none
-until its authority has closed the arrival's tick (`flushCrossings`), whose departure would
-have it forgotten there. And as the arrival applies, where every instance starts that
-identity's fence over, each lets go of what it retains of it (`unretainLocked`), or a
-projection of a later capture would apply it again.
+A crossing made around a return, that of a run that plays on or of one that supersedes
+another, applies on the run as often as at its authority, and once from the return on. The
+run sends none until its authority has closed the tick its place last changes at
+(`flushCrossings`), whose departure would have it forgotten there, and its own departure
+drops only what that one has returned committed. As the arrival applies, or a world past it
+is installed, every instance starts that identity's fence over, so each lets go of what it
+retains of it (`unretainLocked`), or a projection of a later capture would apply it again.
 
 ### 5.5 Leaving a session
 
