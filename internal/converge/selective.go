@@ -85,8 +85,10 @@ type selectiveState struct {
 	forwardFrom uint32
 
 	// heldManifest is one that arrived ahead of this instance's clock, or of its reset, kept
-	// until it stands at the tick it describes; a newer arrival replaces it.
+	// until it stands at the tick it describes, and heldRun the run it is of; a newer arrival
+	// replaces it.
 	heldManifest []byte
+	heldRun      uint64
 
 	// want holds the ticks an index has named or promised this instance, and at the
 	// worlds TickClosed read as each closed; answerManifest takes the one its index
@@ -641,7 +643,7 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	// the hold window it is answered now; the repair then jumps the clock.
 	if ahead, ok := c.manifestAhead(want); ok && ahead <= c.holdWindow() {
 		c.selectiveMu.Lock()
-		c.selective.heldManifest = newest
+		c.selective.heldManifest, c.selective.heldRun = newest, want.Header.Run
 		c.selectiveMu.Unlock()
 		return
 	}
@@ -654,8 +656,8 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 }
 
 // readIndex decodes an index off from, and compareIndex is this instance's answer to one, mine
-// being its own index of that tick. Either reports whether it read: one that does not, a panic
-// over it included, is refused and counted.
+// being its own index of the world it answers from. Either reports whether it read: one that
+// does not, a panic over it included, is refused and counted.
 func (c *Corrections) readIndex(body []byte, from uint32) (want snapshot.CorrectionManifest, ok bool) {
 	want, err := func() (want snapshot.CorrectionManifest, err error) {
 		defer c.refusePanic("correction index", from, &err)

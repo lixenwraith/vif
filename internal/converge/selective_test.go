@@ -619,6 +619,33 @@ func TestAnIndexThatBreaksItsReaderIsRefused(t *testing.T) {
 	refused("and one that did not", 4)
 }
 
+// TestAHeldIndexIsKeptForItsOwnRun: an index held for the clock to reach its tick, or for the
+// reset that opens its run, goes as another run starts and stays as its own does, unread.
+func TestAHeldIndexIsKeptForItsOwnRun(t *testing.T) {
+	t.Parallel()
+	for _, of := range []struct {
+		what      string
+		run, tick uint64 // past the guest's own
+		kept      bool
+	}{{"the run that ends", 0, 1, false}, {"the run that starts", 1, 0, true}} {
+		_, guest := exchange(t)
+		at := guest.world.Position()
+		world := capture(at.Tick+of.tick, 0)
+		world.Header.Run, world.Header.Held = at.Run+of.run, true
+		bringIndex(t, guest, 1, world)
+		if len(guest.c.selective.heldManifest) == 0 {
+			t.Fatalf("an index of %s, ahead of the clock, was not held", of.what)
+		}
+		guest.c.selective.heldManifest = unread() // which panics whoever reads it
+		guest.world.mu.Lock()
+		guest.world.stamp.Run++
+		guest.world.mu.Unlock()
+		if guest.c.followRun(); (len(guest.c.selective.heldManifest) != 0) != of.kept {
+			t.Errorf("an index of %s was kept %t as the next started, want %t", of.what, !of.kept, of.kept)
+		}
+	}
+}
+
 // TestAnUnservedNoticeThatBreaksItsReaderIsRefused: a panic as a relay's notice is decoded is
 // that notice's refusal, counted as a repair's is. What it would have ended the wait for is
 // awaited still, and one that reads ends it for a whole world.

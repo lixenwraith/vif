@@ -138,9 +138,8 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 // TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly
 // the term held, under its authority's key, a dedicated host's with no cursor included,
 // and naming each participant once, where it could be dialed; any other counts as refused.
-// One of the count held or before is passed over uncounted, as one off a link beside is, but
-// for the newest such to a run cut off, which takes it once it has a way up. The holder
-// takes none, and counts none.
+// One of the count held or before is passed over uncounted, as one come back to its holder is
+// and one off a link beside, whose newest a run cut off takes once it has a way up.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
 	const held, count, routed = network.FirstTerm + 1, 5, "vifs://router.example:7777/0123456789abcdef"
@@ -227,6 +226,42 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	check("its holder's next, on the way up it found", runs[2], 2, counted(count+3, whole[1:]...), true, false)
 	if runs[2].u.drive(); !slices.Equal(runs[2].u.Chain(), whole[1:]) {
 		t.Errorf("a list that waited was taken over a newer: %v; want %v", runs[2].u.Chain(), whole[1:])
+	}
+}
+
+// TestAListKeptBesideGoesWithItsTerm: a list that came beside to a run cut off is of the term
+// it came under, whose counts another's start over: a run that adopts the next, or opens
+// another session, holds that one's list once it has a way up, however high the last counted.
+func TestAListKeptBesideGoesWithItsTerm(t *testing.T) {
+	t.Parallel()
+	for what, moves := range map[string]func(*run) error{
+		"adopted the next term": func(r *run) error {
+			rec := record(r.u, network.FirstTerm+1, 2, 1)
+			rec.Chain = chainOf(3)
+			return r.u.adopt(rec, 0)
+		},
+		"opened another session": func(r *run) error {
+			r.open(1, chainOf(3), false)
+			return nil
+		},
+	} {
+		s := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})[2]
+		s.world.cut = true
+		list, err := network.EncodePeerList(network.PeerListRecord{
+			Term: network.FirstTerm, Authority: 1, Count: 5, Chain: chainOf(2, 3, 4)}.Sign(keyOf(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.u.Receive(uint8(network.MsgPeerList), 2, list); s.u.beside.Count != 5 {
+			t.Fatal("a run cut off kept no list that came beside")
+		}
+		if err := moves(s); err != nil {
+			t.Fatal(err)
+		}
+		s.world.cut = false
+		if s.u.drive(); !slices.Equal(s.u.Chain(), chainOf(3)) {
+			t.Errorf("a run that %s holds %v, the list kept beside before it", what, s.u.Chain())
+		}
 	}
 }
 
