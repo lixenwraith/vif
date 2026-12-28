@@ -774,10 +774,10 @@ alone: jitter and another stream's queue inflate a trip as readily, and a cadenc
 priced on that read its own thin stream as a slow link and thinned it further
 ([netcode §3.5](netcode-design.md#35-the-divergence-harness)); a sender's own
 bound holds frames on a long link that carries them. The `LinkReport`
-is the only game state that travels here, it is opaque to the transport, and every
-field in it is a scheduling hint: a host may publish to that participant sooner
-because of one, and a wrong or stale one costs a correction sent early and nothing
-else.
+is the only game state that travels here, and it is opaque to the transport. A host may
+publish to that participant sooner because of it, and a guest reads off its tick whether
+its relay's loop stands still ([Multiplayer §5.4](multi-player.md#54-wraiths)); a wrong or
+stale one costs a correction sent early or a link kept.
 
 A probe arriving during a join handshake is answered by the gate rather than
 refused. A host admits a participant before it reads the world for it (D-22), so

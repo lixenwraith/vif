@@ -1504,21 +1504,6 @@ the entry until the next list, and its list has a candidate more than the others
 that identity is seated again with no port. Closes with the holder's last list sent to
 whoever comes behind a relay or links to the holder.
 
-### Judge a stalled relay by its own tick
-
-- Priority: P3
-- Status: backlog
-- Affected files: `pkg/network/probe.go` (`LinkReport.Tick`), `pkg/linkpace` (`Sample`,
-  `Metrics`), `internal/converge/authority.go` (`watchStall`)
-- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
-
-A person behind a relay whose loop stalls closes that relay's link a silence window past
-its floor, and so, at the same tick, does everyone further behind it, each its own live
-relay's: no wait orders them, since none knows how deep it stands. Each takes another path
-or walks, a link that was sound cut. A probe's echo carries the far end's tick already:
-kept in the link's metrics, it has a guest close a relay's link only where that relay's
-own tick stood still, and the longer wait can go.
-
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3

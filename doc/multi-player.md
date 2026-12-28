@@ -536,7 +536,9 @@ A host whose loop stalls sends nothing while its port still answers probes. A gu
 floor stands breached, and that took none of its authority's epochs for
 `NetworkLinkDeadAfter`, wall time over its own ticks at the rate played, while the link
 answered, closes that link (`Authority.watchStall`), and what follows is a silent link's
-loss (§5.1). A host only slow is kept, since its epochs still come, however long the floor
+loss (§5.1). Behind a relay it closes the relay's link by the same wait, and only where the
+relay's own tick, which its echoes carry, stood still as long: one that ticks judges its
+way up itself (§5.4). A host only slow is kept, since its epochs still come, however long the floor
 stands breached.
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
@@ -1040,8 +1042,9 @@ it holds the people it relayed, with every other player's place kept as a Wraith
 where the session migrates, and where it does not none but theirs, who come back to
 it. A run
 with no loop to take it there, a script's or a bot's,
-stays the fork, with `network.fork` and a persistent `Host lost` badge; it refuses
-a higher term met later, because partition merging is not implemented.
+stays the fork, with `network.fork` and a persistent `Host lost` badge, and closes the
+links of those behind it (`Authority.giveUp`), who would wait on it while it ticks; it
+refuses a higher term met later, because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 
@@ -1323,10 +1326,12 @@ not heard through it: it goes on alone as its walk ends, and its key takes the p
 back. Over a link of its own to the authority it has its place back at once: a departure
 closes its participant's link as it applies, so an epoch off one opened since is of a run
 that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
-The person watches its relay by the same window past its floor's own wall time: one that
-takes none of its authority's epochs that long over a link that answers closes that
-relay's link and looks for another path (`Authority.watchStall`), its relay's own word on
-a host that stalled coming first at any speed.
+The person watches its relay as a guest watches its host (§3.5): with its floor breached,
+one whose authority's epochs stopped closes that relay's link once the relay's own tick
+stood still for `NetworkLinkDeadAfter` too, and looks for another path
+(`Authority.watchStall`). A relay that ticks is sound, so only the guest next to a stalled
+one leaves it, and those further behind wait on their own relay: for its notice, for the
+path it finds, or for its link to close.
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the
 participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose public

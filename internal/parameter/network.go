@@ -374,11 +374,11 @@ const (
 	// probes count as lost. A stream loses nothing, so this is a link that stopped.
 	NetworkProbeLostAfter = time.Second
 
-	// NetworkLinkDeadAfter is how long a session stream may go without a frame
-	// before it is closed as lost. The far end answers each probe on receipt, off its
-	// tick, so a live link is never this quiet, a paused or stalled run's included,
-	// but a dropped network's or a sleeping machine's is. A guest gives its authority's
-	// epochs as long over a link that answers (Authority.watchStall).
+	// NetworkLinkDeadAfter is how long a session stream may go without a frame before it is
+	// closed as lost. The far end answers each probe on receipt, off its tick, so a live
+	// link is never this quiet, a paused or stalled run's included, but a dropped network's
+	// or a sleeping machine's is. A guest gives its authority's epochs, and its relay's own
+	// tick, as long over a link that answers (Authority.watchStall).
 	NetworkLinkDeadAfter = 5 * time.Second
 
 	// SnapshotFloorGraceTicks is how far past the floor a receiver waits before

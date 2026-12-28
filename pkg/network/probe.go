@@ -36,9 +36,9 @@ const linkReportCursorValid uint8 = 1 << 0
 
 // LinkReport is what one instance tells the peer probing it of its own picture: the
 // tick it stands on, how far behind the session it believes it is, how much the last
-// correction moved and where its cursor is. All four are scheduling inputs and
-// nothing else: a host may publish sooner for one and decides nothing about the
-// simulation from them, so a stale or wrong report costs a correction sent early.
+// correction moved and where its cursor is. Nothing in it decides the simulation: a host
+// may publish sooner for one, and a guest reads off the tick whether its relay's loop
+// stands still, so a stale or wrong report costs a correction sent early or a link kept.
 type LinkReport struct {
 	Tick      uint64
 	LagTicks  uint32
@@ -204,6 +204,7 @@ func (m *linkMeter) observe(now time.Time, seq uint32, delivered, sentBytes uint
 	sample := linkpace.Sample{
 		RTT:       now.Sub(*left),
 		Held:      m.heldAfter > 0 && !m.heldSince.IsZero() && now.Sub(m.heldSince) >= m.heldAfter,
+		Tick:      report.Tick,
 		LagTicks:  uint64(report.LagTicks),
 		Magnitude: int(report.Magnitude),
 		Interest:  report.interest(),

@@ -33,6 +33,7 @@ type Sample struct {
 	Backlog   int64
 	Held      bool
 
+	Tick      uint64
 	LagTicks  uint64
 	Magnitude int
 	Interest  Cell
@@ -66,6 +67,8 @@ type Metrics struct {
 	// Loss is the share of probes that went unanswered, exponentially weighted.
 	Loss float64
 
+	// Tick is the tick the far end stood on at its newest echo.
+	Tick      uint64
 	LagTicks  uint64
 	Magnitude int
 	Interest  Cell
@@ -134,6 +137,7 @@ type Link struct {
 
 	loss float64
 
+	tick      uint64
 	lagTicks  uint64
 	magnitude int
 	interest  Cell
@@ -205,7 +209,7 @@ func (l *Link) Observe(s Sample) {
 	l.backlogged = backlogged
 
 	l.loss += l.cfg.Smoothing * (0 - l.loss)
-	l.lagTicks, l.magnitude = s.LagTicks, s.Magnitude
+	l.tick, l.lagTicks, l.magnitude = s.Tick, s.LagTicks, s.Magnitude
 	if s.Interest.Valid {
 		l.interest = s.Interest
 	}
@@ -234,6 +238,7 @@ func (l *Link) Metrics() Metrics {
 		Throughput: l.throughput,
 		Saturated:  l.saturated,
 		Loss:       l.loss,
+		Tick:       l.tick,
 		LagTicks:   l.lagTicks,
 		Magnitude:  l.magnitude,
 		Interest:   l.interest,
