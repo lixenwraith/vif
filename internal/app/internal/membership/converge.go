@@ -856,7 +856,6 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 // link went. Reports whether one took it, the run then replaced by the one
 // admitted; one that refuses outright, or a host with no place, is not dialed again.
 func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base JoinBase, lost link.PeerID, c *place) bool {
-	dial := cfg
 	done := make(map[link.PeerID]bool)
 	for {
 		targets, open := m.authority.Rejoins(lost)
@@ -875,8 +874,11 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 			if done[id] || !ok {
 				continue
 			}
-			dial.JoinAddress = addr
-			d, err := DialJoin(dial, wire, base, m.log)
+			var d *JoinDial
+			dial, err := rejoining(cfg, addr)
+			if err == nil {
+				d, err = DialJoin(dial, wire, base, m.log)
+			}
 			if err == nil {
 				err = d.seat(wire.Holder != 0)
 			}
@@ -900,6 +902,20 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 		}
 		time.Sleep(parameter.NetworkRejoinPassInterval) // [wall] a link wait, not a game one
 	}
+}
+
+// rejoining is s pointed at a candidate's door, taken as a :join takes its target
+// (Joining) but in the session s joined: under the phrase given for that join, where one
+// was, by the session's name where the door is an address and names none, and with the
+// pin its site gave, which binds at that site's own door alone.
+func rejoining(s config.Membership, door string) (config.Membership, error) {
+	phrase := ""
+	if s.PassphraseForJoin {
+		phrase = s.Passphrase
+	}
+	dial, err := Joining(s, door, phrase)
+	dial.SessionName, dial.DoorPin = cmp.Or(dial.SessionName, s.SessionName), s.DoorPin
+	return dial, err
 }
 
 // publishAuthorityResourceLocked hands the transport the two cells the barrier reads:

@@ -1624,10 +1624,10 @@ naming its session, and the chain goes out
 as it always has, on `MsgPeerList`, in the offer and in the handoff record, so every
 participant holds every door, `:session` names them, and where the session migrates a
 run with no path to its authority rejoins at one (`Membership.rejoinThrough` dials a
-candidate's door before its port). A door is an attribute of an entry and not a
-candidacy: a participant with a door and no port is still a leaf. A relayed person tells
-the authority through its relay, which passes the step on with the link it came up on
-(`passRelayJoinLocked`).
+candidate's door before its port, one a router publishes by the name its link carries).
+A door is an attribute of an entry and not a candidacy: a participant with a door and no
+port is still a leaf. A relayed person tells the authority through its relay, which
+passes the step on with the link it came up on (`passRelayJoinLocked`).
 
 **The router routes doors.** `vif-router` places a dial by the name in its first
 frame on the pod that answers to it; a **tunnel** is a door it places the same way. A

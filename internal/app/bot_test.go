@@ -2309,16 +2309,24 @@ func TestADroppedGuestRejoinsThroughARelayingPeer(t *testing.T) {
 }
 
 // TestADroppedGuestRejoinsAtACandidatesDoor: a relay's door is named in the chain
-// every participant holds, completed by the host from the relay's own connection,
-// and a guest whose redial cannot reach its host rejoins at a candidate's door
-// before its port, which, its player not relaying for others, would refuse it.
+// every participant holds, completed by the host from the relay's own connection or
+// the link its router gave it, and a guest whose redial cannot reach its host rejoins
+// there, by the name that link carries, before the candidate's port, which, its player
+// not relaying for others, would refuse it.
 func TestADroppedGuestRejoinsAtACandidatesDoor(t *testing.T) {
+	t.Run("bound", func(t *testing.T) { rejoinAtADoor(t, freeAddress(t)) })
+	t.Run("routed", func(t *testing.T) {
+		router, _ := routerStandIn(t, "vifs://")
+		rejoinAtADoor(t, "vifs://"+router)
+	})
+}
+
+func rejoinAtADoor(t *testing.T, relay string) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	addr := freeAddress(t)
 	host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Migrate: true, Bots: []string{"default"}}}, "default", nil)
 	waitForCursors(t, host, 2)
-	door := freeAddress(t)
-	peer, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: door,
+	peer, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: relay,
 		ListenAddress: freeAddress(t)}}, "default", nil)
 	waitForCursors(t, host, 3)
 	guest, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr}}, "default", nil)
@@ -2326,9 +2334,13 @@ func TestADroppedGuestRejoinsAtACandidatesDoor(t *testing.T) {
 		waitForCursors(t, a, 4)
 	}
 	id, peerID := guest.membership.LocalParticipant(), link.PeerID(peer.membership.LocalParticipant())
+	var door string
 	for _, a := range []*App{host, guest} {
-		waitUntil(t, func() bool { d, ok := a.authority.Chain().Door(peerID); return ok && d == door },
-			fmt.Sprintf("participant %d's chain naming the relay's door", a.membership.LocalParticipant()))
+		waitUntil(t, func() bool {
+			var ok bool
+			door, ok = a.authority.Chain().Door(peerID)
+			return ok && strings.HasPrefix(door, relay)
+		}, fmt.Sprintf("participant %d's chain naming the relay's door", a.membership.LocalParticipant()))
 	}
 	if !strings.Contains(host.SessionSummary(), "relaying at "+door) {
 		t.Fatalf(":session on the host reads %q; want the door named", host.SessionSummary())

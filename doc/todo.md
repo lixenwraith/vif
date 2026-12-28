@@ -2178,20 +2178,6 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
-### Rejoin through a routed door by the door's own name
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/converge.go` (`rejoinThrough`)
-- Guide: [Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)
-
-A run that lost its host dials each candidate's door for the way back into its place.
-Where a router publishes that door, the chain carries its whole link, and the dial takes
-it as its address while the route frame still names the session, so the router places it
-on another door or on none. Closed by taking the door as a `:join` takes its target
-(`membership.Joining`): the link's address, and its name where it has one, with a test
-over a router's stand-in (`routerStandIn`).
-
 ### Bring a restarted session's guests back to its door
 
 - Priority: P2
