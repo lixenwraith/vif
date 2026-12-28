@@ -767,6 +767,8 @@ type SessionState struct {
 	Superseding bool
 	// Bot: a bot plays this run, so the cursor it boots for itself is a bot's.
 	Bot bool
+	// Link is what the port's links read (LinkState), for a replay's badge alone.
+	Link string
 }
 
 // Pausable reports whether this instance may pause: a solo run, or an authority
@@ -844,7 +846,7 @@ func (w *World) LatchSession() {
 	if r := w.Resources.Network; r != nil && r.Port != nil {
 		s.Participant, s.Authority = r.ParticipantID, r.Authority.Load()
 		s.Live = r.Port.IsRunning() && r.Port.PeerCount() > 0
-		s.Peers = uint32(r.Port.PeerCount())
+		s.Peers, s.Link = uint32(r.Port.PeerCount()), LinkState(r.Port)
 		s.SeatsOnly = s.Live && s.Coordinator() && r.SeatsOnly != nil && r.SeatsOnly()
 		s.Superseding = r.Superseding.Load()
 	}
@@ -855,7 +857,7 @@ func (w *World) LatchSession() {
 	if w.Resources.Event != nil && w.Resources.Event.Queue != nil {
 		w.Resources.Event.Queue.Note(event.GameEvent{
 			Type: event.EventSessionState, Payload: &event.SessionStatePayload{Live: s.Live, Participant: s.Participant,
-				Authority: s.Authority, SeatsOnly: s.SeatsOnly, Peers: s.Peers, Superseding: s.Superseding, Bot: s.Bot},
+				Authority: s.Authority, SeatsOnly: s.SeatsOnly, Peers: s.Peers, Superseding: s.Superseding, Bot: s.Bot, Link: s.Link},
 			Origin: event.OriginSession, Domain: core.DomainPlayer,
 		})
 	}
@@ -944,7 +946,7 @@ func (w *World) recordEvent(rec event.JournalRecord, payload any) (event.GameEve
 		}
 	case *event.SessionStatePayload:
 		w.latch(SessionState{Live: p.Live, Participant: p.Participant, Authority: p.Authority,
-			SeatsOnly: p.SeatsOnly, Peers: p.Peers, Superseding: p.Superseding, Bot: p.Bot})
+			SeatsOnly: p.SeatsOnly, Peers: p.Peers, Superseding: p.Superseding, Bot: p.Bot, Link: p.Link})
 		return event.GameEvent{}, false
 	}
 	return event.GameEvent{

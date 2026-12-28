@@ -2252,28 +2252,18 @@ lobby quorum of 0 so a server starts without a guest, `holdVacant` parking only
 below the scenario's minimum, the ownerless boot cursor dropped without a park, and
 spawns that do not anchor on a cursor: the gold cycle fails and retries with none.
 
-### Say what a run alone after a loss is
+### Keep a fork with bots paused for a player who is away
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`sessionSummaryLocked`),
-  `internal/system/network.go` (`reportDisconnect`, `publishConnectionTelemetry`),
-  `internal/app/loop.go` (`setAway`), `internal/engine/world.go` (`LatchSession`)
-- Guide: [Multi-player §5.5](multi-player.md#55-leaving-a-session),
-  [§7](multi-player.md#7-diagnostics-and-operations)
+- Affected files: `internal/app/loop.go` (`setAway`),
+  `internal/app/internal/membership/session.go` (`admitLateJoiner`)
+- Guide: [Multi-player §5.5](multi-player.md#55-leaving-a-session)
 
-A fork, a `:leave` and a dropped player go on in a session with no door, which
-shows no badge and keeps the places §5.5 says. What the run says of itself is
-still off:
-- On Android, a fork with bots of its own, made while the player is away, plays on:
-  each bot's return ends the pause (`admitLateJoiner`).
-- A replay's badge reads the journaled session latch (`publishConnectionTelemetry`),
-  which says only whether a peer is linked, so a replay never reads `idle` or
-  `waiting`: where the run showed no badge (`idle`) or `Net: wait`, at a fresh door or
-  at one opened where the run's bots had been, the replay shows `Net: down` for 3 s,
-  then nothing. The latch would carry what the port reads (`idle`, `waiting` or
-  `down`) as it carries `Peers`, for presentation only, at the cost of a journal
-  field.
+On Android, a run whose session ends while its player is away pauses until they return,
+but one with bots of its own plays on: each bot taking its place back ends the pause, as a
+bot added to a paused run does (`admitLateJoiner`). Closed by a seat of the run's own
+leaving a pause standing that its player's absence made.
 
 ### Keep the other guests' places in a host-policy fork
 

@@ -1069,7 +1069,7 @@ Two events are notes, journaled and applied by replay but never dispatched:
 `EventCursorPredicted`, the D-18 placement a keystroke made, and
 `EventSessionState`, the session the simulation reads (`engine.SessionState`:
 live, this participant, the authority, whether its only peers are its own seats,
-and the peer count the network badge shows). `World.LatchSession` reads it from the
+and what the network badge shows, the peer count and the link's word). `World.LatchSession` reads it from the
 transport under the world lock when a tick opens, a transport attaches or goes, the
 authority moves or a link comes or goes, and notes a change; prediction derives from
 it. A replay holds no transport: it follows these notes, and a written world names

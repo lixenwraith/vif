@@ -673,6 +673,7 @@ var codecSessionStatePayload = structCodec{size: unsafe.Sizeof(SessionStatePaylo
 	{off: unsafe.Offsetof(SessionStatePayload{}.Peers), kind: kindUint, size: unsafe.Sizeof(uint32(0))},
 	{off: unsafe.Offsetof(SessionStatePayload{}.Superseding), kind: kindBool},
 	{off: unsafe.Offsetof(SessionStatePayload{}.Bot), kind: kindBool},
+	{off: unsafe.Offsetof(SessionStatePayload{}.Link), kind: kindString},
 }}
 
 func (p *GameResetPayload) codec() (*structCodec, unsafe.Pointer) {

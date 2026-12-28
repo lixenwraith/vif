@@ -1378,6 +1378,28 @@ type NetworkPort interface {
 	Drain(dst []link.Inbound) int
 }
 
+// LinkState is what p's links read, by the words of network.state. A port that does not
+// tell a wait for its first peer from a loss is taken to wait.
+func LinkState(p NetworkPort) string {
+	state := link.StateConnected
+	if port, ok := p.(interface{ ConnectionState() link.ConnState }); ok {
+		state = port.ConnectionState()
+	} else if !p.IsRunning() {
+		state = link.StateDisconnected
+	} else if p.PeerCount() == 0 {
+		state = link.StateConnecting
+	}
+	switch state {
+	case link.StateConnected:
+		return "connected"
+	case link.StateConnecting:
+		return "waiting"
+	case link.StateIdle:
+		return "idle"
+	}
+	return "down"
+}
+
 // OffTickDrainPort is a transport that can be polled between two ticks without the
 // poll counting as one: a virtual link's clock, shaping credit and probe interval
 // are denominated in Drains, and a correction exchange must read what arrived

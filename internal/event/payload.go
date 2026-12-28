@@ -206,6 +206,7 @@ type SessionStatePayload struct {
 	Peers       uint32 `toml:"peers"`
 	Superseding bool   `toml:"superseding"`
 	Bot         bool   `toml:"bot"`
+	Link        string `toml:"link"`
 }
 
 // NetworkDisconnectPayload signals peer disconnection

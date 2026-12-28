@@ -2803,36 +2803,11 @@ func (s *NetworkSystem) participantSlot(peerID uint32) (uint8, bool) {
 
 // publishConnectionTelemetry exposes the poll endpoint and D-14 latch state.
 func (s *NetworkSystem) publishConnectionTelemetry(p engine.NetworkPort) {
-	peers := 0
-	state := "off"
+	peers, state := 0, "off"
 	if session := s.world.Session(); p == nil && s.world.FollowsJournal() && s.world.SessionShared() {
-		peers, state = int(session.Peers), "down"
-		if session.Live {
-			state = "connected"
-		}
+		peers, state = int(session.Peers), session.Link
 	} else if p != nil {
-		peers = p.PeerCount()
-		if statePort, ok := p.(interface{ ConnectionState() link.ConnState }); ok {
-			switch statePort.ConnectionState() {
-			case link.StateConnected:
-				state = "connected"
-			case link.StateConnecting:
-				state = "waiting"
-			case link.StateIdle:
-				state = "idle"
-			default:
-				state = "down"
-			}
-		} else {
-			switch {
-			case !p.IsRunning():
-				state = "down"
-			case peers == 0:
-				state = "waiting"
-			default:
-				state = "connected"
-			}
-		}
+		peers, state = p.PeerCount(), engine.LinkState(p)
 	}
 	latched := s.world.SessionShared()
 	s.statPeers.Store(int64(peers))

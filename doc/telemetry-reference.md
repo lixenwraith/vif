@@ -244,7 +244,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 
 | Key | Meaning |
 |---|---|
-| `network.state` (string) | `off`, `idle` (hosting at no door with nobody linked, which nobody can reach: `link.StateIdle`), `waiting`, `connected` or `down`. The status bar shows `Net: down` for `StatusNetworkDownDuration` (3 s) and `Net: wait`, and hides the badge when `off` or `idle` |
+| `network.state` (string) | `off`, `idle` (hosting at no door with nobody linked, which nobody can reach: `link.StateIdle`), `waiting`, `connected` or `down` (`engine.LinkState`); a replay's is its run's, off the session note. The status bar shows `Net: down` for `StatusNetworkDownDuration` (3 s) and `Net: wait`, and hides the badge when `off` or `idle` |
 | `network.peers`, `network.connected` | Connected session peers, and whether there is at least one |
 | `network.map_latched` (bool) | The host-authored D-14 map dimensions are latched |
 | `network.state_applied` (int) | Owner-authored cursor snapshots applied to remote cursors |
