@@ -5,13 +5,18 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -723,19 +728,54 @@ func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
 	}
 }
 
+// survivor is a run that lost its host, with no link left.
+type survivor struct{ tickless }
+
+func (survivor) Transport() engine.NetworkPort      { return nil }
+func (survivor) LocalKey() network.Key              { return network.Key{} }
+func (survivor) LocalParticipant() uint32           { return 3 }
+func (survivor) Position() event.Stamp              { return event.Stamp{} }
+func (survivor) WorldRoster() []network.RosterEntry { return nil }
+func (survivor) Heard(uint32) uint64                { return 0 }
+func (survivor) Redials() bool                      { return true }
+func (survivor) Redial(link.PeerID) bool            { return true }
+func (survivor) Driven() bool                       { return true }
+func (survivor) DrainOffTick()                      {}
+func (survivor) Downstream() []uint32               { return nil }
+func (survivor) Seated() bool                       { return false }
+func (survivor) Freeze()                            {}
+
 // TestARedialToldToSignInAtItsSeatHasNoPlace: a door that asks a redial for a credential
 // may be a relay's about to fork, which asks its people none, so the run dials on. One that
-// seated it before it said so found no place under its key, which ends the redial, and the
-// run says its place is gone.
+// seated it before it said so found no place under its key: neither the redial nor the walk
+// dials it again, and the run says its place is gone.
 func TestARedialToldToSignInAtItsSeatHasNoPlace(t *testing.T) {
 	t.Parallel()
-	_, run, _ := relayedSession(t)
-	hosting(run)
-	told := fmt.Errorf("refused by the host: %w", errUnvouched)
-	if run.turnedAway(nil, told, false) || run.placeGone.Load() != 0 {
+	host, relay, run := relayedSession(t)
+	host.cfg.TicketKeys = [][]byte{network.NewKey().Public()} // a gate the relay's door asks nobody for
+	var corrections *converge.Corrections
+	corrections, run.authority, _ = converge.New(survivor{}, snapshot.Telemetry{}, run.world.Resources.Status)
+	const door, candidate = "10.0.0.2:7777", "10.0.0.1:7777"
+	run.authority.Open(network.SessionOffer{Host: 2, Term: 2, Roster: run.sessionRoster,
+		Chain: network.SuccessionChain{{ID: 1, Addr: candidate}}, Assigned: 3}, 3)
+	if run.turnedAway(nil, fmt.Errorf("refused by the host: %w", errUnvouched), false) || run.placeGone.Load() != 0 {
 		t.Error("a door's question ended the redial, or was read as its place gone")
 	}
-	if !run.turnedAway(&JoinDial{}, told, false) || run.placeGone.Load() != uint32(run.authority.Holder()) {
-		t.Error("a seat refused for no pass left the redial dialing, or its place read as kept")
+
+	corrections.QueuePeerLost(2)
+	corrections.Apply()
+	own := run.places.issue(false, network.NewKey(), nil, 1, relay.firstTermKey())
+	run.places.lend(own)
+	accept, dials := relay.relayAcceptor(nil, true), atomic.Int64{}
+	run.redialDoor(config.Membership{JoinAddress: door}, Wiring{Places: run.places, Relay: func() (net.Conn, error) {
+		if dials.Add(1) == 2 { // the walk's, which goes on for a pass and more
+			time.AfterFunc(3*parameter.NetworkRejoinPassInterval/2, corrections.Close) // [wall] the walk's loop sleeps on it
+		}
+		near, far := link.Pipe()
+		go accept(near)
+		return far, nil
+	}}, anyBase{}, door, 2, own, false)
+	if got := dials.Load(); got != 2 || run.placeGone.Load() != 2 {
+		t.Errorf("a run with no place dialed %d times, its place gone at %d; want its host and its candidate once each, and that host", got, run.placeGone.Load())
 	}
 }
