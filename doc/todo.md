@@ -1534,6 +1534,8 @@ behind. What those rules leave:
   relay's first. A next host's record then has that relay away where the person holds
   it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
   the person forks though it is linked to that host.
+- **A survivor that applied an arrival** its next host had yet to refuses that host's
+  record the same way, and goes on without it (read, not reproduced).
 - **A survivor linked again to the host it lost** before any record reached it follows
   nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
   this one, the one above, and one whose relay moved to a later term, which an epoch
@@ -2268,6 +2270,19 @@ On Android, a run whose session ends while its player is away pauses until they 
 but one with bots of its own plays on: each bot taking its place back ends the pause, as a
 bot added to a paused run does (`admitLateJoiner`). Closed by a seat of the run's own
 leaving a pause standing that its player's absence made.
+
+### Say two rarer losses as they are
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/internal/membership/converge.go` (`turnedAway`),
+  `pkg/network/port.go` (`ConnectionState`)
+- Guide: [Multi-player §7](multi-player.md#7-diagnostics-and-operations)
+
+A guest whose place ran out in a session full since reads "Host connection lost", its
+redial refused `RefusalFull` as a router's ceiling refuses one; the refusal would say
+which. A host at an open door that drops its last bot reads `Net: down` for 3 s, then
+nothing, where it waits for a guest as a fresh host does.
 
 ### Keep the other guests' places in a host-policy fork
 
