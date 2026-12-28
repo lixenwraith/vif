@@ -436,6 +436,9 @@ func TestAGuestNoCandidateReachesForks(t *testing.T) {
 	if got := authorityOf(cutOff); !got.Fork || got.Term != network.FirstTerm || !boolOf(cutOff, "network.host_lost") {
 		t.Fatalf("the guest no candidate reached did not fork where it stood, saying so: %+v", got)
 	}
+	if line := cutOff.SessionSummary(); !strings.HasSuffix(line, "; HOST LOST, continuing locally from the last authoritative state") {
+		t.Fatalf(":session of the fork reads %q; want it to say it continues locally", line)
+	}
 
 	for range 2*parameter.NetworkSuccessionTicks + 4 {
 		tickAll(survivors)
@@ -449,6 +452,28 @@ func TestAGuestNoCandidateReachesForks(t *testing.T) {
 	cutOff.World().RunSafe(func() { count = cutOff.World().Resources.Player.Count() })
 	if count != 1 {
 		t.Fatalf("the fork holds %d cursors, want only its own", count)
+	}
+}
+
+// TestASurvivorARelayCarriesSaysItWaitsForTheNextHost: :session reads the walk on a
+// survivor that learned of the loss from its relay, with no link of its own to report,
+// as it does on that relay.
+func TestASurvivorARelayCarriesSaysItWaitsForTheNextHost(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x5EEDBEEF, 4, [][2]int{{1, 2}, {1, 3}, {3, 4}}, 2)
+	localCursors(t, apps)
+	primeRetention(t, apps)
+	closeParticipant(apps[0])
+	walking := apps[2:] // of a candidate neither reaches
+	if !settleAuthority(t, walking, func() bool {
+		return authorityOf(walking[0]).Migrating && authorityOf(walking[1]).Migrating
+	}) {
+		t.Fatalf("no walk opened: %+v, %+v", authorityOf(walking[0]), authorityOf(walking[1]))
+	}
+	for i, a := range walking {
+		if line := a.SessionSummary(); !strings.HasSuffix(line, "; Host lost; waiting for the next host") {
+			t.Errorf(":session of participant %d reads %q; want it waiting for the next host", i+3, line)
+		}
 	}
 }
 

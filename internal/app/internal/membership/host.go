@@ -1640,8 +1640,12 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	if reg.Bools.Get("network.listening").Load() {
 		line += ", listening"
 	}
-	if reg.Bools.Get("network.host_lost").Load() {
+	// A survivor a relay carries walks with no loss of its own to report
+	switch lost := reg.Bools.Get("network.host_lost").Load(); {
+	case ForkCell(m.world).Load():
 		return line + "; HOST LOST, continuing locally from the last authoritative state"
+	case lost || m.authority != nil && m.authority.Migrating():
+		return line + "; " + m.waitNotice()
 	}
 
 	// The operating point, read from the published cells rather than from the

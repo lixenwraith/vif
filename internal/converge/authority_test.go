@@ -808,8 +808,8 @@ func TestAPinnedAuthorityDoesNotMove(t *testing.T) {
 	if redialing.u.State().Fork || !redialing.world.frozen {
 		t.Fatal("a pinned guest forked, or played on, before its redial ended")
 	}
-	if redialing.reg.Bools.Get("network.migrating").Load() || strings.Contains(redialing.u.Summary(), "succession") {
-		t.Fatalf("a pinned guest's redial reads as a migration: %q", redialing.u.Summary())
+	if redialing.reg.Bools.Get("network.migrating").Load() {
+		t.Fatal("a pinned guest's redial reads as a migration")
 	}
 	redialing.u.RedialRefused(1)
 	redialing.u.drive()
@@ -893,8 +893,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	if held.u.State().Fork || !held.world.frozen {
 		t.Fatal("a person its relay carries forked, or played on, on that relay's notice")
 	}
-	if !lostHost(held) || !strings.Contains(held.u.Summary(), "waiting on its relay") {
-		t.Fatalf("following its relay, the person does not read as having lost a pinned host: %q", held.u.Summary())
+	if !lostHost(held) || !held.u.State().Migrating {
+		t.Fatal("following its relay, the person does not read as having lost a pinned host, or waits on nobody")
 	}
 	rewind(held, parameter.NetworkSuccessionWindow)
 	held.u.drive()
@@ -903,9 +903,9 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	}
 	rewind(held, parameter.NetworkFollowWindow-parameter.NetworkSuccessionWindow)
 	held.u.drive()
-	if !held.u.State().Fork || held.world.forked != 1 || strings.Contains(held.u.Summary(), "its relay") {
-		t.Fatalf("its relay still linked past the follow window: fork %v, told %d times, %q; want it forked once",
-			held.u.State().Fork, held.world.forked, held.u.Summary())
+	if !held.u.State().Fork || held.world.forked != 1 {
+		t.Fatalf("its relay still linked past the follow window: fork %v, told %d times; want it forked once",
+			held.u.State().Fork, held.world.forked)
 	}
 
 	gone, mesh := relayed(true, true, nil)
@@ -914,8 +914,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	gone.world.cut, gone.world.redial = true, true
 	gone.u.drive() // ends the follow, the relay unlinked
 	gone.u.drive() // cut off, so it redials the relay
-	if !lostHost(gone) || !strings.Contains(gone.u.Summary(), "redialing its relay") {
-		t.Fatalf("redialing its relay, the person does not read as having lost a pinned host: %q", gone.u.Summary())
+	if !lostHost(gone) {
+		t.Fatal("redialing its relay, the person does not read as having lost a pinned host")
 	}
 	mesh.Peer(2, 3)
 	gone.u.onReport(2, notice) // the notice again, on a link to that relay since: read once, it opens no second wait
@@ -923,8 +923,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 		t.Fatalf("its relay unlinked: fork %v, redials %v, redialing %v; want the relay redialed and no fork",
 			gone.u.State().Fork, gone.world.redials, gone.u.Redialing(2))
 	}
-	if !gone.u.RedialAdmitted(2) || !gone.u.State().Fork || strings.Contains(gone.u.Summary(), "its relay") {
-		t.Fatalf("admitted back through its relay's door, the run was not left to the one admitted: %q", gone.u.Summary())
+	if !gone.u.RedialAdmitted(2) || !gone.u.State().Fork {
+		t.Fatal("admitted back through its relay's door, the run was not left to the one admitted")
 	}
 
 	// Its relay's link went first: read with the notice in one drain, or seen by a

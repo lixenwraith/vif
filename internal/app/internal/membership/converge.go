@@ -633,7 +633,7 @@ func (m *Membership) awayOrderLocked(roster []network.RosterEntry) []link.PeerID
 func (m *Membership) freeze() {
 	switch {
 	case !m.fixedAuthority():
-		m.hold("Host lost; waiting for the next host")
+		m.hold(noticeNextHost)
 	case m.lent.Load() != nil:
 		// A redial of the host it is pinned to (lent): the run plays on meanwhile,
 		// predicting alone, as it does from the loss to here. A hold would stop a game
@@ -658,15 +658,28 @@ func (m *Membership) hold(notice string) {
 	})
 }
 
-// noticeReconnecting is what a run says that stands still for its pinned host's
-// return, as one a relay carries does. noticePlayingOn is what one says that redials
-// that host itself and plays on meanwhile: an alert as the loss lands, and once that
-// may be replaced, what the run waits on for as long as it does, since an alert lasts
-// seconds and the redial the away window.
+// noticeNextHost is what a run says that stands still while its session's host changes,
+// and noticeReconnecting one that does for its pinned host's return, as one a relay carries.
+// noticePlayingOn is what one says that redials that host itself and plays on: an alert as
+// the loss lands, and once that may be replaced, what the run waits on for as long as it
+// does, since an alert lasts seconds and the redial the away window.
 const (
+	noticeNextHost     = "Host lost; waiting for the next host"
 	noticeReconnecting = "Host lost; reconnecting; :leave plays on alone"
 	noticePlayingOn    = "Host lost; playing on while reconnecting; :leave gives the session up"
 )
+
+// waitNotice is which of them holds now, for :session: a run its host is lost to stands
+// held or plays on, whoever holds it. Caller MUST hold updateMutex.
+func (m *Membership) waitNotice() string {
+	switch {
+	case !m.fixedAuthority():
+		return noticeNextHost
+	case m.ctx.TimeCtl.Held():
+		return noticeReconnecting
+	}
+	return noticePlayingOn
+}
 
 // thaw resumes the session this run took over.
 func (m *Membership) thaw() {

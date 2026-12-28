@@ -1296,12 +1296,12 @@ func (u *Authority) giveUp(why string) {
 	u.publish()
 	u.log.Warn("session", "msg", "continuing locally", "held_term", uint64(held),
 		"authority", uint64(holder), "reason", why)
-	u.inst.SetStatusMessage(
-		"Host connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
 	u.inst.Forked(roster, local)
 	if u.inst.Redials() {
-		return // its loop takes it out of the session, and its links go with the port
+		return // its loop takes it out of the session, and says so; its links go with the port
 	}
+	u.inst.SetStatusMessage(
+		"Host connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
 	for _, id := range u.inst.Downstream() {
 		u.inst.DropParticipant(id)
 	}
@@ -1809,7 +1809,7 @@ func (u *Authority) publish() {
 // Summary is `:session`'s authority line.
 func (u *Authority) Summary() string {
 	u.mu.Lock()
-	term, holder, local, fork, contested, fixed, following := u.term, u.holder, u.local, u.fork, u.contested, u.fixed, u.following
+	term, holder, local, fork := u.term, u.holder, u.local, u.fork
 	migrations := u.statMigrations.Load()
 	u.mu.Unlock()
 	if term == 0 {
@@ -1824,18 +1824,6 @@ func (u *Authority) Summary() string {
 	}
 	if migrations > 0 {
 		line += fmt.Sprintf(", %d handoff(s)", migrations)
-	}
-	// A pinned session walks no list: it redials, then forks, and a person its relay
-	// carries waits on that relay and then redials it.
-	switch {
-	case contested != 0 && following:
-		line += "; host lost, waiting on its relay"
-	case following:
-		line += "; host lost, redialing its relay"
-	case contested != 0 && fixed:
-		line += "; host lost, redialing it"
-	case contested != 0:
-		line += "; host lost, walking the succession list"
 	}
 	if fork {
 		line += "; LOCAL FORK — this instance is no longer part of the session"

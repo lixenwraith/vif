@@ -2943,7 +2943,7 @@ func guestOfAHost(t *testing.T, policy string) (host, guest *App, store *keptPla
 
 // TestAFrozenGuestSaysWhatItWaitsFor: a guest its host's loss freezes says it
 // reconnects where its session is pinned to the host, and that it waits for the next
-// host where the session migrates.
+// host where the session migrates, on its status line and in :session alike.
 func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, tt := range []struct{ policy, notice string }{
@@ -2955,6 +2955,10 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 			guest.membership.Freeze() // as its session asks while the host changes or it redials
 			if msg := guest.Context().GetStatusMessage(); msg != tt.notice {
 				t.Fatalf("a guest frozen under the %s policy says %q; want %q", tt.policy, msg, tt.notice)
+			}
+			guest.World().RunSafe(func() { guest.world.Resources.Status.Bools.Get("network.host_lost").Store(true) }) // as its loss leaves it
+			if line := guest.SessionSummary(); !strings.HasSuffix(line, "; "+tt.notice) {
+				t.Fatalf(":session of a guest frozen under the %s policy reads %q; want it to end %q", tt.policy, line, tt.notice)
 			}
 		})
 	}
@@ -2996,6 +3000,9 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	if !said(guest, playingOn) || guest.ctx.TimeCtl.Held() || guest.Position().Tick <= at {
 		t.Fatalf("a guest redialing its pinned host said it plays on %t, stands held %t, and went from tick %d to %d",
 			said(guest, playingOn), guest.ctx.TimeCtl.Held(), at, guest.Position().Tick)
+	}
+	if line := guest.SessionSummary(); !strings.HasSuffix(line, "; "+playingOn) {
+		t.Fatalf(":session of a guest redialing its pinned host reads %q; want it to end %q", line, playingOn)
 	}
 	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
 		req.Dialed.Abandon(errors.New("the test is over"))

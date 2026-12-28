@@ -2601,10 +2601,8 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 	return n
 }
 
-// reportDisconnect names link loss when it happens. Losing the authority is
-// called out apart on a guest, which plays on from the last authoritative state
-// until a succession settles. It reports whether the link was a seat this run
-// dropped.
+// reportDisconnect names link loss when it happens, a guest's own path to its authority
+// apart. It reports whether the link was a seat this run dropped.
 func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped bool) {
 	// A host that drops this run closes its link as it applies the drop, ahead of
 	// this run applying it: the loss is the dismissal's, nothing to redial for.
@@ -2615,17 +2613,14 @@ func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped 
 	authorityLost := peerID == s.authorityParticipant() && !s.isCoordinator()
 	message := fmt.Sprintf("Participant %d disconnected", peerID)
 	if peerID == s.relay && !authorityLost {
-		message = "Relay connection lost; looking for another path to the authority"
+		message = "Relay connection lost; looking for another path to the host"
 	}
 	if authorityLost {
-		// The badge and the message are the fallback's, and the session layer may
-		// clear both: a succession that finds an eligible successor ends with an
-		// authority rather than a fork. What it may not do is leave the loss
-		// unsaid while it tries, so the honest state is published first and
-		// withdrawn only once a handoff has actually been adopted.
+		// The loss alone: whether it ends in the host's return, a next host or a fork is
+		// the session layer's to find out and to say.
 		s.statHostLost.Store(true)
 		s.statHostLosses.Add(1)
-		message = "Host connection lost; continuing locally from the last authoritative state"
+		message = "Host connection lost"
 	}
 	// Every departure reaches the session layer, not only the authority's: a
 	// survivor's own reach is what the succession rule counts, and it changes
