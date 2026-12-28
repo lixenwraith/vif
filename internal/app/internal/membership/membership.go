@@ -100,9 +100,11 @@ type Membership struct {
 	// this run is in its session under: nil before it is in one, and once it has left.
 	// lent is that place while a redial of the lost host has it to prove (redial): the
 	// run is still its participant, and signs as it.
-	places *PlaceKeeper
-	place  atomic.Pointer[place]
-	lent   atomic.Pointer[place]
+	// placeGone is the host whose session answered that redial with another place (turnDown).
+	places    *PlaceKeeper
+	place     atomic.Pointer[place]
+	lent      atomic.Pointer[place]
+	placeGone atomic.Uint32
 
 	// relayNonces are the challenges this coordinator issued to its relays' doors,
 	// each good for one dial's proofs, and relayed the joins it gave a place to and

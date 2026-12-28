@@ -3009,6 +3009,34 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	}
 }
 
+// TestAGuestWhosePlaceRanOutSaysSo: a guest whose machine froze past its Wraith's wait
+// redials a host that never went quiet and holds its place no more, so the fork it goes
+// on in names the place and not the host.
+func TestAGuestWhosePlaceRanOutSaysSo(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host, guest, _ := guestOfAHost(t, AuthorityHost)
+	slot := guest.membership.LocalSlot()
+	if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
+		t.Fatal("the guest's link would not drop")
+	}
+	var dt time.Duration
+	host.World().RunSafe(func() { dt = host.world.Resources.Time.DeltaTime })
+	for n := 0; cursorIn(host, slot); n++ {
+		if n > 2*int(parameter.WraithTimeout/dt) {
+			t.Fatal("two of its Wraith's waits on, the host still holds the guest's place")
+		}
+		host.Tick(1)
+	}
+	t.Cleanup(tickInBackground(host))
+	stopGuest := tickInBackground(guest)
+	waitUntil(t, guest.membership.Leaving, "the guest giving its session up")
+	stopGuest()
+	guest.membership.LeaveSession() // as Run's loop does
+	if msg, want := guest.Context().GetStatusMessage(), "Your place in the session is gone; playing on in a session of your own"; msg != want {
+		t.Fatalf("a guest whose host gave its place up says %q; want %q", msg, want)
+	}
+}
+
 // TestARedialsLineLeavesANewGamesPromptAlone: a guest redialing its pinned host says
 // by itself, a while after the loss, that it plays on; with a new game of its own
 // waiting for its start it does not, so the prompt asking for the press stands.

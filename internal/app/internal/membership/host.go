@@ -1360,6 +1360,8 @@ func (m *Membership) forkedFor() string {
 	switch {
 	case !ForkCell(m.world).Load():
 		return ""
+	case m.placeGone.Load() == uint32(m.authority.Holder()):
+		return "Your place in the session is gone"
 	case m.world.Resources.Status.Bools.Get("network.relay_lost").Load():
 		return "Relay connection lost"
 	}

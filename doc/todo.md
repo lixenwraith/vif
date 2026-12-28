@@ -2283,9 +2283,7 @@ A fork, a `:leave` and a dropped player go on in a session with no door, which
 shows no badge and keeps the places §5.5 says. What the run says of itself is
 still off:
 - On Android, a fork made while the player is away plays on unpaused, since away
-  is applied only when it changes (`setAway`); and a guest the phone froze past its
-  host's Wraith wait forks on thaw saying its host connection was lost, though the
-  host never went quiet.
+  is applied only when it changes (`setAway`).
 - A replay's badge reads the journaled session latch (`publishConnectionTelemetry`),
   which says only whether a peer is linked, so a replay never reads `idle` or
   `waiting`: where the run showed no badge (`idle`) or `Net: wait`, at a fresh door or

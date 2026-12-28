@@ -856,8 +856,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 			m.log.Info("session", "msg", "the redial admitted this run back", "peer", uint64(lost))
 			return
 		}
-		d.Abandon(errRedialEnded)
-		if d.place != c {
+		if m.turnDown(d, c) {
 			m.log.Info("session", "msg", "the redial found no place for this run", "peer", uint64(lost))
 			m.authority.RedialRefused(lost)
 		}
@@ -875,6 +874,17 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 			m.places.release(c)
 		}
 	})
+}
+
+// turnDown abandons an admission this run does not go back on, and reports one that is not
+// into its own place, c: that session, still running, gave the place up while the run was
+// away, as one the system froze is, which the run says of the fork it ends in (forkedFor).
+func (m *Membership) turnDown(d *JoinDial, c *place) (gone bool) {
+	if gone = d.place != c; gone {
+		m.placeGone.Store(uint32(d.Offer().Host))
+	}
+	d.Abandon(errRedialEnded)
+	return gone
 }
 
 // rejoinThrough dials, while this run walks for the host it lost, each candidate
@@ -921,8 +931,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 				m.log.Info("session", "msg", "a candidate took this run back to its host", "candidate", uint64(id), "authority", uint64(lost))
 				return true
 			}
-			d.Abandon(errRedialEnded)
-			if d.place != c {
+			if m.turnDown(d, c) {
 				m.log.Info("session", "msg", "the host holds no place for this run", "candidate", uint64(id))
 				return false
 			}
