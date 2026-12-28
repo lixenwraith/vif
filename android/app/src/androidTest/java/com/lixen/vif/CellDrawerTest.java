@@ -25,7 +25,7 @@ public class CellDrawerTest {
      */
     @Test
     public void theCanvasDrawerPaintsTheRastersPixels() {
-        for (int height : new int[] {12, 16, 24}) {
+        for (int height : new int[] {12, 14, 16, 18, 24, 32}) {
             for (boolean faced : new boolean[] {false, true}) {
                 String of = "the strike " + height + " pixels tall, faced " + faced;
                 Probe probe = Game.newProbe(16, height, faced);

@@ -212,9 +212,10 @@ the terminal module's `atlas` embed:
   face 12 pixels wide, the small 6; Go source, not embedded.
 - **Cell font** (the terminal module's `atlas/hack.bin`, `hack.woff2`): Hack 3.003,
   and DejaVu Sans Mono 2.37 for what it lacks (MIT, Bitstream Vera and Arev
-  licenses), as bitmaps at 6x12, 8x16 and 12x24, which the window and Android draw
-  cells with (`atlas.Hack()`), and Hack alone as a web font for a browser
-  (`atlas.HackWeb()`); linked only by the builds with a graphical host, so
+  licenses), as outlines since terminal v0.43.0, which the window, Android and a
+  browser's page draw cells with at any size (`atlas.Hack()`), and Hack alone as a
+  web font for what a page draws beside them (`atlas.HackWeb()`); linked only by
+  the builds with a graphical host, so
   by no `vif_headless` build and no Linux, FreeBSD or Windows `vif_nogui` one.
   `internal/asset`'s test holds every rune the code and the shipped scenarios
   draw to it.

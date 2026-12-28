@@ -19,10 +19,10 @@ import (
 
 // TestARunsFirstAskHandsTheDrawerItsTexture: the app builds its drawer from Atlas
 // before a run opens, so the run's first AtlasChanged hands over the texture its
-// frames are encoded for, a smaller strike's too, and then nothing until a zoom
-// crosses to another.
+// frames are encoded for, a smaller size's too, and then nothing until a zoom
+// comes to another.
 func TestARunsFirstAskHandsTheDrawerItsTexture(t *testing.T) {
-	v := newView(false, 1, 0) // 12 px cells, which the smallest strike draws
+	v := newView(false, 1, 0) // 12 px cells, the font's smallest
 	got := v.AtlasChanged()
 	if !bytes.Equal(got, v.Atlas()) || bytes.Equal(got, Atlas()) || v.AtlasChanged() != nil {
 		t.Fatalf("the first ask handed %d bytes, the run's texture being %d and the app's %d", len(got), len(v.Atlas()), len(Atlas()))
@@ -32,10 +32,10 @@ func TestARunsFirstAskHandsTheDrawerItsTexture(t *testing.T) {
 // TestAFacedProbesFramesBringTheirSlots: behind the cells of a faced probe's first frame, and of
 // the next, come the word no cell's index is and the slots the frame made, which with the texture
 // from before it are glyph.Raster's pixels; the texture asked for after has them, and its frame
-// nothing behind it, as the shipped font's has.
+// nothing behind it.
 func TestAFacedProbesFramesBringTheirSlots(t *testing.T) {
 	word := func(b []byte, i int) int { return int(int32(binary.LittleEndian.Uint32(b[4*i:]))) }
-	for _, height := range []int32{12, 16, 24} {
+	for _, height := range []int32{12, 14, 16, 18, 24, 32} {
 		p := NewProbe(16, height, true)
 		texture := p.Atlas()
 		w, h, slots := word(texture, 0), word(texture, 1), word(texture, 2)
@@ -81,9 +81,6 @@ func TestAFacedProbesFramesBringTheirSlots(t *testing.T) {
 		}
 		if after, frame := p.Atlas(), p.Frame(); !bytes.Equal(after[12:], mask) || len(frame) != 12+16*16 {
 			t.Errorf("%d px: the texture asked for after has %d bytes of slots, want %d, and its frame is %d long", height, len(after)-12, len(mask), len(frame))
-		}
-		if frame := NewProbe(16, height, false).Frame(); len(frame) != 12+16*word(frame, 2) {
-			t.Errorf("%d px: the shipped font's frame has %d bytes behind its cells", height, len(frame)-12-16*word(frame, 2))
 		}
 	}
 }

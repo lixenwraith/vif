@@ -3,6 +3,7 @@ package game
 import (
 	"sync/atomic"
 
+	"github.com/lixenwraith/color"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/android"
 	"github.com/lixenwraith/terminal/atlas"
@@ -54,8 +55,8 @@ func (v *view) Menu(snapshot []byte) { v.listener.Menu(string(snapshot)) }
 
 func (v *view) CellAspect() vmath.Aspect { return vmath.Aspect(v.Aspect()) }
 
-// AtlasChanged hands over the texture the run opened on first, whichever strike it
-// is: the app built its drawer from Atlas before a run had sized a cell
+// AtlasChanged hands over the texture the run opened on first, whichever size it
+// is of: the app built its drawer from Atlas before a run had sized a cell
 func (v *view) AtlasChanged() []byte {
 	if v.held.CompareAndSwap(false, true) {
 		return v.Atlas()
@@ -84,8 +85,8 @@ type Probe struct {
 const probeCluster, probeRunes = terminal.ClusterFirst, "e\u0301"
 
 // NewProbe lays the probe out cols cells wide in the strike height pixels tall: glyph.NewProbe's
-// frame over the shipped font, which brings no slot, or where faced two of what a face draws, a
-// glyph of one column, one of a pair and a cluster, then one more that moves those along
+// frame over the shipped font, or where faced two of what a face draws, a glyph of one column,
+// one of a pair and a cluster, then one more that moves those along
 func NewProbe(cols, height int32, faced bool) *Probe {
 	font := atlas.Hack()
 	if faced {
@@ -95,6 +96,7 @@ func NewProbe(cols, height int32, faced bool) *Probe {
 	p.view = android.NewView(android.Config{Font: font, Density: 1, Cell: float64(height)})
 	if !faced {
 		cells, _, _ := glyph.NewProbe(glyph.NewTexture(p.strike), p.cols).Cells()
+		whole(cells)
 		p.next = [][]terminal.Cell{cells}
 		return p
 	}
@@ -106,8 +108,6 @@ func NewProbe(cols, height int32, faced bool) *Probe {
 		cells = append(cells, line[i%len(line)])
 	}
 	for i := range cells {
-		// Channels all or nothing: in any other a Canvas may round a pixel covered in part a
-		// level or two off the raster's
 		c := &cells[i]
 		c.Fg.R, c.Fg.G, c.Bg.R = 255, 255, 255
 	}
@@ -115,19 +115,21 @@ func NewProbe(cols, height int32, faced bool) *Probe {
 	return p
 }
 
-// facedFont has the shipped font's cell sizes and no glyph of its own: a face draws them all
+// whole makes each channel of the cells' colors all or nothing: in any other a Canvas may round a
+// pixel covered in part a level or two off the raster's
+func whole(cells []terminal.Cell) {
+	for i := range cells {
+		for _, c := range []*color.RGB{&cells[i].Fg, &cells[i].Bg} {
+			c.R, c.G, c.B = c.R>>7*255, c.G>>7*255, c.B>>7*255
+		}
+	}
+}
+
+// facedFont is the shipped font with a face to ask for what it lacks
 func facedFont() *glyph.Font {
-	strikes := atlas.Hack().Strikes()
-	file := append([]byte("TGF1"), byte(len(strikes)), 0, 0, 0, 0, 0, 0, 0) // no name, no runes
-	for _, s := range strikes {
-		file = append(file, byte(s.Width), 0, byte(s.Height), 0)
-	}
-	font, err := glyph.Parse(file)
-	if err != nil {
-		panic("probe: " + err.Error())
-	}
+	font := *atlas.Hack()
 	font.Fallback = []glyph.Face{probeFace{}}
-	return font
+	return &font
 }
 
 // probeFace draws any runes, in every share of a pixel there is

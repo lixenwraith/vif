@@ -2732,6 +2732,28 @@ reads as farther; a distinct attribute for bright would separate the three.
 
 ## Rendering
 
+### Time a pinch and the font's shades on a phone
+
+- Priority: P2
+- Status: on hold
+- Affected files: `android/app/src/main/java/com/lixen/vif/CellDrawer.java`,
+  `GameView.java`, `android/app/src/androidTest/java/com/lixen/vif/CellDrawerTest.java`
+
+On hold until a phone is at hand. Since terminal v0.43.0 each cell size has a texture
+of its own, so a pinch that changes the size rebuilds the drawer as the fingers lift.
+Before, every size from 9 dp up at 420 dpi shared the 12x24 strike and rebuilt nothing.
+Such a rebuild's longest frame was 67 to 122 ms on a Pixel 8 Pro; the Go side is 0.55 ms
+of it at a size not drawn before and 0.12 at one that was, on a VM.
+
+Frames now bring the font's own glyphs as they first name them, and
+`CellDrawer.OnCanvas.take` makes the mask anew, copying all of it, each time its slots
+grow. The drawer has not run on a device with glyphs whose edges are in shades, and
+`CellDrawerTest` has not run at the sizes 14, 18 and 32 it now takes.
+
+Closes with `CellDrawerTest` passing on a device, a pinch's longest frame read at a new
+size and at one come back to, and, where that shows, the mask grown by doubling and the
+last sizes' drawers kept.
+
 ### Turn an omen's countdown yellow on a console of eight backgrounds
 
 - Priority: P3
