@@ -2067,18 +2067,6 @@ beside the run, an install adopts them, and a whole world naming another run is
 taken as a join's is; the header's new fields bump `snapshot.Schema` and
 `ProtocolVersion`.
 
-### Lay services-and-networking's tables out for a terminal
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `doc/services-and-networking.md`
-
-Twelve Markdown tables remain (§1, §3 twice, §6, §7, §7.2, §8 three times, §8's
-succession messages, §12, §14), several with paragraph-long cells, which a terminal
-shows as their source. Owed: nested lists where a table does not fit, and §8's three
-byte layouts in fenced blocks with aligned columns, per AGENTS-COMMON.md's Docs
-rules.
-
 ## Session membership
 
 A suggestion for the words, not a decision: a *session* is one world timeline under
