@@ -337,7 +337,8 @@ type crossedWorld struct {
 }
 
 // newCrossedWorld runs local's world by a scheduler over every system of the package but
-// the sounds', which no crossing steers: what a crossing derives reaches them all.
+// the sounds', which no crossing steers: what a crossing derives reaches them all, in the
+// order the game's own systems hear it in.
 func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
 	t.Helper()
 	event.EnsureRegistry()
@@ -380,7 +381,7 @@ func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
 	}
 	c.sched, _ = engine.NewScheduler(w, c.ctx.TimeCtl, parameter.GameUpdateInterval, nil)
 	handlers := []event.Handler{c.sched}
-	for _, s := range systems {
+	for _, s := range w.Systems() {
 		if h, ok := s.(event.Handler); ok {
 			c.sched.RegisterEventHandler(h)
 			handlers = append(handlers, h)
@@ -932,6 +933,14 @@ func TestAParticipantLandsNoMorePairsThanItsDrainsFuse(t *testing.T) {
 	}
 
 	c := newCrossedWorld(t, 1)
+	for _, first := range c.world.Systems() { // which hears a landing ahead of whatever stands its body
+		if h, ok := first.(event.Handler); ok && slices.Contains(h.EventTypes(), event.EventSpeciesLandRequest) {
+			if first.Name() != "fuse" {
+				t.Errorf("the %s system hears a landing ahead of the one that may refuse it", first.Name())
+			}
+			break
+		}
+	}
 	cycle, start := int(materialize/c.world.TickInterval()), c.localTick()
 	due := map[uint64]int{}
 	for made := 0; made <= horizon+4*cycle; made += cycle {

@@ -20,7 +20,7 @@ const (
 	PriorityPickup
 	PriorityGold
 	PriorityExplosion
-	PriorityFuse       // After Explosion, before Drain
+	PriorityFuse       // After Explosion, before Drain and every system that stands a landing, which this may refuse
 	PrioritySpirit     // After Fuse, before Drain
 	PriorityNavigation // Before systems that move entities
 	PrioritySoftCollision
