@@ -873,20 +873,21 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 		return errors.New("host: a listing is a router's, for the game it routes: name one, vif:// or vifs://")
 	}
 	addr = config.HostList(doors, router)
-	successor := m.sessionRoleLocked() == roleSuccessor
+	role, pins := m.sessionRoleLocked(), m.fixedAuthority()
+	successor := role == roleSuccessor
 	if successor && router != "" {
 		return errors.New("host: a session this run took over keeps the doors it has; a router routes a game its host opened")
 	}
-	switch authority {
-	case "", AuthorityMigrate:
-	case AuthorityHost:
-		// A session that changed hands migrates, and every player in it holds that:
-		// ending it with this run would have them read its loss in two ways.
-		if successor {
-			return errors.New("host: this session migrates, as its players already hold")
-		}
-	default:
+	// The players of a session taken over, or kept as this run forked, hold its policy:
+	// moved under them, they would read the loss of this run in two ways.
+	held := successor || role == roleKept
+	switch {
+	case authority != "" && authority != AuthorityHost && authority != AuthorityMigrate:
 		return fmt.Errorf("host: authority %q is not %q or %q", authority, AuthorityHost, AuthorityMigrate)
+	case held && !pins && authority == AuthorityHost:
+		return errors.New("host: this session migrates, as its players already hold")
+	case held && pins && authority == AuthorityMigrate:
+		return errors.New("host: this session ends with its host, as its players already hold")
 	}
 	if successor {
 		return m.hostTakenSessionLocked(addr)

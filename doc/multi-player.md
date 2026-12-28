@@ -1579,7 +1579,8 @@ alone, a bot coming back through its holder, and refuses any other dial
 (`returnAcceptor`); no newcomer is seated through those players, their bots or a door of
 their own, and no spectator is shown the session (§5.8, `Membership.relaySeatingLocked`).
 While the run holds a place of theirs, linked or on the way back, its role, kept, refuses
-`:join`, which would drop them, and a scenario change, and takes `:leave` and `:host`.
+`:join`, which would drop them, and a scenario change, and takes `:leave` and `:host`,
+which keeps the authority policy those players hold and refuses the other word.
 
 A hold the lost host set stands there for this run's own `:pause`, and a freeze
 ends; the status bar says which. A seat under such a run ends only when the run

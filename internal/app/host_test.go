@@ -3153,7 +3153,8 @@ func TestAPinnedForkKeepsNobodyItDidNotBring(t *testing.T) {
 // bot forks when its host leaves, keeping its bot, the person it relayed and its
 // -relay door, for that person alone, no place it never seated and no spectator; the
 // person waits on it and redials that door into its own place, though the session the
-// relay left is still closing, and the fork's role holds them from the start.
+// relay left is still closing, and the fork's role holds them from the start, under the
+// policy that person came back to.
 func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,
@@ -3324,13 +3325,16 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 		t.Fatalf("the relay's session holds %v after a bot asked in through the person; want %v", got, brought)
 	}
 	var hosting string
+	var moved error
 	relay.World().RunSafe(func() {
+		moved = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "")
 		relay.ctx.ClearStatusMessage() // the fork's alert, which a notice does not replace
 		err = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", "")
 		hosting = relay.ctx.GetStatusMessage()
 	})
-	if err != nil {
-		t.Fatalf(":host in the session the relay kept its players in: %v", err)
+	// The person came back to a session that ends with its host, and holds it so.
+	if err != nil || moved == nil || !strings.Contains(moved.Error(), "already hold") {
+		t.Fatalf(":host in the session the relay kept its players in: %v to have it migrate, %v with no word; want the first refused alone", moved, err)
 	}
 	if !strings.HasPrefix(hosting, "Hosting on ") || strings.Contains(hosting, relayAddr) {
 		t.Fatalf("the relay says %q; want the door :host opened named, not the one that takes back its players alone", hosting)

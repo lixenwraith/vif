@@ -2065,10 +2065,6 @@ What it still leaves:
   whose process restarts as its relay forks proves no place at the fork's door,
   which names another session than its key was kept for, and is turned away; and a
   door the router publishes is covered by no test.
-- `:host <addr> migrate` on the kept session moves a policy its people already hold
-  as pinned: `beginHostingLocked` guards only a successor asking to pin, so the
-  people who came back at `returnAcceptor` give up at this host's loss while its
-  newcomers walk the list. Refuse a word other than the session's, as there.
 
 ### Derive a door's passphrase off the world lock
 
