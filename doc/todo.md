@@ -1514,10 +1514,8 @@ behind. What those rules leave:
 - **A survivor that applied a newcomer's arrival** its next host had yet to, or the
   reverse, refuses that host's record as naming other surviving players
   (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
-- **A survivor linked again to the host it lost** before any record reached it follows
-  nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
-  this one, and one whose relay moved to a later term, which an epoch tells of in play
-  and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
+- **A survivor whose relay moved to a later term** is told by an epoch in play, and the
+  walk's fuzz, which sends none, stops there (`FuzzAWalkEndsWithOneHostAGroup`).
 - **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.

@@ -123,11 +123,13 @@ type Authority struct {
 	relay  link.PeerID
 
 	// The succession in progress, if any. contested is the term the lost authority
-	// held, zero when no walk is open; lost is that authority, and opened when this
-	// instance saw it go. walkFrom is when the walk down the candidates began, zero
-	// while it waits on this instance's redial of the lost authority (redialing).
+	// held, zero when no walk is open; lost is that authority, opened when this instance
+	// saw it go, and lostHeard its news of that one by then (Instance.Heard). walkFrom is
+	// when the walk down the candidates began, zero while it waits on this instance's
+	// redial of the lost authority (redialing).
 	contested network.AuthorityTerm
 	lost      link.PeerID
+	lostHeard uint64
 	opened    time.Time // [wall] the session stands frozen, so no tick counts it
 	walkFrom  time.Time // [wall]
 	redialing bool
@@ -733,7 +735,7 @@ func (u *Authority) peerLost(id uint32) {
 // once, but a person a relay carries in a pinned session waits on that relay
 // (following), or redials it at once if it has gone already (followGone).
 func (u *Authority) beginSuccession(lost link.PeerID) {
-	redials := u.inst.Redials() // asked off the lock, as linked is
+	redials, heard := u.inst.Redials(), u.inst.Heard(uint32(lost)) // asked off the lock, as linked is
 	u.mu.Lock()
 	relay, follows := u.relay, u.fixed && !u.direct && u.relay != 0 && redials
 	u.mu.Unlock()
@@ -747,7 +749,7 @@ func (u *Authority) beginSuccession(lost link.PeerID) {
 		return
 	}
 	now := time.Now() // [wall]
-	u.contested, u.lost, u.opened = u.term, lost, now
+	u.contested, u.lost, u.lostHeard, u.opened = u.term, lost, heard, now
 	// Raised before the redial starts, since its dial loop reads it at once, and
 	// lowered again for a run that will not redial.
 	u.walkFrom, u.redialing, u.published = time.Time{}, u.direct, false
@@ -1002,6 +1004,9 @@ func (u *Authority) drive() {
 		u.reconcile()
 	}
 	now := time.Now() // [wall] the walk and the policies below run over links, not the game
+	if contested != 0 && u.regain(now) {
+		contested = 0
+	}
 	cut := contested == 0 && u.reach.cutOff()
 	// Before the walk, which a cut-off redial holds for a window. The reachability
 	// work runs on the same loop and for the same reason: it is between two ticks,
@@ -1099,6 +1104,35 @@ func (u *Authority) driveWalk(now time.Time) {
 	case past:
 		u.giveUp("no candidate's record arrived")
 	}
+}
+
+// regain ends the walk of a survivor that finds the authority it lost alive, and has it go
+// on with that one: linked here again, or, its loss a relay's word alone, heard through
+// that relay since. A redial of its own link goes on, which takes back the place that
+// link's loss cost. The reports go with the walk, for a second loss under the term to open
+// another. The run stands still until that authority's next epoch past its tick.
+func (u *Authority) regain(now time.Time) bool {
+	u.mu.Lock()
+	lost, heard, direct, redials := u.lost, u.lostHeard, u.direct, u.redialOpenLocked(u.lost, now)
+	u.mu.Unlock()
+	linked := u.linked(lost)
+	if redials || !linked && (direct || u.inst.Heard(uint32(lost)) == heard) {
+		return false
+	}
+	u.mu.Lock()
+	term := u.contested
+	u.contested, u.lost, u.walkFrom = 0, 0, time.Time{}
+	u.redialing, u.published, u.following = false, false, false
+	if linked {
+		u.direct, u.relay = true, 0
+	}
+	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term == term })
+	u.mu.Unlock()
+	u.statMigrating.Store(false)
+	u.statHostLost.Store(false)
+	u.log.Info("session", "msg", "the authority lost is alive; going on with it",
+		"authority", uint64(lost), "term", uint64(term), "linked", linked)
+	return true
 }
 
 // driveCutOff gives up a session this instance has had no path to for as long as a

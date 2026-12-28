@@ -989,6 +989,12 @@ The procedure on each survivor is:
    and holders, the anchor, the chain and the evidence tick, so adopting it is one
    decision. The host starts its correction pump, a live script's or bot's included;
    only a harness publishes by hand.
+
+   A walk ends with no turn taken where the authority it lost is found alive
+   (`Authority.regain`): linked here again, or, where a relay's word alone opened the
+   walk, heard through that relay since. The survivor goes on with that one, standing
+   still until its next epoch, and a second loss under the term opens another walk. A
+   link its host opened does not end its redial, which alone takes its place back.
 4. **The host resumes its group.** Every survivor that adopts a record reports the
    term it joined, and the host resumes once every survivor's report is in, or a
    window after it took the term for whoever is missing; the lost authority's bots
