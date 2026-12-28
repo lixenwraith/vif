@@ -540,17 +540,19 @@ unbound.
 The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`: the
 salt, the cost and the two keys, never the phrase), which every participant proved, so
 a relay's door and a successor's serve the exchange from it (`OpenDoor`) and a newcomer
-joins there as at the host's; a scenario change hands it to the run that reopens the
-door (`RestartAsk.Door`), and a run's own bots, on a stream inside the process, are
-asked for none, nor for a pass. A gated door with no verifier, a relay's in a session
-that takes the site's ticket (§3.6), admits a pass alone (`Coordinator.Gated`). A relay
-vouches for the gate its own offer named: a phrase a fork's `:host` sets, or sets
-again, once the people it relayed are back is not what their `-relay` doors ask, so a
-newcomer one of them brings in shows a pass, as where the ticket gates, until that
-relay takes its place back under the new phrase (`Membership.offered`, `passAlone`).
-One with none is told so at that door's seat, by the place it is given with no pass
-(`relayAcceptor`). Whom the verifier goes to is [the
-todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to decide.
+joins there as at the host's; a session opened with none stays open there, whatever
+phrase the run behind the door holds for sessions of its own (`Membership.keepsGate`).
+A scenario change hands the gate to the run that reopens the door (`RestartAsk.Door`),
+and a run's own bots, on a stream inside the process, are asked for no credential, nor
+for a pass. A gated door with no verifier, a relay's in a session that takes the site's
+ticket (§3.6), admits a pass alone (`Coordinator.Gated`). A relay vouches for the gate
+its own offer named: a phrase a fork's `:host` sets, or sets again, once the people it
+relayed are back is not what their `-relay` doors ask, so a newcomer one of them brings
+in shows a pass, as where the ticket gates, until that relay takes its place back under
+the new phrase (`Membership.offered`, `passAlone`). One with none is told so at that
+door's seat, by the place it is given with no pass (`relayAcceptor`). Whom the verifier
+goes to is [the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with)
+to decide.
 
 A machine in the middle that answers for the door receives a proof it can test
 passphrases against offline, at Argon2's cost a guess: a generated code is past
@@ -584,8 +586,9 @@ No relay checks a ticket. So in a session that takes them, or one taken over fro
 host that did (`passAlone`), the authority seats a person a relay brings in on a pass
 it verified itself or in the place its own key took back, and refuses another
 `RefusalSignIn`; the relay's own bots are its to seat. The gate is the session's: a run
-that took it over opens no door by a phrase of its own (`passphraseDoorLocked`). A
-passphrase session takes its relays' word while their doors ask the same exchange (§3.5).
+that joined it opens no door of it by a phrase of its own (`Membership.keepsGate`). A
+passphrase session takes its relays' word while their doors ask the same exchange
+(§3.5).
 
 An anonymous ticket's subject is the dial's address (`SubjectOf`), so the router
 names the player to the pod, and a pod run with `-admit ticket` refuses a new

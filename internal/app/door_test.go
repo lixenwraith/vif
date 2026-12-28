@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -1039,6 +1040,138 @@ func TestADoorReopenedWithoutItsPhraseKeepsItsGate(t *testing.T) {
 	}
 	if err := previewWith(b.HostAddr(), ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
 		t.Fatalf("a dial with no passphrase at the reopened door: %v; want it asked for one", err)
+	}
+}
+
+// TestASessionKeepsTheGateItWasOpenedWith: a run that holds a phrase of its own serves, in
+// a session it joined, what that session was opened with: at its -relay door, at its doors
+// once the session is its to host and at the one a scenario change has it reopen, as a
+// relay the host before it seated does. Its phrase gates the next session it opens.
+func TestASessionKeepsTheGateItWasOpenedWith(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	for _, row := range []struct {
+		name, phrase string // the session's, "" where it was opened with none
+		takes        bool   // the run takes the session over
+	}{
+		{"it relays in an open session", "", false},
+		{"it takes an open session over", "", true},
+		{"it takes over a session another phrase gates", doorPhrase, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeScenario(t, root, "other", "A scenario this root holds.")
+			host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+			tickUntilCursor(t, host)
+			stopTicks := tickInBackground(host)
+			stop := sync.OnceFunc(func() { stopTicks(); host.Close() })
+			t.Cleanup(stop)
+			opens := "host 127.0.0.1:0 migrate"
+			if row.phrase != "" {
+				opens += " passphrase " + row.phrase
+			}
+			exGated(t, host, opens)
+			relays := func(seated int) (run *App, door string, stop func()) {
+				door = freeAddress(t)
+				run, _ = mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight, func(c *Config) {
+					c.Membership.RelayAddress, c.Membership.Passphrase = door, cmp.Or(row.phrase, otherPhrase)
+					c.Play, c.Resources = takingOver(), resource.Options{Dir: root}
+				})
+				stop = tickInBackground(run)
+				t.Cleanup(stop)
+				waitListening(t, door)
+				waitUntil(t, func() bool { return len(run.authority.Chain()) == seated }, "the guest named to succeed its host")
+				return run, door, stop
+			}
+			run, runDoor, stopRun := relays(1)
+			other, otherDoor, _ := relays(2)
+			run.World().RunSafe(func() { run.cfg.Membership.GivePhrase(otherPhrase) }) // as one its pass brings back holds
+			doors := []string{runDoor, otherDoor}
+			if row.takes {
+				id := link.PeerID(run.membership.LocalParticipant())
+				waitUntil(t, func() bool { return portOf(t, other).Connected(uint32(id)) }, "the survivors' own link")
+				stop()
+				for _, a := range []*App{run, other} {
+					waitUntil(t, func() bool { return a.authority.Holder() == id && !a.authority.Migrating() }, "the session taken over")
+				}
+				doors = append(doors, portOf(t, run).ListenAddr())
+			}
+			takes := func(door string) {
+				t.Helper()
+				if id := seatWith(t, door, row.phrase); id == 0 {
+					t.Errorf("a newcomer showing the session's phrase %q was given no place", row.phrase)
+				}
+				if err := previewWith(door, otherPhrase); row.phrase != "" && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+					t.Errorf("a newcomer showing the run's own phrase was answered %v; want it refused", err)
+				}
+			}
+			for _, door := range doors {
+				takes(door)
+			}
+			if line := run.SessionSummary(); strings.Contains(line, "passphrase") {
+				t.Errorf(":session reads %q; want no phrase the session does not take", line)
+			}
+
+			if row.takes {
+				ex(run, "n other")
+				req := run.restart.Load()
+				if req == nil || req.Host == "" {
+					t.Fatalf("the scenario change asked for %+v; want a run that reopens the session", req)
+				}
+				stopRun()
+				next, _ := run.cfg.restarted(req)
+				run.Close()
+				next.Mode, next.Membership.RelayAddress = ModeHeadless, "" // driven here, and relays in a session it joins alone
+				reopened, err := newDriven(next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(reopened.Close)
+				tickUntilCursor(t, reopened)
+				t.Cleanup(tickInBackground(reopened))
+				if err := reopened.BeginHosting(next.wiring.resumeHost); err != nil {
+					t.Fatal(err)
+				}
+				run = reopened
+				takes(run.HostAddr())
+			}
+
+			leaveAs(t, run)
+			exGated(t, run, "host 127.0.0.1:0")
+			if err := previewWith(run.HostAddr(), ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+				t.Errorf("a dial with no phrase at the next session the run opened: %v; want it asked for one", err)
+			}
+			if err := previewWith(run.HostAddr(), otherPhrase); err != nil {
+				t.Errorf("the next session the run opened refused the run's own phrase: %v", err)
+			}
+		})
+	}
+}
+
+// TestASessionNotReopenedGatesNoOther: a rebuilt run that cannot have the door of the
+// session it was to reopen leaves that session's gate with it, and its own phrase gates
+// the one its player opens next.
+func TestASessionNotReopenedGatesNoOther(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	cfg := runConfig{Config: Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Embedded: true}}}
+	next, _ := cfg.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Host: busy.Addr().String(), KeepsGate: true}, Passphrase: otherPhrase})
+	a, err := newDriven(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	tickUntilCursor(t, a)
+	defer tickInBackground(a)()
+	if err := a.BeginHosting(next.wiring.resumeHost); err == nil {
+		t.Fatal("a door opened at an address in use")
+	}
+	exGated(t, a, "host 127.0.0.1:0")
+	if err := previewWith(a.HostAddr(), ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a dial with no phrase at the session opened next: %v; want it asked for one", err)
 	}
 }
 

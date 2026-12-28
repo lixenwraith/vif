@@ -1421,14 +1421,18 @@ newcomer joins there as at the host's. A door reads its credential as each dial 
 (`Coordinator.Passphrase`), so a phrase typed after the run's port was made, behind its
 bots or a session it left, gates the door it was typed for. A door `:host` gates opens
 a moment after the command, once its credential stands (`Membership.openGated`). From
-there the phrase is the session's: a run in a session others hold sets none
-(`Control.SetPassphrase`), nor does a `:host` the run refuses. A `:join`'s phrase is
-its session's (`RestartAsk.JoinPhrase`), the joined run's from there, and one refused
-leaves the run its own; a restart keeps the phrase and its keys
-(`restartRequest.Passphrase`), so a scenario change reopens the door under the phrase,
-or under the verifier the door took (`RestartAsk.Door`) in a host that took the session
-over and never held it. A run's own bots join on a stream inside the process and are
-asked no credential, a pass included (`sessionAcceptor`, `relayAcceptor`).
+there the phrase is the session's, which keeps the gate it was opened with: a run in a
+session others hold sets none (`Control.SetPassphrase`), nor does a `:host` the run
+refuses, and one that holds a phrase of its own gates by it only the sessions it opens
+or keeps as a fork. In one it joined, its `-relay` door, and its doors once the session
+is its to host, serve what its offer named, the verifier or nothing
+(`Membership.keepsGate`). A `:join`'s phrase is its session's
+(`RestartAsk.JoinPhrase`), the joined run's from there, and one refused leaves the run
+its own; a restart keeps the phrase and its keys (`restartRequest.Passphrase`), so a
+scenario change reopens the door under the phrase, or, in a host that took the session
+over, under that session's gate (`RestartAsk.Door`, `RestartAsk.KeepsGate`). A run's
+own bots join on a stream inside the process and are asked no credential, a pass
+included (`sessionAcceptor`, `relayAcceptor`).
 
 A player comes back with what its session last committed of its cursor
 (`event.CursorRecord`: energy, heat, health and loadout), never with its own word.

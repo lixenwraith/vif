@@ -244,7 +244,8 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.Notice, c.wiring.dialed, c.Membership.Bots, c.Play = next.Notice, nil, next.Bots, next.Play
 	c.wiring.membership.BotsCarried = c.wiring.membership.BotsCarried || next.Seated
 	c.Membership.JoinPlace = next.Place
-	c.Membership.Passphrase, c.Membership.PhraseKeys, c.wiring.membership.Door = next.Passphrase, next.PhraseKeys, next.Door
+	c.Membership.Passphrase, c.Membership.PhraseKeys = next.Passphrase, next.PhraseKeys
+	c.wiring.membership.Door, c.wiring.membership.KeepsGate = next.Door, next.KeepsGate
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
 	c.wiring.console, c.wiring.keys = next.Console, next.keys
 	if next.Fitted != (screen{}) { // a map fixed to fit keeps its size, whatever the screen is by now

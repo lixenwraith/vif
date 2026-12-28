@@ -105,9 +105,9 @@ type Membership struct {
 	// join the session the run is in, and a run in none opens one with no listener.
 	Bots []string
 
-	// Passphrase is what this run's own doors take, -passphrase or :host's, derived
-	// once into the credential every door serves, and what its dials show a door that
-	// asks for one. Empty opens its doors and shows none. PassphraseForJoin says it was
+	// Passphrase is what the doors of a session this run opens take, -passphrase or
+	// :host's, derived once into the credential every door serves, and what its dials show
+	// a door that asks for one; empty opens them and shows none. PassphraseForJoin says it was
 	// given for the session JoinAddress names, with -join or :join, whose door must
 	// prove it holds it (network.Config.PassphraseForJoin).
 	Passphrase        string

@@ -124,12 +124,17 @@ type Membership struct {
 	keepOut      []string
 	keptOutSlots map[string]uint8
 
-	// door is the credential this run's doors take a passphrase against, derived from
-	// cfg.Passphrase before a :host's first door opens (openGated), or for the first dial
-	// (passphraseDoor); nil opens an ungated run's. tickets is the gate a fleet pod's
-	// doors take the site's tickets at; nil takes none.
+	// door is the credential this run's doors take a passphrase against: its session's
+	// verifier's, or its own phrase's, derived before a :host's first door opens (openGated)
+	// or for the first dial (passphraseDoor); nil opens an ungated run's. tickets is the
+	// gate a fleet pod's doors take the site's tickets at; nil takes none.
 	door    *network.PassphraseDoor
 	tickets *network.TicketGate
+
+	// keepsGate says the session's gate is what sessionOffer names, whatever phrase this run
+	// holds: one it joined, or one a scenario change has it reopen. A session it opened or
+	// keeps as a fork takes the run's own phrase. sessionMu guards it.
+	keepsGate bool
 
 	// offered is the credential whose verifier each participant's last offer carried, nil
 	// for none: what a -relay door of its asks, whatever :host set since (passAloneLocked).
@@ -282,11 +287,13 @@ type RestartAsk struct {
 	// A coordinator changing scenario does not go back into a startup lobby: its
 	// guests are already redialing, and the mid-run gate is the door they arrive
 	// at. Migrate is the policy the session held, NoCheats its refusal of cheats
-	// and Door the verifier its doors took, which the door reopens under.
-	Host     string
-	Migrate  bool
-	NoCheats bool
-	Door     *network.DoorVerifier
+	// and Door the verifier its doors took, which the door reopens under. KeepsGate says
+	// Door, or none, is that session's gate, whatever phrase the run holds.
+	Host      string
+	Migrate   bool
+	NoCheats  bool
+	Door      *network.DoorVerifier
+	KeepsGate bool
 
 	// Routed is the name the door of the routed game this run hosts held, and Listing
 	// how the game was listed, so the door Host reopens resumes the name and the link
@@ -368,9 +375,11 @@ type Wiring struct {
 	BotsCarried bool
 
 	// Door is the verifier the doors took before a scenario change rebuilt this run.
-	// The first session it opens takes it up, and is gated by it where the run holds
-	// no passphrase of its own: a session it took over, whose phrase it never held.
-	Door *network.DoorVerifier
+	// The first session it opens takes it up, and is gated by it where the run holds no
+	// passphrase of its own. KeepsGate has it, or an open door with none, gate that session
+	// whatever the run holds: one it took over (RestartAsk.KeepsGate).
+	Door      *network.DoorVerifier
+	KeepsGate bool
 
 	// HostListeners are the first run's -host doors, bound before its terminal
 	// started; the run serves them once its clock runs. Routed is the name the routed
@@ -471,7 +480,7 @@ func CloseDoors(lns []net.Listener) {
 func (m *Membership) Open(run Run, cfg *config.Membership, wire *Wiring, scenario *resource.Scenario, log *vlog.Log, glue *corrector.Corrector, life *lifecycle.Controller) {
 	m.run, m.cfg, m.wiring, m.scenario, m.log, m.glue, m.life = run, cfg, wire, scenario, log, glue, life
 	m.admissions = network.NewAdmissionLimiter()
-	m.places = wire.Places
+	m.places, m.keepsGate = wire.Places, cfg.JoinAddress != ""
 	m.openNearby()
 }
 

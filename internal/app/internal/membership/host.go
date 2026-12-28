@@ -118,11 +118,9 @@ func (c Control) SetPassphrase(phrase string) error {
 	c.m.cfg.GivePhrase(phrase)
 	c.m.door.Close()
 	c.m.door = nil
-	if phrase == "" {
-		c.m.wiring.Door = nil
-		if c.m.midRunPort != nil { // a session this run opened, not one it joined
-			c.m.sessionOffer.Door, c.m.sessionOffer.Gated = nil, false
-		}
+	c.m.wiring.Door, c.m.wiring.KeepsGate = nil, false
+	if c.m.midRunPort != nil { // a session this run opened, not one it joined
+		c.m.sessionOffer.Door, c.m.sessionOffer.Gated, c.m.keepsGate = nil, false, false
 	}
 	return nil
 }
@@ -137,8 +135,8 @@ func (m *Membership) Passphrase() (string, *auth.KeyCache) {
 }
 
 // passphraseDoor is the credential this run's doors take, derived once: its own
-// passphrase's in a session it opened or joined open, the session's verifier in one it
-// joined or reopened holding no phrase (SessionOffer.Door), nil in one gated without a
+// passphrase's in a session it opened or keeps as a fork, the session's verifier in one it
+// joined, or reopened holding no phrase (SessionOffer.Door), nil in one gated without a
 // phrase, or by nothing. One that cannot be had leaves the doors gated rather than open,
 // since what gates them stands.
 func (m *Membership) passphraseDoor() *network.PassphraseDoor {
@@ -159,11 +157,10 @@ func (m *Membership) passphraseDoor() *network.PassphraseDoor {
 }
 
 // underivedLocked is the phrase this run's door is still to be derived from, "" for
-// none: a session this run opened takes its own before what it last offered, and one it
-// joined that is gated by no phrase none, its host's gate being the ticket. Caller holds
-// sessionMu.
+// none: its own before what it last offered, but in a session that keeps the gate it was
+// opened with (keepsGate). Caller holds sessionMu.
 func (m *Membership) underivedLocked() string {
-	if m.door == nil && (m.midRunPort != nil || m.sessionOffer.Door == nil && !m.sessionOffer.Gated) {
+	if m.door == nil && !m.keepsGate {
 		return m.cfg.Passphrase
 	}
 	return ""
@@ -206,8 +203,9 @@ func (m *Membership) ClosePassphraseDoor(taken bool) {
 	}
 }
 
-// gated reports a session whose doors take no bare key: this run's passphrase, or
-// its host's, which the offer says (Coordinator.Gated).
+// gated reports a session whose doors take no bare key: by this run's passphrase or
+// tickets where it opened the session, by what the offer said where it joined it
+// (Coordinator.Gated).
 func (m *Membership) gated() bool {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
@@ -216,7 +214,7 @@ func (m *Membership) gated() bool {
 
 // gatedLocked is gated for a caller holding sessionMu.
 func (m *Membership) gatedLocked() bool {
-	return m.cfg.Passphrase != "" || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
+	return m.cfg.Passphrase != "" && !m.keepsGate || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
 }
 
 // ticketGate is the one gate this run takes its router's tickets and orders at while its
@@ -669,6 +667,8 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 		if m.underivedLocked() == "" { // else the next run derives its own, off this lock
 			req.Door = m.doorVerifierLocked()
 		}
+		// A ticket's gate has no verifier to go by, and a run with no address reopens nothing
+		req.KeepsGate = m.keepsGate && req.Host != "" && (req.Door != nil || !m.gatedLocked())
 		m.sessionMu.Unlock()
 	}
 	if !m.run.ReplaceWith(req) {
@@ -893,7 +893,11 @@ func (m *Membership) BeginHosting(addr string) error {
 	m.run.Settle()
 	var o *doorOpening
 	var err error
-	m.world.RunSafe(func() { o, err = m.beginHostingLocked(addr, "", "") })
+	m.world.RunSafe(func() {
+		if o, err = m.beginHostingLocked(addr, "", ""); err != nil {
+			m.wiring.KeepsGate = false // a session not reopened: the next is this run's own
+		}
+	})
 	if o != nil {
 		err = m.openGated(o)
 	}
@@ -999,8 +1003,8 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) (*doorO
 	}
 	m.sessionMu.Lock()
 	o.port = m.midRunPort
-	if m.door == nil && m.cfg.Passphrase != "" {
-		o.phrase, m.opening = m.cfg.Passphrase, o
+	if o.phrase = m.underivedLocked(); o.phrase != "" {
+		m.opening = o
 	}
 	m.sessionMu.Unlock()
 	if o.phrase != "" {
@@ -1332,7 +1336,8 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	// The door is this session's own, not one this run left: its phrase's, or what
 	// gated the door a scenario change rebuilt this run to reopen.
 	m.sessionOffer = network.SessionOffer{Door: m.wiring.Door, Gated: m.wiring.Door != nil}
-	m.wiring.Door = nil
+	m.keepsGate = m.wiring.KeepsGate
+	m.wiring.Door, m.wiring.KeepsGate = nil, false
 	m.door.Close()
 	m.door, m.offered = nil, nil
 	m.keepOut = nil
@@ -1742,7 +1747,10 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !role.joined() {
 		where += " (certificate " + fp + ")"
 	}
-	if m.cfg.Passphrase != "" && !role.joined() {
+	m.sessionMu.Lock()
+	takes := m.cfg.Passphrase != "" && (!m.keepsGate || m.cfg.PassphraseForJoin) // the session's phrase
+	m.sessionMu.Unlock()
+	if takes && !role.joined() {
 		phrase := "set"
 		if shown {
 			phrase = m.cfg.Passphrase
