@@ -3009,11 +3009,17 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	}
 }
 
-// TestAGuestWhosePlaceRanOutSaysSo: a guest whose machine froze past its Wraith's wait
-// redials a host that never went quiet and holds its place no more, so the fork it goes
-// on in names the place and not the host.
-func TestAGuestWhosePlaceRanOutSaysSo(t *testing.T) {
+// TestAGuestWhosePlaceIsGoneSaysSo: a guest whose machine froze past its Wraith's wait, or
+// till its host dropped it, redials a host that never went quiet and holds its place no more,
+// so the fork it goes on in names the place and not the host.
+func TestAGuestWhosePlaceIsGoneSaysSo(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
+	for name, dropped := range map[string]bool{"its wait ran out": false, "its host dropped it": true} {
+		t.Run(name, func(t *testing.T) { aGuestWhosePlaceIsGoneSaysSo(t, dropped) })
+	}
+}
+
+func aGuestWhosePlaceIsGoneSaysSo(t *testing.T, dropped bool) {
 	host, guest, _ := guestOfAHost(t, AuthorityHost)
 	slot := guest.membership.LocalSlot()
 	if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
@@ -3024,6 +3030,13 @@ func TestAGuestWhosePlaceRanOutSaysSo(t *testing.T) {
 	for n := 0; cursorIn(host, slot); n++ {
 		if n > 2*int(parameter.WraithTimeout/dt) {
 			t.Fatal("two of its Wraith's waits on, the host still holds the guest's place")
+		}
+		if dropped && wraithIn(host, slot) {
+			var err error
+			if host.World().RunSafe(func() { err = host.ctx.SessionCtl.DropPlayer(int(slot)) }); err != nil {
+				t.Fatal(err)
+			}
+			dropped = false // once
 		}
 		host.Tick(1)
 	}

@@ -100,7 +100,7 @@ type Membership struct {
 	// this run is in its session under: nil before it is in one, and once it has left.
 	// lent is that place while a redial of the lost host has it to prove (redial): the
 	// run is still its participant, and signs as it.
-	// placeGone is the host whose session answered that redial with another place (turnDown).
+	// placeGone is the host whose session holds that place no more (turnDown, turnedAway).
 	places    *PlaceKeeper
 	place     atomic.Pointer[place]
 	lent      atomic.Pointer[place]

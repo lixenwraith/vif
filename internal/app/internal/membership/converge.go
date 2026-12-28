@@ -838,7 +838,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		if err != nil {
 			// A relay's door nothing answers at may be its run on the way back to a
 			// relay of its own, and is dialed again; a host's is that host gone.
-			if redialEnds(err, !relay) {
+			if m.turnedAway(err, !relay) {
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
@@ -887,6 +887,15 @@ func (m *Membership) turnDown(d *JoinDial, c *place) (gone bool) {
 	return gone
 }
 
+// turnedAway is redialEnds, noting a session that dropped this run while it was away, as
+// turnDown does one that gave its place up: the refusal is its host's word at every door.
+func (m *Membership) turnedAway(err error, gone bool) (ends bool) {
+	if errors.Is(err, &network.Refusal{Code: network.RefusalDropped}) {
+		m.placeGone.Store(uint32(m.authority.Holder()))
+	}
+	return redialEnds(err, gone)
+}
+
 // rejoinThrough dials, while this run walks for the host it lost, each candidate
 // whose turn has come, for one that takes this run back into its place as a -relay
 // door would: the host still runs, with this run's Wraith, and only this run's
@@ -920,7 +929,7 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 				err = d.seat(wire.Holder != 0)
 			}
 			if err != nil {
-				if redialEnds(err, true) {
+				if m.turnedAway(err, true) {
 					done[id] = true
 					m.log.Info("session", "msg", "a candidate refused the rejoin", "candidate", uint64(id), "error", err.Error())
 				}

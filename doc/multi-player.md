@@ -951,27 +951,28 @@ The procedure on each survivor is:
    dial after a wait that grows (`network.Redial`), saying "Host lost; playing on while
    reconnecting; :leave gives the session up", and `:leave` forks it sooner
    (`Membership.LeaveSession`). A host that is gone ends the redial at once: nothing
-   listening, a refusal no retry helps, or no place for this run, which a machine that
-   slept past its Wraith's wait finds and its fork says in place of a lost host; so
-   does this run's own end (`Corrections.Close`). A run pinned to its host does not
-   stand still for its redial: it plays on, predicting alone, and says so
-   (`Membership.freeze`), so a game whose server ended goes on without a hitch and one
-   whose link is gone a while is not stopped for it; the run admitted back takes its
-   place, the host's world with it, and what it played alone meanwhile is the fork's or
-   nobody's. One a relay carries waits on that relay, standing still. A survivor that
-   reached its host through another participant walks at once, but for a person in play
-   a relay carries in a session that does not migrate: that relay redials the host and
-   then forks keeping the person's place (§5.5), so the person waits on it, frozen,
-   while its link to the relay stands, up to `NetworkFollowWindow` (two windows), and
-   once that link goes it redials the relay at the door it joined it at, as a person
-   cut off from its relay does (below), and goes on in the session the relay opened
-   (`Authority.following`, `Authority.endFollow`). The link's going and the notice may
-   reach it in either order, and the notice again later; a bot and a script's run fork
-   with the relay. The place is the dial's to prove while the redial and the walk last,
-   and the run is its participant throughout: its key signs its notices, its links and,
-   its turn come, the record it takes the term with (`Membership.LocalKey`, which
-   answers through the loan, `Membership.lent`, while the run's own place is nil: what
-   signs for the run reads it, never the place).
+   listening, a refusal no retry helps, or no place for this run, which one its host
+   dropped meanwhile finds, or one on a machine that slept past its Wraith's wait, and
+   its fork says in place of a lost host; so does this run's own end
+   (`Corrections.Close`). A run pinned to its host does not stand still for its redial:
+   it plays on, predicting alone, and says so (`Membership.freeze`), so a game whose
+   server ended goes on without a hitch and one whose link is gone a while is not
+   stopped for it; the run admitted back takes its place, the host's world with it, and
+   what it played alone meanwhile is the fork's or nobody's. One a relay carries waits
+   on that relay, standing still. A survivor that reached its host through another
+   participant walks at once, but for a person in play a relay carries in a session
+   that does not migrate: that relay redials the host and then forks keeping the
+   person's place (§5.5), so the person waits on it, frozen, while its link to the
+   relay stands, up to `NetworkFollowWindow` (two windows), and once that link goes it
+   redials the relay at the door it joined it at, as a person cut off from its relay
+   does (below), and goes on in the session the relay opened (`Authority.following`,
+   `Authority.endFollow`). The link's going and the notice may reach it in either
+   order, and the notice again later; a bot and a script's run fork with the relay. The
+   place is the dial's to prove while the redial and the walk last, and the run is its
+   participant throughout: its key signs its notices, its links and, its turn come, the
+   record it takes the term with (`Membership.LocalKey`, which answers through the
+   loan, `Membership.lent`, while the run's own place is nil: what signs for the run
+   reads it, never the place).
 3. **Walk the list.** A survivor dials each candidate whose turn has begun, once a
    second, and announces itself on each link it opens and again on every link each
    pass, since the notice sent as the loss was seen is dropped by a peer still
