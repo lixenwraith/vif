@@ -646,7 +646,7 @@ func TestASuccessorHostsAtItsOwnPort(t *testing.T) {
 	own := port.ListenAddr()
 	var gate, opened, again error
 	successor.World().RunSafe(func() {
-		_, gate = successor.ctx.SessionCtl.SetPassphrase("a phrase of its own")
+		gate = successor.ctx.SessionCtl.SetPassphrase("a phrase of its own")
 		opened = successor.ctx.SessionCtl.BeginHosting(own, "", "")
 		again = successor.ctx.SessionCtl.HostError()
 	})

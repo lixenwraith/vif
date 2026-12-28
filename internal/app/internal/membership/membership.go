@@ -124,8 +124,9 @@ type Membership struct {
 	keepOut      []string
 	keptOutSlots map[string]uint8
 
-	// door is the credential this run's doors take a passphrase against, derived
-	// from cfg.Passphrase when the first door opens; nil opens them. tickets is the
+	// door is the credential this run's doors take a passphrase against, derived from
+	// cfg.Passphrase before the first door opens (openGated), or by the first offer or
+	// dial under a launch's phrase; nil opens an ungated run's. tickets is the
 	// gate a fleet pod's doors take the site's tickets at; nil takes none.
 	door    *network.PassphraseDoor
 	tickets *network.TicketGate
@@ -135,6 +136,10 @@ type Membership struct {
 	// NetworkService instead, which the hub owns and closes; this one is owned here
 	// because nothing else knows it exists.
 	midRunPort *link.SocketPort
+
+	// opening is the doors a :host bound that wait for their passphrase's credential, nil
+	// for none. The world lock and sessionMu both guard a write, either one a read.
+	opening *doorOpening
 
 	// lateJoins arms the mid-run gate on a host whose startup lobby has closed. It
 	// is a flag rather than a late assignment because the accept goroutine reads

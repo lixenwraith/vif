@@ -1305,6 +1305,11 @@ func (m *Membership) refusedLocked(returning bool) error {
 	if m.lobbyClosing.Load() {
 		return errSessionStarting
 	}
+	// An offer carries the credential :host is deriving, and waits for it here rather than
+	// deriving one more under this lock.
+	if m.opening != nil && m.door == nil {
+		return errSessionStarting
+	}
 	// A dial while this run leaves its session would be offered a term that ends with
 	// it, on a door about to shut; its bots go back in once the run has left. A fork's
 	// -relay door opens before the session it left has closed, which is what drops the

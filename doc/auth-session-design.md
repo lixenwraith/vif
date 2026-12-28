@@ -485,9 +485,14 @@ bytes an entry.
 `-passphrase` and `:host ... passphrase` take a passphrase or make one (D14:
 `GeneratePassphrase`, 16 characters of `crypto/rand`'s text alphabet, 80 bits, printed
 once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The host
-derives one SCRAM credential from it when its first door opens (`PassphraseDoor`,
-`auth.NewCredential` under the fixed name `door`, Argon2id at `parameter.DoorArgon*`)
-and serves its `ScramServer` at every door of its own until the run ends
+derives one SCRAM credential from it before its first door opens (`PassphraseDoor`,
+`auth.NewCredential` under the fixed name `door`, Argon2id at `parameter.DoorArgon*`),
+under no lock: `:host` binds its address and opens the session, derives, and takes the
+world lock again to serve (`Membership.openGated`), so no tick waits for the KDF (the
+lock held 1 ms where it was 109 to 149, on a 2.1 GHz core), a dial meanwhile waits at
+the bound address, and what would change the session is refused; a lobby a launch gates
+derives at its first dial or offer, under the session's lock alone. It serves the
+credential's `ScramServer` at every door of its own until the run ends
 (`Membership.ClosePassphraseDoor`), each reading the credential as a dial arrives
 (`Coordinator.Passphrase`), so a phrase typed once the port stands gates the door it
 was typed for; the question names `scram` alone, with `pass`. A dial that holds the
@@ -982,8 +987,6 @@ Each in [the todo list](todo.md), with what it needs from here:
   (P2): whom an offer carries the passphrase door's verifier to.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
-- [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
-  (P3): the host's one KDF runs under the world lock.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):
   consent, and a budget for spectators behind one address. The `watch` kind is the
   router's own ticket (§3.6); a spectator shows no sign-in and holds no pass.

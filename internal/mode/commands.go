@@ -1346,7 +1346,6 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 	if len(rest) > 0 && (rest[0] == "public" || rest[0] == "private") {
 		listing, rest = rest[0], rest[1:]
 	}
-	shown := ""
 	if len(rest) > 0 {
 		if rest[0] != "passphrase" || len(rest) > 2 {
 			setCommandError(ctx, usage)
@@ -1359,7 +1358,7 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 		// A :host this run refuses sets no phrase: its doors keep the one they took.
 		err := ctx.SessionCtl.HostError()
 		if err == nil {
-			shown, err = ctx.SessionCtl.SetPassphrase(phrase)
+			err = ctx.SessionCtl.SetPassphrase(phrase)
 		}
 		if err != nil {
 			setCommandError(ctx, sentence(err))
@@ -1368,10 +1367,6 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 	}
 	if err := ctx.SessionCtl.BeginHosting(args[0], authority, listing); err != nil {
 		setCommandError(ctx, sentence(err))
-		return CommandResult{Continue: true}
-	}
-	if shown != "" {
-		ctx.SetStatusMessage("Doors take the passphrase "+shown+"; :session shows it", parameter.StatusNotice)
 	}
 	return CommandResult{Continue: true}
 }

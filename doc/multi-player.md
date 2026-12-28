@@ -1418,15 +1418,16 @@ phrase on every redial. The offer carries the credential's verifier, never the p
 so a relay's door and a successor's serve the same exchange, and a newcomer joins there
 as at the host's. A door reads its credential as each dial arrives
 (`Coordinator.Passphrase`), so a phrase typed after the run's port was made, behind its
-bots or a session it left, gates the door it was typed for. From there the phrase is
-the session's: a run in a session others hold sets none (`Control.SetPassphrase`), nor
-does a `:host` the run refuses. A `:join`'s phrase is its session's
-(`RestartAsk.JoinPhrase`), the joined run's from there, and one refused leaves the run
-its own; a restart keeps the phrase and its keys (`restartRequest.Passphrase`), and a
-scenario change reopens the door under the verifier it took (`RestartAsk.Door`), which
-a host that took the session over holds without the phrase. A run's own bots join on a
-stream inside the process and are asked no credential, a pass included
-(`sessionAcceptor`, `relayAcceptor`).
+bots or a session it left, gates the door it was typed for. A door `:host` gates opens
+a moment after the command, once its credential stands (`Membership.openGated`). From
+there the phrase is the session's: a run in a session others hold sets none
+(`Control.SetPassphrase`), nor does a `:host` the run refuses. A `:join`'s phrase is
+its session's (`RestartAsk.JoinPhrase`), the joined run's from there, and one refused
+leaves the run its own; a restart keeps the phrase and its keys
+(`restartRequest.Passphrase`), and a scenario change reopens the door under the
+verifier it took (`RestartAsk.Door`), which a host that took the session over holds
+without the phrase. A run's own bots join on a stream inside the process and are asked
+no credential, a pass included (`sessionAcceptor`, `relayAcceptor`).
 
 A player comes back with what its session last committed of its cursor
 (`event.CursorRecord`: energy, heat, health and loadout), never with its own word.
@@ -2381,6 +2382,8 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     on the authority, after the tick that crosses the reset and before the one that
     applies it.
 - **Dials and succession.**
+  - A `:host` behind a passphrase returns before its door opens: a test waits on
+    `HostAddr` (`exGated`), where `App.BeginHosting` returns once the door answers.
   - A host admits `NetworkAdmitBurst` (20) dials from one address per
     `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
     test lobby past a burst of dials fills a window more per burst (`lobbySession`

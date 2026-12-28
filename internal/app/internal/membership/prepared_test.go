@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
@@ -24,6 +27,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -324,6 +328,98 @@ func TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem(t *testing.T) {
 			t.Errorf("%s waited on past its router's close", tt.who)
 		}
 	}
+}
+
+// TestAGatedDoorsCredentialIsDerivedOffTheWorldLock: the credential a :host's doors wait
+// for comes to stand while another holds the world lock, and they serve nobody before
+// that hold ends. A dial of the run's own bots meanwhile is told to come again, not
+// offered a credential of its own.
+func TestAGatedDoorsCredentialIsDerivedOffTheWorldLock(t *testing.T) {
+	t.Parallel()
+	m, o := gatedOpening(t, "127.0.0.1:0")
+	refused := func() error { m.sessionMu.Lock(); defer m.sessionMu.Unlock(); return m.refusedLocked(false) }
+	if err := refused(); !errors.Is(err, errSessionStarting) {
+		t.Fatalf("a seat asked for before the credential stands: %v; want it told to come again", err)
+	}
+	opened := make(chan error, 1)
+	m.world.RunSafe(func() {
+		go func() { opened <- m.openGated(o) }()
+		for end := time.Now().Add(20 * time.Second); refused() != nil; time.Sleep(time.Millisecond) { // [wall] a bound
+			if time.Now().After(end) {
+				t.Fatal("the credential waited for the world lock")
+			}
+		}
+		if doors := o.port.Doors(); len(doors) != 0 || m.cfg.HostAddress != "" {
+			t.Errorf("the run hosts at %q, serving at %v, before its doors had a hold to open in", m.cfg.HostAddress, doors)
+		}
+	})
+	if err := <-opened; err != nil || len(o.port.Doors()) != 1 || m.opening != nil {
+		t.Fatalf("the doors opened: %v, serving at %v", err, o.port.Doors())
+	}
+}
+
+// TestARunThatEndsLetsGoOfTheDoorsItHadYetToOpen: a run closed while its doors wait for
+// their credential gives their address back as it closes, and opens none of them after,
+// nor publishes the one it asked a router for.
+func TestARunThatEndsLetsGoOfTheDoorsItHadYetToOpen(t *testing.T) {
+	t.Parallel()
+	for _, addr := range []string{"127.0.0.1:0", "vif://127.0.0.1:1"} {
+		m, o := gatedOpening(t, addr)
+		m.CloseMidRunPort()
+		for _, bound := range o.lns {
+			ln, err := net.Listen("tcp", bound.Addr().String())
+			if err != nil {
+				t.Fatalf("the address of a run that ended: %v", err)
+			}
+			defer ln.Close()
+		}
+		if err := m.openGated(o); err == nil || len(o.port.Doors()) != 0 || m.game != nil || m.door != nil {
+			t.Fatalf("a run that ended opened %s: %v, serving at %v", addr, err, o.port.Doors())
+		}
+	}
+}
+
+// TestARunLeavesNoSessionItsDoorsAreOpeningOn: a run that keeps the players it relayed
+// leaves their session only once the doors its :host opens there stand or are given up,
+// and opens none on a session it is leaving.
+func TestARunLeavesNoSessionItsDoorsAreOpeningOn(t *testing.T) {
+	t.Parallel()
+	m, o := gatedOpening(t, "127.0.0.1:0")
+	e := m.world.CreateEntity(core.DomainShared)
+	m.world.Components.Cursor.SetComponent(e, component.CursorComponent{Slot: 1, PeerID: 2, Key: network.NewKey().ID()})
+	m.world.Resources.Player.Bind(1, e)
+	m.returnDoor = &leftSession{} // as a fork leaves it
+	if err := (Control{m}).LeaveError(); !errors.Is(err, errOpening) {
+		t.Fatalf(":leave while the doors open: %v; want it refused", err)
+	}
+	m.leaving.Store(true)
+	m.giveUpDoorsLocked(o)
+	m.opening = nil
+	if err := (Control{m}).HostError(); err == nil || err.Error() != "host: this run is already leaving its session" {
+		t.Fatalf(":host while the run leaves: %v; want it refused", err)
+	}
+}
+
+// gatedOpening is a run in a session of its own bots, given a passphrase, whose :host at
+// addr bound its doors and has yet to open them.
+func gatedOpening(t *testing.T, addr string) (*Membership, *doorOpening) {
+	t.Helper()
+	m := publisher(config.Membership{})
+	m.cfg.GivePhrase("a phrase for the door")
+	_, m.authority, _ = converge.New(tickless{}, snapshot.Telemetry{}, m.world.Resources.Status)
+	m.midRunPort = link.NewSocketPort(m.HostNetworkConfig())
+	t.Cleanup(m.CloseMidRunPort)
+	if err := m.midRunPort.Start(); err != nil {
+		t.Fatal(err)
+	}
+	m.world.Resources.Network = engine.NewNetworkResource(m.midRunPort)
+	var o *doorOpening
+	var err error
+	m.world.RunSafe(func() { o, err = m.beginHostingLocked(addr, "", "") })
+	if err != nil || o == nil {
+		t.Fatalf(":host behind a passphrase returned %v, %v; want its doors yet to open", o, err)
+	}
+	return m, o
 }
 
 // publisher is a run of cfg with what publishing a door through a router reads of it.

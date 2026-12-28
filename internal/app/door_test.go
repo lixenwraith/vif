@@ -623,10 +623,16 @@ func gatedHost(t *testing.T) *App {
 	tickUntilCursor(t, a)
 	stop := tickInBackground(a)
 	t.Cleanup(func() { stop(); a.Close() })
-	if got := ex(a, "host 127.0.0.1:0 passphrase "+doorPhrase); a.HostAddr() == "" {
-		t.Fatalf(":host opened no door: %q", got)
-	}
+	exGated(t, a, "host 127.0.0.1:0 passphrase "+doorPhrase)
 	return a
+}
+
+// exGated runs line, a :host of an address a passphrase gates, and waits for its door,
+// which opens once its credential is derived.
+func exGated(t *testing.T, a *App, line string) {
+	t.Helper()
+	ex(a, line)
+	waitUntil(t, func() bool { return a.HostAddr() != "" }, "the door of :"+line)
 }
 
 // TestADoorTakesThePassphraseSetForIt: a door asks each dial for the phrase its
@@ -651,7 +657,7 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitForSeats(t, a, 1)
-		ex(a, "host 127.0.0.1:0 passphrase "+otherPhrase)
+		exGated(t, a, "host 127.0.0.1:0 passphrase "+otherPhrase)
 		if err := previewWith(a.HostAddr(), otherPhrase); err != nil {
 			t.Fatalf("the door refused the passphrase :host set: %v", err)
 		}
@@ -673,7 +679,7 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 		if err := previewKept(host.HostAddr(), otherPhrase, left); err != nil {
 			t.Fatalf("the keys the guest's join derived: %v; want them admitted", err)
 		}
-		ex(guest, "host 127.0.0.1:0 passphrase "+otherPhrase)
+		exGated(t, guest, "host 127.0.0.1:0 passphrase "+otherPhrase)
 		phrase, keys := guest.membership.Passphrase()
 		for name, keys := range map[string]*auth.KeyCache{"the phrase it left": left, "the one it set": keys} {
 			if err := previewKept(host.HostAddr(), phrase, keys); !errors.Is(err, wrong) {
@@ -711,6 +717,59 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 	}
 }
 
+// TestAGatedDoorOpensOnceItsCredentialStands: :host behind a passphrase takes its
+// address and returns with nobody hosting there yet, and a command that would change
+// the session or the phrase is refused until its door opens, which takes that phrase
+// and no bare key, and the player is told both.
+func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	root := t.TempDir()
+	writeScenario(t, root, "other", "A scenario this root holds.")
+	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Dir: root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	t.Cleanup(func() { stop(); a.Close() })
+	at := freeAddress(t)
+	const opening = "this run's doors are being opened; try again in a moment"
+	a.World().RunSafe(func() { // the one hold a door cannot open in
+		a.cfg.Mode = ModePlay
+		say := func(line string) string {
+			mode.ExecuteCommand(a.Context(), line)
+			return a.Context().GetStatusMessage()
+		}
+		if got := say("host " + at + " passphrase " + doorPhrase); got != "Opening this run's doors..." || a.HostAddr() != "" {
+			t.Errorf(":host reads %q and answers at %q; want its door on its way", got, a.HostAddr())
+		}
+		for line, said := range map[string]string{
+			"host 127.0.0.1:0": "Host: ", "host 127.0.0.1:0 passphrase " + otherPhrase: "Host: ",
+			"join 127.0.0.1:1 " + otherPhrase: "Join: ", "n other": "",
+		} {
+			if got := say(line); !strings.EqualFold(got, said+opening) {
+				t.Errorf(":%s before the door opened reads %q; want it refused", line, got)
+			}
+		}
+		if err := a.ctx.SessionCtl.SetPassphrase(otherPhrase); err == nil {
+			t.Error("a passphrase was set while the door of another was on its way")
+		}
+		a.cfg.Mode = ModeHeadless
+	})
+	waitUntil(t, func() bool {
+		return a.Context().GetStatusMessage() == "Doors take the passphrase "+doorPhrase+"; :session shows it"
+	}, "the player told the door opened")
+	if got := a.HostAddr(); got != at {
+		t.Fatalf("the run hosts at %q; want %q", got, at)
+	}
+	if err := previewWith(at, doorPhrase); err != nil {
+		t.Fatalf("the door refused its passphrase: %v", err)
+	}
+	if err := previewWith(at, ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a dial with no passphrase: %v; want it asked for one", err)
+	}
+}
+
 // TestARestartKeepsThePassphraseItsPlayerTyped: the phrase :host set is the next
 // run's too, so a door a scenario change reopens takes it, and the one :join was
 // given is the joined run's, which each door of its session must prove, with the keys
@@ -729,7 +788,7 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	tickUntilCursor(t, host)
 	stop := tickInBackground(host)
 	t.Cleanup(func() { stop(); host.Close() })
-	ex(host, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	exGated(t, host, "host 127.0.0.1:0 passphrase "+doorPhrase)
 
 	guest, err := NewHeadless(line.Config)
 	if err != nil {
@@ -849,7 +908,7 @@ func TestADoorReopenedWithoutItsPhraseKeepsItsGate(t *testing.T) {
 	}
 	defer a.Close()
 	tickUntilCursor(t, a)
-	ex(a, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	exGated(t, a, "host 127.0.0.1:0 passphrase "+doorPhrase)
 	a.World().RunSafe(func() { a.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
 	ex(a, "n other")
 	req := a.restart.Load()

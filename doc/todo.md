@@ -2060,23 +2060,6 @@ What it still leaves:
   behind another's door whose process restarts as the relay ahead forks is turned away
   there, that door naming the new session.
 
-### Derive a door's passphrase off the world lock
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`beginHostingLocked`,
-  `changeScenarioLocked`), `internal/network/admission.go` (`NewPassphraseDoor`)
-- Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)
-
-`:host <addr> passphrase` derives the door's verifier, Argon2id over 64 MiB, under
-the world lock and `sessionMu`, where an account command runs its KDF in a
-goroutine: the ticks it takes are dropped for every participant. It is no one-line
-move, since `openSessionLocked` closes the door it finds. What would close it: read
-`engine.ticks_dropped` across the command first, then open the session, derive off
-the lock and serve the listeners under it again. A door a launch's `-passphrase`
-gates derives at its first dial or offer instead, under `sessionMu` alone
-(`passphraseDoor`, `offerLocked`).
-
 ### Widen how a guest offers to take a session over
 
 - Priority: P3
