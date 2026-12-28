@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -519,6 +520,106 @@ func TestAFailedProofReachesTheKeyframeFallback(t *testing.T) {
 	}
 	if !guest.c.Selective().Keyframe {
 		t.Fatal("the guest is not waiting for the whole world it asked for")
+	}
+}
+
+// unread is a body with no bytes behind its length, which panics whatever decodes it.
+func unread() []byte {
+	return *(*[]byte)(unsafe.Pointer(&struct {
+		at       unsafe.Pointer
+		len, cap int
+	}{len: 64, cap: 64}))
+}
+
+// TestARequestThatBreaksItsReaderIsRefused: a panic as a request is decoded, or as the
+// repair it asks for is built, is that request's refusal, counted as any other, the second
+// answered with a whole world as a repair not built is, or by a relay in words. The next
+// request is served its repair, so neither left the publication's lock behind.
+func TestARequestThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	host.c.ReceiveSelective(uint8(network.MsgStateRequest), 2, unread())
+	host.c.Apply()
+	if refused := host.stat("snapshot.shards_refused"); refused != 1 {
+		t.Fatalf("a request that panicked its decode was refused %d times, want once", refused)
+	}
+
+	for _, r := range runs {
+		r.world.advance(1) // a cadence past the last whole world, with the one below
+	}
+	diverge(guest, 9)
+	outstandingRepair(t, host, guest, nil)
+	for i := range host.c.selective.retained {
+		host.c.selective.retained[i].index = nil
+	}
+	installs := guest.world.installs()
+	deliver(runs, 2)
+	if refused, sent := host.stat("snapshot.shards_refused"), host.stat("snapshot.keyframe_fallbacks"); refused != 2 || sent != 1 || guest.world.installs() != installs+1 {
+		t.Fatalf("a request that panicked its repair left %d refused, %d whole worlds sent and %d installed, want 2, one and it",
+			refused, sent, guest.world.installs()-installs)
+	}
+
+	diverge(guest, 13)
+	outstandingRepair(t, host, guest, nil)
+	deliver(runs, 2)
+	if applied, sent := guest.stat("snapshot.shards_applied"), host.stat("snapshot.keyframe_fallbacks"); applied == 0 || sent != 1 {
+		t.Fatalf("the request after them had %d pages applied and %d whole worlds sent in all, want its repair", applied, sent)
+	}
+
+	kept := &guest.c.selective.retained[len(guest.c.selective.retained)-1]
+	kept.index = nil
+	if !guest.c.serveRelayed(guest.world.Transport(), received{from: 3}, snapshot.CorrectionRequest{Tick: kept.tick}) || guest.stat("snapshot.relay_unserved") != 1 {
+		t.Fatal("a relay did not answer in words a request that panicked its repair")
+	}
+}
+
+// TestARepairThatBreaksItsReaderIsRefused: a panic as a repair is decoded, or as it is
+// checked and spliced, is that repair's refusal, counted as any other. The first leaves what
+// is awaited to the repair that does read; the second drops it, the capture it was asked of
+// as it was, for a whole world, and the next exchange is repaired as if it had never come.
+func TestARepairThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	diverge(guest, 9)
+	repair, _ := outstandingRepair(t, host, guest, nil)
+	installs := guest.world.installs()
+	guest.c.applyRepair(unread())
+	if refused, awaits := guest.stat("snapshot.shards_refused"), len(guest.c.selective.awaiting); refused != 1 || awaits != 1 || guest.world.installs() != installs {
+		t.Fatalf("a repair that panicked its decode was refused %d times, %d still awaited, %d installed; want once, one and none",
+			refused, awaits, guest.world.installs()-installs)
+	}
+	if guest.c.applyRepair(repair); guest.world.installs() != installs+1 {
+		t.Fatal("the repair after one that panicked its decode was not installed")
+	}
+
+	diverge(guest, 13)
+	repair, _ = outstandingRepair(t, host, guest, nil)
+	awaited := guest.c.selective.awaiting[0]
+	awaited.index = nil // what a splice is proved over, once the pages are in
+	before := awaited.capture
+	before.World.Positions = slices.Clone(before.World.Positions)
+	installs = guest.world.installs()
+	guest.c.applyRepair(repair)
+	if refused, proofs := guest.stat("snapshot.shards_refused"), guest.stat("snapshot.proof_failures"); refused != 2 || proofs != 1 || !guest.c.Selective().Keyframe {
+		t.Fatalf("a repair that panicked its splice left %d refused, %d proofs failed, a whole world wanted %t; want 2, one and it",
+			refused, proofs, guest.c.Selective().Keyframe)
+	}
+	if guest.world.installs() != installs || len(guest.c.selective.awaiting) != 0 || !reflect.DeepEqual(awaited.capture, before) {
+		t.Fatalf("a repair that panicked its splice left %d installed, %d awaited or the capture it was asked of moved",
+			guest.world.installs()-installs, len(guest.c.selective.awaiting))
+	}
+
+	for _, r := range runs {
+		r.world.advance(1)
+	}
+	deliver(runs, 3) // the whole world it asked for
+	diverge(guest, 17)
+	outstandingRepair(t, host, guest, nil)
+	applied := guest.stat("snapshot.shards_applied")
+	if deliver(runs, 2); guest.c.Selective().Keyframe || guest.stat("snapshot.shards_applied") == applied {
+		t.Fatalf("after a repair that panicked its splice a whole world is still wanted %t, or the next repair was not taken", guest.c.Selective().Keyframe)
 	}
 }
 

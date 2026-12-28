@@ -157,7 +157,7 @@ func (c *Corrections) serveRelayed(port engine.NetworkPort, pending received, re
 	if !ok || held.authored {
 		return false
 	}
-	set, pages, err := snapshot.BuildShardSet(held.index, req)
+	set, pages, err := c.buildRepair(held.index, req, pending.from)
 	if err != nil {
 		c.sendUnserved(port, pending.from, req, "the retained index cannot answer this page vector")
 		return true

@@ -251,20 +251,14 @@ func (c *Corrector) InstallShared(cap snapshot.SharedCapture) error {
 	if err := c.installShared(cap, true); err != nil {
 		return err
 	}
-	c.confirmPredictions(cap.Header.Tick, c.world)
+	c.world.RunSafe(func() { c.confirmPredictionsLocked(cap.Header.Tick) })
 	return nil
 }
 
-// confirmPredictions settles the prediction ledger against the authority's world
-// as installed in authority, which is this world after a direct install and the
-// staging world before a projection re-derives this instance's own predictions.
-func (c *Corrector) confirmPredictions(tick uint64, authority *engine.World) {
-	c.world.RunSafe(func() { c.confirmPredictionsLocked(tick, authority) })
-}
-
-// confirmPredictionsLocked is confirmPredictions under the caller's lock.
-func (c *Corrector) confirmPredictionsLocked(tick uint64, authority *engine.World) {
-	c.world.ConfirmPredictedDeaths(tick, authority)
+// confirmPredictionsLocked settles the prediction ledger against this world, which is the
+// authority's at tick. Caller MUST hold updateMutex.
+func (c *Corrector) confirmPredictionsLocked(tick uint64) {
+	c.world.ConfirmPredictedDeaths(tick, c.world)()
 }
 
 // installShared writes a capture whose identity has already been established, by

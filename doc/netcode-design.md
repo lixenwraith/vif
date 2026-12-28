@@ -161,9 +161,11 @@ round rate is its fastest peer's:
    does, once a convergence floor, its pages answering the indexes between. A relay
    cannot author one, so it answers `MsgStateUnserved`, as it does for a tick it
    does not retain, and asks its own source for a whole world in its next answer,
-   which reaches the receiver through it. A panic as a body is resolved or a capture
-   staged is that correction's refusal too, its staging world thrown away; a commit
-   has no such net, since it settles the live world's predictions and then writes it.
+   which reaches the receiver through it. A panic over what a peer sent is that input's
+   refusal too, counted as its other refusals are: a request as it is read or its repair
+   built, a repair as it is read or spliced, a body as it is resolved, a capture as it is
+   staged or projected, its staging world thrown away. The live world's write has no such
+   net.
 
 The environment is a declared system-state carrier. A capture therefore includes
 each wind field's force, normalized direction, form and remaining duration, and the

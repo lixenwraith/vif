@@ -139,7 +139,7 @@ func (c *Corrector) AdoptAuthority(h snapshot.CaptureHeader) {
 			at, j := c.run.Position(), c.world.Resources.Event.Queue.Journal()
 			j.Capture(event.JournalCapture{JSeq: j.Mark(), Run: at.Run, Tick: at.Tick, Boundary: at.Boundary, Settled: settled})
 		}
-		c.confirmPredictionsLocked(h.Tick, c.world)
+		c.confirmPredictionsLocked(h.Tick)
 		c.telemetry.InstallTick.Store(int64(h.Tick))
 	})
 }

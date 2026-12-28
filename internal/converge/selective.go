@@ -283,7 +283,10 @@ func (c *Corrections) serveRequests() {
 // cannot be built or would not be worth building.
 func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 	m := c.tel
-	req, err := snapshot.DecodeCorrectionRequest(pending.body)
+	req, err := func() (req snapshot.CorrectionRequest, err error) {
+		defer c.refusePanic("correction request", pending.from, &err)
+		return snapshot.DecodeCorrectionRequest(pending.body)
+	}()
 	if err != nil {
 		m.ShardsRefused.Add(1)
 		if c.log.On("converge", vlog.LevelDebug) {
@@ -398,8 +401,10 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 		return
 	}
 	m.ShardsRequested.Add(int64(countRequestedPages(req)))
-	set, pages, err := snapshot.BuildShardSet(held.index, req)
-	c.publishMu.Unlock()
+	set, pages, err := func() (snapshot.CorrectionShardSet, int, error) {
+		defer c.publishMu.Unlock()
+		return c.buildRepair(held.index, req, pending.from)
+	}()
 	if err == nil && pages == 0 {
 		// The roots differed and no page did: the two hold different sections or
 		// identities, which no page repairs.
@@ -441,6 +446,13 @@ func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
 			"peer", pending.from, "tick", req.Tick, "pages", pages, "bytes", len(body),
 			"sections", requestedSections(req))
 	}
+}
+
+// buildRepair is the repair req, off from, asks of a retained index; a panic over what it
+// names is its refusal.
+func (c *Corrections) buildRepair(index *snapshot.Manifest, req snapshot.CorrectionRequest, from uint32) (set snapshot.CorrectionShardSet, pages int, err error) {
+	defer c.refusePanic("correction request", from, &err)
+	return snapshot.BuildShardSet(index, req)
 }
 
 // widen drops one peer out of the selective exchange for the next few
@@ -956,13 +968,16 @@ func (c *Corrections) takeAwaiting(tick uint64) *awaitingRepair {
 
 // applyRepair validates and installs one shard set. Nothing is written until the
 // whole set has passed validation and the repaired capture has reproduced the set's
-// root; a failure at either point leaves the awaited state untouched and asks for a
-// keyframe, the one answer that cannot fail the same way.
+// root; a failure at either point, a panic over it included, asks for a keyframe, the
+// one answer that cannot fail the same way.
 func (c *Corrections) applyRepair(body []byte) {
 	m := c.tel
 	m.ShardBytesRecv.Add(int64(len(body)))
 
-	set, err := snapshot.DecodeShardSet(body)
+	set, err := func() (set snapshot.CorrectionShardSet, err error) {
+		defer c.refusePanic("repair", 0, &err)
+		return snapshot.DecodeShardSet(body)
+	}()
 	if err != nil {
 		m.ShardsRefused.Add(1)
 		if c.log.On("converge", vlog.LevelDebug) {
@@ -987,23 +1002,23 @@ func (c *Corrections) applyRepair(body []byte) {
 		}
 		return
 	}
-	if err := snapshot.ValidateShardSet(set, awaiting.tick, awaiting.manifest.Authority, awaiting.manifest.Root, awaiting.manifest.Header); err != nil {
-		m.ProofFailures.Add(1)
-		m.ShardsRefused.Add(1)
-		c.log.Warn("converge", "msg", "repair failed its proof", "error", err.Error())
-		c.requestKeyframe(awaiting.from, awaiting.manifest)
-		return
-	}
 
-	// The splice runs on a copy, so a failure past this point leaves the awaited
-	// capture exactly as it was rather than half-repaired.
+	// The splice runs on a copy, so a failure leaves the awaited capture as it was. The index
+	// is rebuilt in place, so one a failure leaves half rebuilt goes with this entry, which
+	// alone holds it.
 	repaired := awaiting.capture
 	index := awaiting.index
-	rep, err := snapshot.ApplyShardSet(&repaired, index, set)
+	rep, err := func() (rep snapshot.ShardRepair, err error) {
+		defer c.refusePanic("repair", awaiting.from, &err)
+		if err := snapshot.ValidateShardSet(set, awaiting.tick, awaiting.manifest.Authority, awaiting.manifest.Root, awaiting.manifest.Header); err != nil {
+			return rep, err
+		}
+		return snapshot.ApplyShardSet(&repaired, index, set)
+	}()
 	if err != nil {
 		m.ProofFailures.Add(1)
 		m.ShardsRefused.Add(1)
-		c.log.Warn("converge", "msg", "repair did not verify", "error", err.Error())
+		c.log.Warn("converge", "msg", "repair failed its proof", "error", err.Error())
 		c.requestKeyframe(awaiting.from, awaiting.manifest)
 		return
 	}

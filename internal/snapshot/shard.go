@@ -443,8 +443,8 @@ func ValidateShardSet(set CorrectionShardSet, tick uint64, authority uint32, roo
 }
 
 // ApplyShardSet splices a validated set into the receiver's own capture and proves
-// the result by the root, which is order-independent. mine is modified in place and
-// is the receiver's to discard on failure. The header is the authority's, less its
+// the result by the root, which is order-independent. mine and index are written in place
+// and are the receiver's to discard on failure. The header is the authority's, less its
 // integrity: the reconstruction is a world equal to the sender's rather than a copy
 // of its capture's bytes, so no capture hash describes it and none is computed.
 func ApplyShardSet(mine *SharedCapture, index *Manifest, set CorrectionShardSet) (ShardRepair, error) {

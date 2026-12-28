@@ -301,7 +301,8 @@ the others' and the barrier-bound ones still are.
 The whole commit — projection and write — runs under the live world lock, so no
 live tick can land between the tick the projection reached and the write. The write
 compares the staging world's stores against the live ones where they stand and
-moves the cells that differ; neither world is captured for it.
+moves the cells that differ; neither world is captured for it. A projection that panics
+refuses its capture with nothing of the live world moved, and the staging world goes.
 
 The staging world's `Config` is written out field by field (`App.newStagingApp`),
 and a field left out takes its default, so it names what decides the simulation and
@@ -349,8 +350,9 @@ The bridge is therefore phased. A Shared-domain `EventSpeciesKilled` raised whil
 `World.PredictsShared` — a live session in which somebody else authors — is stamped
 `event.PhasePredicted` and its payload entered in a ledger keyed by the dying
 entity. Recording is idempotent, so a re-derivation after a rollback adds nothing.
-An install settles the ledger against the authority's world as installed, before
-the projection re-derives over it, and leaves alone a death the capture predates.
+An install reads the ledger's answers off the authority's world as installed, before
+the projection re-derives over it, settles the ledger by them once the projection
+stands, and leaves alone a death the capture predates.
 An entity the authority does not have is proved dead and raised once as
 `EventSpeciesKillConfirmed`, and one the authority still holds a convergence floor
 later is dropped as the misprediction it was. So is one past the authority's shared

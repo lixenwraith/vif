@@ -1215,6 +1215,9 @@ func (c *Corrections) applyBodies() {
 		}
 		if err != nil {
 			c.tel.Refused.Add(1)
+			if errors.Is(err, errPanicked) {
+				c.wantAnother()
+			}
 			if c.log.On("converge", vlog.LevelDebug) {
 				c.log.Debug("converge", "msg", "correction refused", "error", err.Error())
 			}
@@ -1285,20 +1288,27 @@ func (c *Corrections) drainTransport() { c.inst.DrainOffTick() }
 // it is on its way, so the body waits rather than being refused.
 var errRunAhead = errors.New("correction describes the run after this one")
 
+// errPanicked marks what a peer sent that panicked its reader rather than failing a check.
+var errPanicked = errors.New("panicked its reader")
+
+// refusePanic is deferred over one read of a peer's bytes, from being 0 where they no longer
+// say whose: a panic in it is that input's refusal, said with its stack and left in err as
+// the reader's own error would be.
+func (c *Corrections) refusePanic(what string, from uint32, err *error) {
+	if p := recover(); p != nil {
+		c.log.Error("converge", "msg", what+" panicked its reader", "peer", from,
+			"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		*err = fmt.Errorf("%s %w: %v", what, errPanicked, p)
+	}
+}
+
 // resolve turns one correction body into a whole capture proved by its own integrity
 // hash, reconstructing a delta against the baseline this instance holds, so a corrupt
 // keyframe or a delta applied to the wrong baseline is refused rather than installed as a
 // world nobody has. One that panics what reads it is refused too, with nothing written
-// here yet, and a whole world asked for.
+// here yet.
 func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			c.log.Error("converge", "msg", "correction body panicked its reader", "peer", r.from,
-				"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
-			c.wantAnother()
-			cap, err = snapshot.SharedCapture{}, fmt.Errorf("correction body panicked its reader: %v", p)
-		}
-	}()
+	defer c.refusePanic("correction body", r.from, &err)
 	kind, full, delta, err := snapshot.DecodeCorrection(r.body)
 	if err != nil {
 		return snapshot.SharedCapture{}, err

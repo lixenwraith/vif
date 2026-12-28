@@ -304,7 +304,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | Key | Meaning |
 |---|---|
 | `snapshot.bytes`, `snapshot.capture_us`, `snapshot.encode_us` (int) | The last shared-world capture this instance read: its encoded length, its cost under the world lock (the one stall a join is allowed), and its encoding cost outside the lock |
-| `snapshot.stage_us`, `snapshot.commit_us`, `snapshot.project_us`, `snapshot.write_us`, `snapshot.install_tick`, `snapshot.catch_up_ticks` (int) | The last install: staging cost, commit cost and its two parts under the live lock (the ticks the staging world simulated, then the comparison of its stores against the live ones in place and the write), the tick it described, and the ticks simulated afterwards to close the gap |
+| `snapshot.stage_us`, `snapshot.commit_us`, `snapshot.project_us`, `snapshot.write_us`, `snapshot.install_tick`, `snapshot.catch_up_ticks` (int) | The last install: staging cost, commit cost and its two parts under the live lock (the projection, its preparation included, then the comparison of its stores against the live ones in place and the write), the tick it described, and the ticks simulated afterwards to close the gap |
 | `snapshot.keyframes` (int) | Whole captures this host made, for a join, the keyframe cadence or a peer's request |
 | `snapshot.corrections_sent`, `snapshot.correction_bytes_sent` (int) | Corrections broadcast, keyframes and deltas together, and their total size |
 | `snapshot.corrections_applied` (int) | Corrections this instance installed |
@@ -328,7 +328,7 @@ These patterns account for most keys. The [key notes](#key-notes) cover individu
 | `snapshot.shards_{requested,sent,received,refused,applied}` (int) | Pages a receiver asked about, pages returned because they differed, pages arrived, one for each repair that did not verify or answered nothing awaited, each request refused, each chunk or unserved notice that came with no repair awaited off its link, each chunk its assembly refused and each repair the link would not take, and pages spliced into a capture whose root then verified |
 | `snapshot.shard_bytes_sent`, `snapshot.shard_bytes_received`, `snapshot.request_bytes` (int) | Repair cost per peer from each end, and what this instance's own answers to indexes cost; a holder's sent figures include the in-process links of its own seats |
 | `snapshot.{pages,entities,cells}_repaired` (int), `snapshot.repair_sections` (string) | Pages a verified repair replaced, the distinct entities behind them and the rows it wrote, and the sections the last one moved, which the debug record `repair rows` names row by row |
-| `snapshot.proof_failures` (int) | Repairs whose rows or result did not reproduce their declared hash. Nothing was written |
+| `snapshot.proof_failures` (int) | Repairs whose rows or result did not reproduce their declared hash, or panicked as they were checked. Nothing was written |
 | `snapshot.baseline_refusals` (int) | Indexes or repairs describing a run, session or baseline this instance does not hold, and an index that does not read, came on a link that is not the way up, or names a tick this instance has proved past, one past `NetworkSystem.Horizon` or one further behind than `SnapshotProjectTicks` |
 | `snapshot.keyframe_fallbacks` (int) | Times the exchange gave up and a whole world was sent or asked for |
 | `snapshot.relay_retained` (int) | Authoritative records held for a neighbor to ask about. An index enters the ring only once its capture is provably the authority's |

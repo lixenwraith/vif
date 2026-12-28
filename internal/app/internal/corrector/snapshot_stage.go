@@ -56,8 +56,8 @@ func (c *Corrector) stageProved(cap snapshot.SharedCapture) (*StagedInstall, err
 // own, and for a join the one this instance holds, whatever the session counts.
 func (c *Corrector) stage(cap snapshot.SharedCapture, run uint64, verify func(snapshot.SharedCapture) error) (st *StagedInstall, err error) {
 	// A panic in here is the capture's refusal: nothing of the live world is written before
-	// Commit, which has no such net, and the staging one, half written by then, goes. Its
-	// lock went with the panic (World.RunSafe).
+	// Commit's write, which has no such net, and the staging one, half written by then, goes.
+	// Its lock went with the panic (World.RunSafe).
 	defer func() {
 		if p := recover(); p != nil {
 			c.log.Error("converge", "msg", "capture panicked its staging", "tick", cap.Header.Tick,
@@ -116,6 +116,7 @@ func (s *StagedInstall) StagingWorld() Staging { return s.staging }
 // instance's owner-authored values and what it applied since, simulated to the
 // present — and writes what the projection moves (multi-player.md §3.3). The live
 // lock is held throughout: a tick landing between projection and write would be lost.
+// A capture that panics its projection is refused with nothing of the live world moved.
 func (s *StagedInstall) Commit() error {
 	switch {
 	case s.committed:
@@ -155,9 +156,10 @@ func (s *StagedInstall) Commit() error {
 		journal = live.world.Resources.Event.Queue.Journal()
 		place, mark, participant = live.run.Position(), journal.Mark(), live.world.LocalParticipant()
 
-		// The ledger is settled against the authority's world as installed, before
-		// the projection re-derives this instance's own predictions over it.
-		live.confirmPredictionsLocked(header.Tick, sg.world)
+		// The ledger's answers are read off the authority's world as installed, before the
+		// projection re-derives this instance's own predictions over it, and raised once
+		// that stands.
+		confirm := live.world.ConfirmPredictedDeaths(header.Tick, sg.world)
 
 		// A capture ahead of the clock is adopted at its own tick: the buffer holds
 		// one within NetworkHoldTicks, so reaching here ahead is a join or a jump. One
@@ -166,13 +168,11 @@ func (s *StagedInstall) Commit() error {
 		if at > tick {
 			behind, tick = at-tick, at
 		}
-		live.prepareProjectionLocked(sg)
-		live.feedProjectionLocked(sg, header)
 		projecting := time.Now() // [wall] telemetry only
-		staging.Tick(int(behind))
-		// What the live world settled after its last completed tick — a copy the
-		// queue published at once, a record the authority received late — is due now.
-		sg.receiveDue(tick + 1)
+		if err = s.projectLocked(tick, behind); err != nil {
+			return
+		}
+		confirm()
 		writing := time.Now() // [wall] telemetry only
 		projectDur = writing.Sub(projecting)
 
@@ -192,6 +192,11 @@ func (s *StagedInstall) Commit() error {
 		m.ProjectUS.Store(projectDur.Microseconds())
 		m.WriteUS.Store(writeDur.Microseconds())
 	})
+	if s.discarded {
+		s.release()
+		live.DiscardStaging() // off the live lock, which stagingWorld takes under stageMu
+		return fmt.Errorf("commit a staged capture: %w", err)
+	}
 	var journalErr error
 	if err == nil && journal != nil {
 		// The written rows are hashed where they stand, before the staging world's
@@ -224,6 +229,28 @@ func (s *StagedInstall) Commit() error {
 		"correction_entries", s.difference.Entries,
 		"correction_entities", s.difference.Entities,
 		"correction_cells", s.difference.CellShift)
+	return nil
+}
+
+// projectLocked simulates the staged world the ticks it is behind, to tick, as this
+// instance's predictor. A panic in here is the capture's refusal, as in its staging: nothing
+// of the live world is written yet, and the staging one, half simulated, is for discarding.
+// Caller MUST hold the live world's updateMutex.
+func (s *StagedInstall) projectLocked(tick, behind uint64) (err error) {
+	live, sg, header := s.live, s.staging.Corrector(), s.capture.Header
+	defer func() {
+		if p := recover(); p != nil {
+			live.log.Error("converge", "msg", "capture panicked its projection", "tick", header.Tick,
+				"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			s.discarded, err = true, fmt.Errorf("capture panicked its projection: %v", p)
+		}
+	}()
+	live.prepareProjectionLocked(sg)
+	live.feedProjectionLocked(sg, header)
+	s.staging.Tick(int(behind))
+	// What the live world settled after its last completed tick — a copy the
+	// queue published at once, a record the authority received late — is due now.
+	sg.receiveDue(tick + 1)
 	return nil
 }
 

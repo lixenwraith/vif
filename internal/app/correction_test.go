@@ -354,6 +354,78 @@ func TestStagingWorldIsBuiltOnceAndReused(t *testing.T) {
 	}
 }
 
+// TestACaptureThatBreaksItsProjectionIsRefused: a panic as a staged capture is simulated to
+// the present is that capture's refusal, counted once with a whole world asked for: the live
+// world stands as it was, both deaths it holds unproved still held, and the world that broke
+// goes. The capture is taken again in a world of its own and pays the death it proves, not
+// the one its projection alone derives.
+func TestACaptureThatBreaksItsProjectionIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
+	deliverCorrection(t, host, []*App{guest}, advance)
+	advance()
+	for _, a := range []*App{host, guest} {
+		a.World().RunSafe(func() {
+			w := a.World()
+			died, dies := w.CreateEntity(core.DomainShared), w.CreateEntity(core.DomainShared)
+			w.DestroyEntity(died)
+			w.Components.Combat.SetComponent(dies, component.CombatComponent{HitPoints: 1})
+			w.Components.Death.SetComponent(dies, component.DeathComponent{}) // as the next tick runs
+			if a == guest {
+				for _, e := range []core.Entity{died, dies} {
+					w.PushEventFull(event.EventSpeciesKilled, &event.SpeciesKilledPayload{Entity: e}, event.OriginSystem, core.DomainShared)
+				}
+			}
+		})
+	}
+	guest.Settle()
+	cap := mustCaptureShared(t, host)
+	advance() // what the capture is projected over
+	paid := 0
+	guest.SetDispatchTap(func(ev event.GameEvent) {
+		if ev.Type == event.EventSpeciesKillConfirmed {
+			paid++
+		}
+	})
+	defer guest.SetDispatchTap(nil)
+	staging := func() *App {
+		staged, err := guest.StageShared(cap)
+		if err != nil {
+			t.Fatalf("stage: %v", err)
+		}
+		defer staged.Discard()
+		return stagingOf(staged)
+	}
+
+	broken := staging()
+	broken.SetDispatchTap(func(event.GameEvent) { panic("criterion") })
+	if staging() != broken {
+		t.Fatal("the world broke as the capture was staged, short of its projection")
+	}
+	before, at, refused := guest.SnapshotShared(), guest.Position(), statOf(guest, "snapshot.corrections_refused")
+	guest.corrections.Receive(1, mustEncodeCorrection(t, cap))
+	guest.ApplyPendingCorrections()
+	if got := statOf(guest, "snapshot.corrections_refused") - refused; got != 1 || !guest.corrections.Selective().Keyframe {
+		t.Fatalf("a correction whose projection panicked was refused %d times, a whole world wanted %t, want once and so", got, guest.corrections.Selective().Keyframe)
+	}
+	if idx, want, got, differs := snapshot.FirstDiff(before, guest.SnapshotShared()); differs || guest.Position() != at {
+		t.Fatalf("a correction whose projection panicked moved the live world, line %d\n  before: %s\n  after:  %s", idx, want, got)
+	}
+	guest.Settle()
+	if held := statOf(guest, "snapshot.predictions_pending"); paid != 0 || held != 2 {
+		t.Fatalf("a correction whose projection panicked paid %d deaths and left %d held, want none and both", paid, held)
+	}
+	if staging() == broken {
+		t.Fatal("the staging world a projection broke was used again")
+	}
+
+	installCorrection(t, guest, cap)
+	guest.Settle()
+	if held := statOf(guest, "snapshot.predictions_pending"); paid != 1 || held != 1 {
+		t.Fatalf("the capture taken again paid %d deaths and left %d held, want the one it proves and the one it does not", paid, held)
+	}
+}
+
 // TestReconcileMatchesAFullInstall is what lets a commit stop being a second full
 // write. A correction moves the live world onto the capture instead of clearing and
 // re-inserting it, and the only thing that makes that safe is that the two produce
