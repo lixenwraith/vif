@@ -646,7 +646,9 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 		}
 		m.tunnelMu.Unlock()
 		m.sessionMu.Lock()
-		req.Door = m.doorVerifierLocked()
+		if m.door != nil || m.cfg.Passphrase == "" { // else the next run derives its own, off this lock
+			req.Door = m.doorVerifierLocked()
+		}
 		m.sessionMu.Unlock()
 	}
 	if !m.run.ReplaceWith(req) {

@@ -994,6 +994,28 @@ func TestADoorReopenedWithoutItsPhraseKeepsItsGate(t *testing.T) {
 	}
 }
 
+// TestAScenarioChangeDerivesNoCredential: a run whose session has yet to ask its phrase
+// at a door is rebuilt with the phrase alone, since the command runs under the world
+// lock: what no door took, the next run's derives as it opens.
+func TestAScenarioChangeDerivesNoCredential(t *testing.T) {
+	// Not parallel: a real socket against wall-clock deadlines.
+	root := t.TempDir()
+	writeScenario(t, root, "other", "A scenario this root holds.")
+	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: 80, Height: 24, Resources: resource.Options{Dir: root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	tickUntilCursor(t, a)
+	exGated(t, a, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	leaveAs(t, a)                                       // into a session of its own with no door
+	a.World().RunSafe(func() { a.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
+	said := ex(a, "n other")
+	if req := a.restart.Load(); req == nil || req.Passphrase != doorPhrase || req.Door != nil {
+		t.Fatalf("the scenario change, %q, asked for %+v; want the phrase carried and no credential", said, req)
+	}
+}
+
 // TestBotsAreSeatedInAGatedSession: a run's bots take their seats over a stream
 // of its own, which is no door and asks them no passphrase: the host's, and a
 // guest's through the guest.
