@@ -418,11 +418,13 @@ and spends that one's election alone; one no sweep elected is refused, but a pai
 
 Personal causes remain distinct. Separate participant-owned drain collisions may
 each produce their own swarm request, as fast as the cursor's drains can fuse and no
-faster: a pair's swarm that lands puts its share of a drain's materialize on the cursor's
-`TimerCooldown`, a whole population's coming to one materialize, and one that would leave
-more there than that and a crossing's horizon (`NetworkApplyHorizonTicks`, whose landings
-may apply in one tick) is refused (`landsFusion`). `FuseSystem` settles each landing once,
-ahead of the species' own systems (`settleLanding`).
+faster, a drain taken to stand again no sooner than its style's materialize
+(`SpawnTypeDrain`), whatever brings it: a pair's swarm that lands puts its share of that
+on the cursor's `TimerCooldown`, a whole population's coming to the whole of it, and one
+that would leave more there than that and a crossing's horizon
+(`NetworkApplyHorizonTicks`, whose landings may apply in one tick) is refused
+(`landsFusion`). `FuseSystem` settles each landing once, ahead of the species' own
+systems (`settleLanding`).
 
 What a Shared request does to Shared state may turn only on what every instance
 holds alike: an election or a guard that one instance alone sees decides nothing
@@ -793,10 +795,12 @@ one bot without removing its holder; a guest may remove its own bots.
 When the authority goes, every survivor walks the same succession list: the
 chain's independent participants still playing, in join order, a bot never among
 them. Candidate *k* takes term *T + k* only in its turn, a succession window after
-the one above it, and a receiver refuses a record whose authority its own list does
-not put at that term. A guest whose own link dropped redials its host first. A
-survivor follows the first host it reaches, which keeps the places its group lost as
-Wraiths; one that reaches none continues as an explicit local fork.
+the one above it, and a receiver refuses a record whose authority is not the candidate
+for that term on a list it reads for itself
+([Multi-player §5.1](multi-player.md#51-succession)). A guest whose own link dropped
+redials its host first. A survivor follows the first host it reaches, which keeps the
+places its group lost as Wraiths; one that reaches none continues as an explicit local
+fork.
 
 The one instance that departs a participant without a crossing is a fork with no
 link left. Nothing there can produce or receive one, so it departs every cursor it

@@ -1177,7 +1177,8 @@ own tick, and the run-level facts: `network.fork`, set when this instance is a l
 continuation rather than part of a session; `network.host_lost`, raised when a guest
 loses its link to the authority or a succession ends as a fork, which draws `Host lost`
 unless `Migrating` stands over it; both clear once a handoff is adopted or the run
-opens a session of its own; `network.relay_lost`, which draws `Relay lost` over it
+opens a session of its own, and the second as a walk finds the lost authority alive;
+`network.relay_lost`, which draws `Relay lost` over it
 while a run has no path to its authority, its relay gone, and has heard nothing of its
 host; and `network.migrating`, which draws `Migrating` over it while a succession is
 open in a session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is

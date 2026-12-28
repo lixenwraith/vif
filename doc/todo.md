@@ -1485,6 +1485,20 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
+### Take in the drains a cursor asked for alone
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/system/drain.go` (`DrainSystem`)
+- Guide: [Domain model D-16](domain-design.md#d-16--shared-triggers-elect-one-causal-player)
+
+`DrainSystem` takes any drain-style materialize that ends while its count is short: a
+scenario's own, at a shorter `duration_ms`, and one left in flight by a pause that cleared
+its pending spawns. Either way drains come back sooner than their style's materialize, and
+the pairs they fuse past the bound of a hosted participant are refused where a run alone
+stands them. No shipped scenario does it. Closes with the system counting its materializes
+in flight and taking only a completion it queued.
+
 ### Tell a loss notice from the membership report of its term
 
 - Priority: P2
@@ -1498,6 +1512,18 @@ survivor sent as it joined stands for the notice it sends as that host goes, whi
 passed over as read. Whoever is behind that survivor opens no walk on its word, and a
 candidate there takes no turn, until a record or the relay's own going reaches it. Closes
 with the two read apart, and the walk's tests losing a second host behind a relay.
+
+### Hold an offer's and a record's chain to what a published list is held to
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/network/authority.go` (`listsFit`, `HandoffRecord.Validate`),
+  `internal/network/session.go` (`SessionOffer`)
+- Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate)
+
+A published list is taken only where each entry names one participant, once, at an address
+a dial can use (`SuccessionChain.Valid`). The chain an offer or a handoff record carries is
+adopted whole. Closes with `Valid` asked of both where their other lists are (`listsFit`).
 
 ### Close what a relayed player's departure still leaves open
 
