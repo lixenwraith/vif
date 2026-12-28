@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -904,8 +905,8 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 
 // TestAPhrasesKeysAreForgottenByTheLastToHoldThem: the keys a run's dials derived of its
 // phrase go on to the run built next under it, a dial of that run's that fails and is
-// made again included, and are forgotten by a run nobody replaces and by a join that
-// fails for good.
+// made again included, a launch's too, and are forgotten by a run nobody replaces and by
+// a join that fails for good.
 func TestAPhrasesKeysAreForgottenByTheLastToHoldThem(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host := gatedHost(t)
@@ -954,6 +955,19 @@ func TestAPhrasesKeysAreForgottenByTheLastToHoldThem(t *testing.T) {
 		t.Fatalf("a seat asking for a place that waits nowhere: %v", err)
 	}
 	kept("a dial that is made again", keys, true)
+	launched := next
+	launched.Membership.PhraseKeys = nil // as a command line leaves it, its first dial refused that place
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	again, err := openRun(launched, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	runtime.ReadMemStats(&after)
+	if n := after.NumForcedGC - before.NumForcedGC; n != 1 { // one a derivation (finishPassphrase)
+		t.Fatalf("a launch's two dials derived its phrase's keys %d times, want once", n)
+	}
 	next.Membership.JoinAddress = freeAddress(t)
 	if _, err := openRun(next, false); err == nil {
 		t.Fatal("a join of nobody's address opened a run")
