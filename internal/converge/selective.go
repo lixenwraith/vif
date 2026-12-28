@@ -745,6 +745,11 @@ func (c *Corrections) TickClosed(tick uint64) {
 		c.signal()
 		return
 	}
+	c.installedMu.Lock()
+	if c.haveProved { // under a hold, which this tick says has ended
+		c.lastProved, c.haveProved = snapshot.SharedCapture{}, false
+	}
+	c.installedMu.Unlock()
 	c.selectiveMu.Lock()
 	wanted := slices.Contains(c.selective.want, tick)
 	if wanted {

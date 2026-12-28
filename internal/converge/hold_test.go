@@ -15,8 +15,8 @@ import (
 // TestAHeldSessionGatesAtItsTick: a join that meets a hold is handed the held tick's
 // world rather than waiting for a lead the session never reaches: the host's
 // keyframe is taken at that tick, the hold's tick goes out to every link once so a
-// relay proves it, and a relay hands the world it proved there to a join waiting for
-// a lead as to one arriving after the proof; a running session keeps no such world.
+// relay proves it, and a relay hands the world it proved there to a join waiting for a
+// lead or arriving after, whatever tick it had run to; a running session keeps none.
 func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 	t.Parallel()
 	deadline := func() time.Time { return time.Now().Add(5 * time.Second) }
@@ -146,6 +146,53 @@ func TestAHeldSessionGatesAtItsTick(t *testing.T) {
 		relay.c.offerProved(cap)
 		if _, _, err := relay.c.ProvedWorld(run, at, time.Now().Add(50*time.Millisecond)); err == nil {
 			t.Fatal("a running session kept a proved world for a join that came after it")
+		}
+	})
+	t.Run("a relay that ran past the held tick", func(t *testing.T) {
+		t.Parallel()
+		relay := session(t, 2, [][2]int{{1, 2}})[1]
+		held := relay.world.world
+		held.Header.Held, held.Header.Rate = true, engine.ScaleLadder[0]
+		running := held
+		running.Header.Held = false
+		run, at := relay.world.Position().Run, held.Header.Tick
+		relay.world.advance(1)
+		relay.world.setHeld(true)
+		ask := func(wait time.Duration) (cap snapshot.SharedCapture, err error) {
+			body, _, err := relay.c.ProvedWorld(run, at+1, time.Now().Add(wait))
+			if err != nil {
+				return cap, err
+			}
+			return snapshot.DecodeCapture(body)
+		}
+		relay.c.offerProved(running)
+		if _, err := ask(50 * time.Millisecond); err == nil {
+			t.Fatal("a join was handed a world short of the relay's tick that does not say it stood held")
+		}
+		waiting := make(chan error, 1)
+		go func() {
+			_, err := ask(5 * time.Second)
+			waiting <- err
+		}()
+		time.Sleep(20 * time.Millisecond)
+		relay.c.offerProved(held)
+		if err := <-waiting; err != nil {
+			t.Fatalf("a join waiting as the held tick was proved: %v", err)
+		}
+		// The header is the authority's, whatever the relay's own clock says
+		if got, err := ask(5 * time.Second); err != nil || got.Header.Tick != at || !got.Header.Held || got.Header.Rate != held.Header.Rate {
+			t.Fatalf("a join arriving after the proof was handed tick %d, held %t at %sx (%v), want the host's: %d, held at %sx",
+				got.Header.Tick, got.Header.Held, got.Header.Rate, err, at, held.Header.Rate)
+		}
+		relay.world.setHeld(false)
+		if _, err := ask(50 * time.Millisecond); err == nil {
+			t.Fatal("a join was handed the held tick's world with the session going on")
+		}
+		relay.world.advance(1)
+		relay.c.TickClosed(relay.world.Position().Tick)
+		relay.world.setHeld(true)
+		if _, err := ask(50 * time.Millisecond); err == nil {
+			t.Fatal("a join under the next hold was handed the world of the last")
 		}
 	})
 }

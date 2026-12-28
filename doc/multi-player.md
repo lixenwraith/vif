@@ -548,10 +548,10 @@ host sends the held tick's round once, whatever its schedule said
 survivor that joins its term under the hold (`Corrections.owesRound`). That round's
 header says the hold, to a guest that lost the crossing (§3.2); no body carries the
 clock, so an install leaves a hold or a rate scheduled at or before its tick to apply.
-A hold whose tick a guest
-has reached lands between two ticks, settled at once (`landLateHold`): one whose
-crossing came late where it found the guest, one the held round carried the guest
-to at the held tick, each before that round's proof is kept. A guest that ran
+A hold whose tick a guest has reached lands between two ticks, settled at once
+(`landLateHold`): one whose crossing came late, or was lost, where it found the guest,
+one the held round carried the guest to at the held tick, each before that round's proof
+is kept. A guest that ran
 further stands that far past its host and resumes on the host's first epoch past
 its own tick. A hold its host has produced past has ended, and goes.
 
@@ -580,14 +580,17 @@ scenario's own reset carries no `Wait`.
 
 A joiner admitted to a held session lands held. Its gate captures the held tick
 itself, since a held session never reaches the playout lead past it, and sends
-after the world the crossings still scheduled past that tick
+after the world what crossed to apply past that tick
 (`NetworkSystem.PendingAfter`), which a capture there does not contain; the
 offer's `Held` holds the joiner at the world it installed. A relay's gate does the
 same with the world it proved at the held tick (`Corrections.ProvedWorld`), kept
-while the hold stands for a join that arrives after the proof. A hold that lands
-while a gate waits for its lead ends the wait at the held tick (`KeyframeAt`,
-`ProvedWorld`), and one that ends while the held world is read starts the gate over,
-running (`Membership.gateJoiner`). A journal records the hold with the world the
+while the hold stands for a join that arrives after the proof. A hold that reached the
+relay late found it past that tick, and the proof serves all the same, since its header
+says the world stood held (`Corrections.serves`), with what the relay has applied since.
+A hold that lands while a gate waits for its lead ends the wait at the held tick
+(`KeyframeAt`, `ProvedWorld`), and one that ends while the held world is read starts the
+gate over, running, until its join's deadline (`Membership.gateJoiner`): a relay past the
+held tick reads as held until its host is past it too. A journal records the hold with the world the
 join installed (`JournalCapture.Held`, `Start`), so a replay holds there as the run
 did, and the resume the run recorded ends it there. A joiner admitted while
 its host's new game waits for the host's press is held as a start

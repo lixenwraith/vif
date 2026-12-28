@@ -1589,9 +1589,10 @@ type NetworkResource struct {
 	// must not block.
 	OnTickClosed func(completedTick uint64)
 
-	// OnAuthorityAhead reports an epoch the authority produced past this instance's
-	// own tick, or a tick a viewer's feed closed past its own: what ends a hold, since
-	// a host that resumed sends one. Called under the world lock; it must not block.
+	// OnAuthorityAhead reports an epoch the authority produced past this instance's own
+	// tick, its word that a later run is under way, or a tick a viewer's feed closed past its
+	// own: what ends a hold, since a host that resumed sends one. Called under the world
+	// lock; it must not block.
 	OnAuthorityAhead func()
 
 	// Feed is where the authority copies what it commits while an audience watches,

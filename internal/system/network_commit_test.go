@@ -2632,8 +2632,9 @@ func TestALinkLetGoIsNoWayUp(t *testing.T) {
 
 // TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt: a held session stands at one tick
 // with crossings still due after it, which a joiner given that world never heard.
-// They go to it as the committed epochs they went out in; an own crossing not yet
-// sent goes out in its own epoch, and a void one applies nothing.
+// They go to it as the committed epochs they went out in, what a relay past that tick
+// has applied since among them; an own crossing not yet sent goes out in its own epoch,
+// and a void one applies nothing.
 func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -2683,6 +2684,35 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 		return a.source == b.source && a.produced == b.produced && slices.Equal(a.applies, b.applies)
 	}) {
 		t.Fatalf("a joiner at tick 100 is sent %+v, want %+v", got, want)
+	}
+
+	// A relay a tick past its host as the hold reached it has some of that applied already
+	relay := sessionSystem(t, 2, 98, &linkedPort{peers: []uint32{1, 3}})
+	relay.Flush(98)
+	if !relay.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer}) {
+		t.Fatal("the barrier did not take the relay's own crossing") // of epoch 99, for the tick its lead gives it
+	}
+	at := uint64(99 + parameter.NetworkBarrierDelayTicks)
+	relay.scheduleCrossings(1, rawBatch(t, 1, 99, at-1, at, at+1))
+	for next := uint64(99); next <= at; next++ {
+		relay.Receive(next)
+		relay.world.Resources.Game.State.SetGameTicks(next)
+		relay.Flush(next)
+	}
+	sent := map[uint32][]uint64{}
+	for _, b := range relay.PendingAfter(at - 1) {
+		if b.ProducedTick != 99 {
+			t.Fatalf("participant %d's crossing goes out in epoch %d, want the one it came in, 99", b.Source, b.ProducedTick)
+		}
+		for _, f := range b.Frames {
+			sent[b.Source] = append(sent[b.Source], f.ApplyTick)
+		}
+	}
+	if !slices.Equal(sent[1], []uint64{at, at + 1}) || !slices.Equal(sent[2], []uint64{at}) {
+		t.Fatalf("a relay a tick past the held %d sends a joiner %v, want its host's for %d and %d and its own for %d", at-1, sent, at, at+1, at)
+	}
+	if !relay.AuthorityStandsAt(at-1) || relay.AuthorityStandsAt(98) {
+		t.Fatalf("the relay reads its host, its last epoch 99, as standing at %d %t and at 98 %t", at-1, relay.AuthorityStandsAt(at-1), relay.AuthorityStandsAt(98))
 	}
 }
 
@@ -2812,6 +2842,21 @@ func TestAHeaderSaysTheClockToWhoeverLostItAlone(t *testing.T) {
 				epoch(97, clockCrossing(t, 1, 99, normal))(s, c)
 				s.applyDue(100)
 			}},
+		{name: "a rate of a new game", h: snapshot.CaptureHeader{Run: 1, Tick: 4, Rate: twice},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) {
+				s.rateAt = 99
+				entersNext(s)
+			}, at: 4},
+		{name: "a hold a new game ran past before it was entered here", h: snapshot.CaptureHeader{Run: 1, Tick: 4, Held: true, Rate: normal},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) {
+				body, err := event.EncodeWireBatch(event.WireBatch{Run: 1, Term: 1, Source: 1, ProducedTick: 5, Committed: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.scheduleCrossings(1, body)
+				entersNext(s)
+			}},
+		{name: "a hold and a rate past its horizon", h: snapshot.CaptureHeader{Tick: 101 + parameter.NetworkApplyWindowTicks, Held: true, Rate: twice}},
 		{name: "a hold and a rate to a viewer", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: twice},
 			given: func(s *NetworkSystem, _ *engine.TimeControl) { s.world.Watch() }},
 		{name: "a hold and a rate to the authority", local: 1, h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: twice}},
@@ -2844,10 +2889,18 @@ func TestAHeaderSaysTheClockToWhoeverLostItAlone(t *testing.T) {
 	}
 }
 
+// entersNext resets s into the next game, as a reset's settle and Init do.
+func entersNext(s *NetworkSystem) {
+	s.world.Resources.Event.Queue.NextRun()
+	s.world.Resources.Game.State.SetGameTicks(0)
+	s.Init()
+}
+
 // TestAHeaderOfALaterGameEndsThisOne: a header that names a later game is its authority's
 // word that this one ended, as that game's first epoch is, and the only one where that game
 // waits for its host's start: the guest ends each game on the way to it by a reset of its
-// own, and the last of those waits too. A held guest goes on for it.
+// own, and the last of those waits too. A held guest goes on for it, and one that leaves
+// the session first ends no game of its own by it.
 func TestAHeaderOfALaterGameEndsThisOne(t *testing.T) {
 	t.Parallel()
 	guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
@@ -2877,6 +2930,13 @@ func TestAHeaderOfALaterGameEndsThisOne(t *testing.T) {
 	}
 	if !slices.Equal(waits, []bool{false, true}) {
 		t.Fatalf("the resets a guest two games behind made wait %v, want the last alone", waits)
+	}
+
+	left := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	left.HearAuthority(snapshot.CaptureHeader{Run: 2, Held: true, Start: true, Rate: engine.ScaleNormal}, clock)
+	left.LeaveSession()
+	if entersNext(left); left.aheadAt != 0 {
+		t.Fatal("a run that left the session goes on from its own next game by that one's word")
 	}
 }
 

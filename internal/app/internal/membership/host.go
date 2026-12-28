@@ -1743,7 +1743,7 @@ func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffe
 	var body []byte
 	var pending [][]byte
 	run := offer.Anchor.Anchor.Run
-	for again := true; ; again = false {
+	for {
 		at := m.run.Position()
 		minTick := at.Tick + parameter.NetworkBarrierDelayTicks
 		if held {
@@ -1769,10 +1769,15 @@ func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffe
 		if pending, err = m.pendingAt(at.Run, tick); err == nil {
 			break
 		}
-		if !again {
+		if !time.Now().Before(deadline) { // [wall] a link bound
+			err = joinBehind("%v", err)
+			port.Send(uint32(offer.Assigned), uint8(network.MsgJoinReply), network.RefusalReply(err))
 			return 0, 0, 0, err
 		}
-		held = false // the session resumed as its world was read
+		// The session resumed as its world was read: a relay past the held tick reads as held
+		// until its host is past it too, a tick or more on
+		held = false
+		time.Sleep(m.world.TickInterval()) // [wall]
 	}
 	// A hold standing for a new game's start waits for its host's press, which the
 	// joiner waits for as that, rather than as a pause.
@@ -1789,22 +1794,23 @@ func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffe
 	return tick, len(body), time.Since(began), err
 }
 
-// pendingAt encodes what a held session has scheduled past tick, as the epochs it
+// pendingAt encodes what a held session has crossed for past tick, as the epochs it
 // went out in, which a joiner installed at that tick never heard. It is read only
-// while the session still stands there: what a tick applies is in neither.
+// while the session still stands there, whose own clock a relay's may have passed.
 func (m *Membership) pendingAt(run, tick uint64) ([][]byte, error) {
 	var batches []event.WireBatch
 	stood := false
 	m.world.RunSafe(func() {
 		at := m.run.Position()
-		if stood = at.Run == run && at.Tick == tick && m.ctx.TimeCtl.Held(); !stood {
+		if at.Run != run || !m.ctx.TimeCtl.Held() {
 			return
 		}
 		for _, sys := range m.world.Systems() {
 			if p, ok := sys.(interface {
 				PendingAfter(uint64) []event.WireBatch
-			}); ok {
-				batches = p.PendingAfter(tick)
+				AuthorityStandsAt(uint64) bool
+			}); ok && (at.Tick == tick || p.AuthorityStandsAt(tick)) {
+				batches, stood = p.PendingAfter(tick), true
 			}
 		}
 	})

@@ -111,7 +111,8 @@ type Corrections struct {
 	heldProved bool // a repair, whose index is answered: its install meets the floor
 
 	// lastProved is the whole world this instance proved the authority's last, kept
-	// while a hold stands for a join arriving once the held tick has been proved.
+	// while a hold stands, no tick closing, for a join arriving once the held tick has
+	// been proved.
 	lastProved snapshot.SharedCapture
 	haveProved bool
 
@@ -1635,14 +1636,21 @@ func (c *Corrections) ProvedWorld(run, minTick uint64, deadline time.Time) ([]by
 	return nil, 0, fmt.Errorf("no world proved the authority's past tick %d in time", minTick)
 }
 
-// lastProvedLocked is the whole world this instance proved last, if it is at or past
-// tick: what a join is handed once a held session's tick has been proved, the proof
-// having come before the join. Caller MUST hold installedMu.
+// lastProvedLocked is the whole world this instance proved last, if it serves a join at
+// tick: what one is handed once a held session's tick has been proved, the proof having
+// come before the join. Caller MUST hold installedMu.
 func (c *Corrections) lastProvedLocked(tick uint64) (snapshot.SharedCapture, bool) {
-	if !c.haveProved || c.lastProved.Header.Tick < tick {
+	if !c.haveProved || !c.serves(c.lastProved, tick) {
 		return snapshot.SharedCapture{}, false
 	}
 	return c.lastProved, true
+}
+
+// serves reports a proved world a join may be handed for tick: one at or past it, or under
+// a hold here one that says it stood held, however far past the hold's tick this instance
+// ran before it heard of it: the session reaches no further.
+func (c *Corrections) serves(cap snapshot.SharedCapture, tick uint64) bool {
+	return cap.Header.Tick >= tick || cap.Header.Held && c.inst.Held()
 }
 
 // encodeProved reseals a proved world over this instance's cursor cells and encodes it.
@@ -1668,7 +1676,7 @@ func (c *Corrections) offerProved(cap snapshot.SharedCapture) {
 // hold installedMu.
 func (c *Corrections) offerProvedLocked(cap snapshot.SharedCapture) {
 	c.proving = slices.DeleteFunc(c.proving, func(w provedWait) bool {
-		if cap.Header.Tick < w.tick {
+		if !c.serves(cap, w.tick) {
 			return false
 		}
 		w.ch <- cap

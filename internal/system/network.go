@@ -1653,29 +1653,53 @@ func (s *NetworkSystem) RetainedAfter(tick uint64, fences link.CrossingFences) (
 	return frames, sources, origins
 }
 
-// PendingAfter is what this instance holds scheduled past tick, as the committed
-// epochs it went out in: a joiner given the world at that tick heard none of them.
-// An own crossing not yet sent goes out in its own epoch, and a void one applies
-// nothing. Caller MUST hold updateMutex.
+// PendingAfter is what crossed to apply past tick, as the committed epochs it went out in:
+// a joiner given the world at that tick heard none of it. A relay that ran past it has some
+// of it applied, which it retains as a projection needs it. An own crossing not yet sent
+// goes out in its own epoch, and a void one applies nothing. Caller MUST hold updateMutex.
 func (s *NetworkSystem) PendingAfter(tick uint64) []event.WireBatch {
 	run, term := s.localRun(), s.term()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []event.WireBatch
-	for _, a := range s.scheduled {
-		if a.applyTick <= tick || a.void || a.source == s.localSource && a.produced >= s.productionEpoch {
-			continue
+	add := func(source uint32, produced uint64, f event.ScheduledWireFrame) {
+		if f.ApplyTick <= tick || source == s.localSource && produced >= s.productionEpoch {
+			return
 		}
 		i := slices.IndexFunc(out, func(b event.WireBatch) bool {
-			return b.Source == a.source && b.ProducedTick == a.produced
+			return b.Source == source && b.ProducedTick == produced
 		})
 		if i < 0 {
 			i = len(out)
-			out = append(out, event.WireBatch{Run: run, Term: term, ProducedTick: a.produced, Source: a.source, Committed: true})
+			out = append(out, event.WireBatch{Run: run, Term: term, ProducedTick: produced, Source: source, Committed: true})
 		}
-		out[i].Frames = append(out[i].Frames, event.ScheduledWireFrame{Frame: a.frame, ApplyTick: a.applyTick})
+		out[i].Frames = append(out[i].Frames, f)
+	}
+	for _, a := range s.applied {
+		add(a.source, a.produced, event.ScheduledWireFrame{Frame: a.frame, ApplyTick: a.applyTick})
+	}
+	own := make(map[uint64]bool) // still scheduled, which the suffix has too
+	for _, a := range s.scheduled {
+		if a.void {
+			continue
+		}
+		add(a.source, a.produced, event.ScheduledWireFrame{Frame: a.frame, ApplyTick: a.applyTick})
+		if a.source == s.localSource {
+			own[a.frame.Seq] = true
+		}
+	}
+	for _, rec := range s.suffix {
+		if !own[rec.frame.Frame.Seq] {
+			add(s.localSource, rec.produced, rec.frame)
+		}
 	}
 	return out
+}
+
+// AuthorityStandsAt reports an authority known to have closed no tick of this run past
+// tick, as one that holds there has not. Caller MUST hold updateMutex.
+func (s *NetworkSystem) AuthorityStandsAt(tick uint64) bool {
+	return !s.isCoordinator() && s.authorityLast() <= tick
 }
 
 // PendingStates is PendingAfter for the owner-authored syncs committed and not yet
@@ -2108,7 +2132,7 @@ func (s *NetworkSystem) HearAuthority(h snapshot.CaptureHeader, clock *engine.Ti
 		}
 		return false, h.Tick > s.ended.Tick+parameter.NetworkCommitLateTicks
 	}
-	return s.hearClock(h, clock), false
+	return h.Tick <= s.Horizon() && s.hearClock(h, clock), false
 }
 
 // hearClock puts back on the barrier, as the authority's own at the header's tick, a hold or
@@ -2176,9 +2200,8 @@ func (s *NetworkSystem) takeAhead() {
 // leaveRun ends a run its authority has left and reports whether it did. Only the
 // authority ends one, and all it sent of this run came before its first batch of
 // the next: a tick past that batch and past this run's last epoch, whatever would
-// have ended the run here is lost, so it ends now, applying nothing more. The new
-// game takes what was kept, and its first correction what this one missed; one that
-// waits for its host's start waits here too.
+// have ended the run here is lost, so it ends now, applying nothing more. The new game
+// takes what was kept, waiting where its host's does, and its first correction the rest.
 func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 	if len(s.ahead) != 0 && nextTick > s.aheadSince+parameter.NetworkCommitLateTicks {
 		// A reset this long after would commit none of what waited for it

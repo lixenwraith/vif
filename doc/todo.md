@@ -1553,6 +1553,9 @@ behind. What those rules leave:
   nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
   this one, the one above, and one whose relay moved to a later term, which an epoch
   tells of in play and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
+- **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
+  with no way to that host itself, has no door to redial once it closes that relay's link
+  (`Membership.redial`), and goes on alone after its walk.
 
 What would close the first: the first rule below, kept to a hold, the door reading as
 departing a person carried on a link that is (`Carrier`).
@@ -1956,17 +1959,6 @@ reached (`Router.moveMouseCursor`, `PushPointerMove`), where a key moves one cel
 press, and god mode multiplies the actions. Compare the two clients'
 `network.sent_epoch_bytes`, `network.sent_sync_bytes` and `network.crossings_sent`
 over one window, and `network.pace_late_ticks` for a client the OS throttles.
-
-### Serve a join through a relay that stands past the held tick
-
-- Priority: P2
-- Status: ongoing
-- Affected files: `internal/converge/correction.go` (`ProvedWorld`)
-- Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session)
-
-A hold that reaches a relay late finds it a tick past its host, and it refuses every join
-for the hold's length: `ProvedWorld` waits for a proof at the relay's own tick, and what
-it holds is the held tick's. What would close it: a held relay serves the proof it holds.
 
 ### Compare the first index after a gap at its own tick
 
