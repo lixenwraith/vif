@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -23,7 +24,7 @@ import (
 
 // Capture and journal schemas are separate so compatibility errors identify
 // which layout prevents an install.
-const Schema = 89
+const Schema = 90
 
 // SharedCapture is the shared world at one tick (D-19): the shared component
 // stores, the allocator's next ID, the Shared RNG stream positions, and the private
@@ -118,6 +119,14 @@ type CaptureHeader struct {
 	// arrivals. Barrier-bound artifacts use the capture tick instead.
 	Crossings link.CrossingFences `json:"crossings,omitempty"`
 
+	// Held is a hold of the session standing as the world was read, Start one that waits for
+	// its host to start a new game, and Rate what the session runs at: the clock, which no
+	// body carries, said here to whoever lost the crossing that set it. No root, difference
+	// or compared surface reads them.
+	Held  bool             `json:"held,omitempty"`
+	Start bool             `json:"start,omitempty"`
+	Rate  engine.TimeScale `json:"rate"`
+
 	// Integrity hashes the capture body with this field zeroed. "Did this arrive
 	// intact" and "does this describe my build" are separate questions and an
 	// install answers both.
@@ -125,8 +134,9 @@ type CaptureHeader struct {
 }
 
 // validate refuses a header no run writes: a map the grid does not hold, a tick past
-// parameter.SnapshotTickMax, or fences out of their normal form or of more sources than the
-// identities a coordinator hands out, one more than the players it seats.
+// parameter.SnapshotTickMax, fences out of their normal form or of more sources than the
+// identities a coordinator hands out, one more than the players it seats, a game waiting
+// for its start with no hold, or a rate no run plays at.
 func (h CaptureHeader) validate() error {
 	width, height := position.Clamp(h.MapWidth, h.MapHeight)
 	switch {
@@ -136,6 +146,10 @@ func (h CaptureHeader) validate() error {
 		return fmt.Errorf("the header names tick %d", h.Tick)
 	case len(h.Crossings) > parameter.MaxPlayers+1 || !h.Crossings.Equal(h.Crossings.Normalize()):
 		return fmt.Errorf("the header's %d crossing fences are not one a participant in order", len(h.Crossings))
+	case h.Start && !h.Held:
+		return errors.New("the header names a game waiting for its start and no hold")
+	case !slices.Contains(engine.ScaleLadder, h.Rate):
+		return fmt.Errorf("the header names a rate of %s", h.Rate)
 	}
 	return nil
 }

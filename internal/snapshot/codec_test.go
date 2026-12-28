@@ -140,7 +140,7 @@ func enveloped(t *testing.T, codec byte, object []byte, n int) []byte {
 // rows JSON, that gives a map walled a cell at a time whole.
 func TestTheLargestWorldTravels(t *testing.T) {
 	const width, height = 500, parameter.MaxMapCells / 500
-	h := CaptureHeader{MapWidth: width, MapHeight: height}
+	h := CaptureHeader{MapWidth: width, MapHeight: height, Rate: engine.ScaleNormal}
 	r := rand.New(rand.NewPCG(1, 2))
 	ink := func() color.RGB { return color.RGB{R: uint8(r.Uint32()), G: uint8(r.Uint32()), B: uint8(r.Uint32())} }
 	var w engine.SharedWorldState
@@ -313,7 +313,8 @@ func readBack(t *testing.T, cap SharedCapture) map[string]error {
 
 // runHeader is a header a run could write, at every bound a reader holds one to.
 func runHeader() CaptureHeader {
-	h := CaptureHeader{Tick: parameter.SnapshotTickMax, MapWidth: parameter.MaxMapCells / 250, MapHeight: 250}
+	h := CaptureHeader{Tick: parameter.SnapshotTickMax, MapWidth: parameter.MaxMapCells / 250, MapHeight: 250,
+		Held: true, Start: true, Rate: engine.ScaleLadder[len(engine.ScaleLadder)-1]}
 	for id := range link.PeerID(parameter.MaxPlayers + 1) {
 		h.Crossings = append(h.Crossings, link.CrossingFence{Source: id + 1, Seq: 9})
 	}
@@ -321,8 +322,9 @@ func runHeader() CaptureHeader {
 }
 
 // TestADecodedHeaderIsOneARunWrites: whatever carries a header, a map the grid does not
-// hold, a tick past the last the clock counts, or fences out of their normal form or of
-// more participants than a session names is refused as it is read.
+// hold, a tick past the last the clock counts, fences out of their normal form or of more
+// participants than a session names, a game waiting for its start with no hold, or a rate
+// off the ladder is refused as it is read.
 func TestADecodedHeaderIsOneARunWrites(t *testing.T) {
 	for what, err := range readBack(t, SharedCapture{Header: runHeader()}) {
 		if err != nil {
@@ -339,6 +341,9 @@ func TestADecodedHeaderIsOneARunWrites(t *testing.T) {
 		"a source twice":               func(h *CaptureHeader) { h.Crossings[1].Source = 1 },
 		"sources out of order":         func(h *CaptureHeader) { slices.Reverse(h.Crossings) },
 		"more sources than identities": func(h *CaptureHeader) { h.Crossings = append(h.Crossings, link.CrossingFence{Source: 99, Seq: 1}) },
+		"a start and no hold":          func(h *CaptureHeader) { h.Held = false },
+		"no rate":                      func(h *CaptureHeader) { h.Rate = engine.TimeScale{} },
+		"a rate off the ladder":        func(h *CaptureHeader) { h.Rate = engine.TimeScale{Num: 3, Den: 1} },
 	} {
 		h := runHeader()
 		change(&h)

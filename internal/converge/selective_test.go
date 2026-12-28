@@ -1189,6 +1189,20 @@ func TestAHeldTickIsProvedWhateverWasOnItsWay(t *testing.T) {
 		"a game held at its first tick, whose world a join had read, a leaf's own reset late": func() (*run, *run, []*run) {
 			return late([][2]int{{1, 2}, {2, 3}})
 		},
+		"a game held past its first tick, a guest's own reset late": func() (*run, *run, []*run) {
+			runs := session(t, 2, [][2]int{{1, 2}})
+			host, guest := runs[0], runs[1]
+			rounds(host, runs, func() bool { return true })
+			starts(host, 0)
+			host.world.advance(5)
+			if _, _, err := host.c.KeyframeAt(2, 5, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			rounds(host, runs, func() bool { return true }) // an index alone, a game ahead of its guest
+			starts(guest, 0)
+			guest.world.advance(5)
+			return host, guest, runs
+		},
 		"a game held at its first tick, whose host went as its world was leaving": func() (*run, *run, []*run) {
 			runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
 			rounds(runs[0], runs, func() bool { return true })

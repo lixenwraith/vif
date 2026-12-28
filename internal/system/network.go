@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/internal/vlog"
 	"github.com/lixenwraith/vif/pkg/linkpace"
@@ -99,6 +100,14 @@ type NetworkSystem struct {
 	aheadRun   uint64
 	aheadSince uint64
 	aheadAt    uint64
+
+	// What the authority's headers are held against (HearAuthority): startRun is the run one
+	// named as waiting for its host's start, zero for none, rateAt the tick the last rate
+	// to apply here crossed for, and ended the last tick known of an earlier run than this one,
+	// the one it left as it entered this.
+	startRun uint64
+	rateAt   uint64
+	ended    event.Stamp
 
 	buf [parameter.NetworkDrainWindow]link.Inbound // per-tick drain window
 
@@ -578,6 +587,11 @@ func (s *NetworkSystem) Init() {
 	s.states, s.stateSeen, s.rawStateSeen = s.states[:0], [parameter.MaxPlayers]uint64{}, [parameter.MaxPlayers]uint64{}
 	s.keepLost()
 	s.aheadAt = 0 // the run before's: what waited for this one is taken at its first drain
+	run := s.localRun()
+	if s.startRun > run {
+		s.aheadAt = 1 // a game on the way to the one that waits, which nothing says again
+	}
+	s.ended, s.rateAt = event.Stamp{Run: run - 1, Tick: s.productionEpoch}, 0 // its epoch still open here
 	s.expiring = [participantSlots]bool{}
 	if s.restart == restartCrossed {
 		s.restart = restartDue // cleared with the barrier it stood on: the new game's to cross
@@ -1207,7 +1221,7 @@ func (s *NetworkSystem) LeaveSession() {
 	s.enabled = true
 	s.states = s.states[:0] // owner syncs are other participants'; an own one is only forwarded
 	s.lost = [participantSlots]lostChange{}
-	s.ahead, s.aheadAt = nil, 0
+	s.ahead, s.aheadAt, s.startRun = nil, 0, 0
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	local := s.localSource
@@ -2051,17 +2065,100 @@ func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte
 		s.ahead = append(s.ahead, aheadMessage{from: from, source: batch.Source, kind: kind, body: slices.Clone(body)})
 		s.aheadRun = batch.Run
 	}
-	// The authority's own batch says its run has ended this one and is under way:
-	// a held instance goes on from it, as from any epoch its host produced past it
 	if authority := s.authorityParticipant(); batch.Run > run && batch.Source == authority && s.participantID() != authority {
-		if s.aheadAt == 0 {
-			s.aheadAt = max(1, s.localTick())
-		}
-		if r := s.world.Resources.Network; r != nil && r.OnAuthorityAhead != nil {
-			r.OnAuthorityAhead()
-		}
+		s.runLeft()
 	}
 	return true
+}
+
+// runLeft takes the authority's word that a later run than this one is under way: this one
+// ends by it (leaveRun), and a held instance goes on from it, as from any epoch its host
+// produced past it.
+func (s *NetworkSystem) runLeft() {
+	if s.aheadAt == 0 {
+		s.aheadAt = max(1, s.localTick())
+	}
+	if r := s.world.Resources.Network; r != nil && r.OnAuthorityAhead != nil {
+		r.OnAuthorityAhead()
+	}
+}
+
+// HearAuthority takes what a header of the authority's says of its run and its clock, which
+// no body holds and a crossing says once, against this run's clock: whoever lost that
+// crossing hears it here. It reports a hold landed, for its caller to settle, and an
+// authority parted from this run, playing on in an earlier one past where this one saw it
+// end. Caller MUST hold updateMutex.
+func (s *NetworkSystem) HearAuthority(h snapshot.CaptureHeader, clock *engine.TimeControl) (landed, parted bool) {
+	if !s.enabled || s.isCoordinator() || s.world.Watches() {
+		return false, false // the clock's own word, or a viewer's, which is its feed's
+	}
+	s.takeAhead() // of a run just entered, whose epochs say how far its authority went
+	switch run := s.localRun(); {
+	case h.Run > run:
+		if h.Start {
+			s.startRun = h.Run
+		}
+		s.runLeft()
+		return false, false
+	case h.Run < run:
+		// One reset ends a run everywhere at one tick, so an authority that ends it too closes
+		// none past it; of a run this one did not see end, the first tick named stands for it
+		if s.ended.Run != h.Run {
+			s.ended = event.Stamp{Run: h.Run, Tick: h.Tick}
+		}
+		return false, h.Tick > s.ended.Tick+parameter.NetworkCommitLateTicks
+	}
+	return s.hearClock(h, clock), false
+}
+
+// hearClock puts back on the barrier, as the authority's own at the header's tick, a hold or
+// a rate that is news here: a hold where none stands, is scheduled or was run past, a rate
+// that is not played, nor crossed for since, nor scheduled by then. It reports a hold landed.
+func (s *NetworkSystem) hearClock(h snapshot.CaptureHeader, clock *engine.TimeControl) (landed bool) {
+	hold := h.Held && !clock.Held() && s.authorityLast() <= h.Tick
+	rate := h.Rate != clock.Scale() && s.rateAt <= h.Tick
+	s.mu.Lock()
+	for _, a := range s.scheduled {
+		hold = hold && a.frame.Event != event.EventGameHold
+		rate = rate && (a.frame.Event != event.EventGameSpeed || a.applyTick > h.Tick)
+	}
+	s.mu.Unlock()
+	if rate {
+		s.putBack(event.EventGameSpeed, &event.GameSpeedPayload{Num: h.Rate.Num, Den: h.Rate.Den}, h.Tick)
+	}
+	if hold {
+		s.putBack(event.EventGameHold, nil, h.Tick)
+	}
+	return hold && s.landLateHold()
+}
+
+// putBack schedules a crossing of the authority's this instance never took, at the tick it
+// is known to have applied by. It has no sequence: the one it crossed under is unknown.
+func (s *NetworkSystem) putBack(et event.EventType, payload any, at uint64) {
+	frame, encErr := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload, Domain: core.DomainPlayer})
+	if encErr != "" {
+		return
+	}
+	authority := s.authorityParticipant()
+	s.world.Log().Info("session", "msg", "lost crossing heard from the authority's header",
+		"event", event.GetEventName(et), "apply_tick", at, "tick", s.localTick())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scheduled = append(s.scheduled, barrierArtifact{frame: frame, applyTick: at, produced: at,
+		source: authority, origin: event.OriginNetwork, authored: true})
+	s.scheduledBytes += frameBytes(frame)
+}
+
+// authorityLast is the last epoch of this run taken from the authority, zero for none: a
+// held one closes none past the tick it holds at.
+func (s *NetworkSystem) authorityLast() uint64 {
+	authority := s.authorityParticipant()
+	if int(authority) < 0 || int(authority) >= len(s.epochs) {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.epochs[authority].newest()
 }
 
 // takeAhead admits what was kept for the run this instance has now entered.
@@ -2080,7 +2177,8 @@ func (s *NetworkSystem) takeAhead() {
 // authority ends one, and all it sent of this run came before its first batch of
 // the next: a tick past that batch and past this run's last epoch, whatever would
 // have ended the run here is lost, so it ends now, applying nothing more. The new
-// game takes what was kept, and its first correction what this one missed.
+// game takes what was kept, and its first correction what this one missed; one that
+// waits for its host's start waits here too.
 func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 	if len(s.ahead) != 0 && nextTick > s.aheadSince+parameter.NetworkCommitLateTicks {
 		// A reset this long after would commit none of what waited for it
@@ -2090,12 +2188,7 @@ func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 	if !s.enabled || s.aheadAt == 0 || nextTick <= s.aheadAt+1 {
 		return false
 	}
-	var last uint64
-	if authority := s.authorityParticipant(); int(authority) >= 0 && int(authority) < len(s.epochs) {
-		s.mu.Lock()
-		last = s.epochs[authority].newest()
-		s.mu.Unlock()
-	}
+	last := s.authorityLast()
 	if nextTick <= last+1 {
 		return false
 	}
@@ -2103,7 +2196,7 @@ func (s *NetworkSystem) leaveRun(nextTick uint64) bool {
 	s.world.Log().Warn("session", "msg", "run ended on its authority's next", "tick", nextTick,
 		"authority_last", last, "kept", len(s.ahead))
 	s.world.Resources.Event.Queue.PushReady(event.GameEvent{
-		Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{},
+		Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{Wait: s.startRun == s.localRun()+1},
 		Origin: event.OriginNetwork, Domain: core.DomainPlayer,
 	})
 	return true
@@ -3973,6 +4066,8 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 			}
 		case *event.ParticipantDepartedPayload:
 			s.dueFor(p.Participant).departures++
+		case *event.GameSpeedPayload:
+			s.rateAt = max(s.rateAt, a.applyTick)
 		}
 		event.BoundTick(payload, a.applyTick)
 		ev := event.GameEvent{Type: et, Payload: payload, Origin: a.origin, Domain: domain}

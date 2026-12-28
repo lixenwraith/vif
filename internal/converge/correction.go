@@ -1302,6 +1302,26 @@ func (c *Corrections) refusePanic(what string, from uint32, err *error) {
 	}
 }
 
+// hear takes what a header says of its authority's run and clock, whatever becomes of the
+// index or the body it came with: that authority's word where its term is held and it came
+// on the way up. One that plays on in a run this one saw end was handed the term behind it,
+// and a run only counts up, so its link goes as a stalled one's does (watchStall), for this
+// run to redial into its place; a seat's stays, its holder's to answer for.
+func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
+	u := c.authority
+	if u.awaitsNone() || h.Term != u.Term() || !c.inst.WayUp(from) || !c.inst.HearAuthority(h) || c.inst.Seated() {
+		return
+	}
+	on, holder := from, u.Holder()
+	if u.linked(holder) {
+		on = uint32(holder)
+	}
+	if c.inst.DropParticipant(on) {
+		c.log.Warn("session", "msg", "link closed, its authority playing an earlier game", "peer", on,
+			"authority", uint64(holder), "authority_run", h.Run, "run", c.inst.Position().Run)
+	}
+}
+
 // resolve turns one correction body into a whole capture proved by its own integrity
 // hash, reconstructing a delta against the baseline this instance holds, so a corrupt
 // keyframe or a delta applied to the wrong baseline is refused rather than installed as a
@@ -1329,6 +1349,7 @@ func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error
 	if r.from != 0 && !c.inst.WayUp(r.from) {
 		return snapshot.SharedCapture{}, errors.New("correction came on a link that is not the way up")
 	}
+	c.hear(header, r.from)
 	if at := c.followRun(); header.Run != at.Run {
 		if header.Run == at.Run+1 {
 			return snapshot.SharedCapture{}, errRunAhead

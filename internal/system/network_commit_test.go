@@ -1,6 +1,7 @@
 package system
 
 import (
+	"cmp"
 	"math"
 	"reflect"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/linkpace"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -2744,6 +2747,162 @@ func TestAnInstallLeavesWhatNoCaptureHoldsToApply(t *testing.T) {
 	guest.AdoptSnapshot(102, 1, nil)
 	if got := scheduled(); !slices.Equal(got, kept[1:]) {
 		t.Fatalf("a world installed past a hold its host ran on from leaves %v scheduled, want %v", got, kept[1:])
+	}
+}
+
+// clockCrossing is a hold, or the rate a payload names, as the authority crosses it for at.
+func clockCrossing(t *testing.T, seq, at uint64, rate engine.TimeScale) event.ScheduledWireFrame {
+	t.Helper()
+	ev := event.GameEvent{Type: event.EventGameHold, Domain: core.DomainPlayer}
+	if rate.Valid() {
+		ev.Type, ev.Payload = event.EventGameSpeed, &event.GameSpeedPayload{Num: rate.Num, Den: rate.Den}
+	}
+	f, msg := event.NewWireFrame(ev)
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	f.Seq = seq
+	return event.ScheduledWireFrame{Frame: f, ApplyTick: at}
+}
+
+// TestAHeaderSaysTheClockToWhoeverLostItAlone: what its authority's header says of the hold
+// and the rate goes back on a guest's barrier at the header's tick, as the crossing it lost,
+// a hold landing at once where the guest is past it. One that says what the guest knows, by
+// its clock, its schedule or its authority's epochs, or is older than that, puts nothing
+// there; nor does any on a viewer, or on the authority itself.
+func TestAHeaderSaysTheClockToWhoeverLostItAlone(t *testing.T) {
+	t.Parallel()
+	normal, twice := engine.ScaleNormal, engine.TimeScale{Num: 2, Den: 1}
+	epoch := func(produced uint64, frames ...event.ScheduledWireFrame) func(*NetworkSystem, *engine.TimeControl) {
+		return func(s *NetworkSystem, _ *engine.TimeControl) {
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, ProducedTick: produced, Committed: true, Frames: frames})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.scheduleCrossings(1, body)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		local uint32
+		given func(*NetworkSystem, *engine.TimeControl)
+		h     snapshot.CaptureHeader
+		lands bool   // at once, on the guest at tick 100
+		at    uint64 // the tick a crossing waits for, zero for none
+	}{
+		{name: "a hold it stands past", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: normal}, lands: true},
+		{name: "a hold it has yet to reach", h: snapshot.CaptureHeader{Tick: 103, Held: true, Rate: normal}, at: 103},
+		{name: "a rate", h: snapshot.CaptureHeader{Tick: 98, Rate: twice}, at: 98},
+		{name: "a rate with an earlier one crossed", h: snapshot.CaptureHeader{Tick: 100, Rate: twice},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) { s.rateAt = 99 }, at: 100},
+		{name: "a rate with a later one to come", h: snapshot.CaptureHeader{Tick: 98, Rate: twice},
+			given: epoch(97, clockCrossing(t, 1, 102, engine.ScaleLadder[0])), at: 98},
+
+		{name: "its own clock", h: snapshot.CaptureHeader{Tick: 98, Rate: normal}},
+		{name: "a hold it stands in", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: normal},
+			given: func(_ *NetworkSystem, c *engine.TimeControl) { c.SetHeld(true) }},
+		{name: "a hold in its schedule", h: snapshot.CaptureHeader{Tick: 103, Held: true, Rate: normal},
+			given: epoch(97, clockCrossing(t, 1, 103, engine.TimeScale{})), at: 103},
+		{name: "a hold its authority ran past", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: normal}, given: epoch(99)},
+		{name: "one it ran past ahead of the guest", h: snapshot.CaptureHeader{Tick: 103, Held: true, Rate: normal}, given: epoch(104)},
+		{name: "a rate in its schedule", h: snapshot.CaptureHeader{Tick: 103, Rate: twice},
+			given: epoch(97, clockCrossing(t, 1, 102, twice)), at: 102},
+		{name: "a rate it changed from since", h: snapshot.CaptureHeader{Tick: 98, Rate: twice},
+			given: func(s *NetworkSystem, c *engine.TimeControl) {
+				epoch(97, clockCrossing(t, 1, 99, normal))(s, c)
+				s.applyDue(100)
+			}},
+		{name: "a hold and a rate to a viewer", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: twice},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) { s.world.Watch() }},
+		{name: "a hold and a rate to the authority", local: 1, h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: twice}},
+	} {
+		s := sessionSystem(t, cmp.Or(tc.local, 2), 100, &linkedPort{peers: []uint32{1, 2}})
+		clock := engine.NewTimeControl(engine.NewManualClock(), status.NewRegistry())
+		if tc.given != nil {
+			tc.given(s, clock)
+		}
+		s.world.Resources.Event.Queue.Consume()
+		had := scheduledCount(s)
+		landed, parted := s.HearAuthority(tc.h, clock)
+		events := s.world.Resources.Event.Queue.Consume()
+		if landed != tc.lands || parted || (len(events) == 1 && events[0].Type == event.EventGameHold && events[0].Origin == event.OriginNetwork) != tc.lands {
+			t.Errorf("%s: landed %t with %d event(s), want a hold %t", tc.name, landed, len(events), tc.lands)
+		}
+		waits := uint64(0)
+		for _, a := range s.scheduled {
+			if waits == 0 || a.applyTick < waits {
+				waits = a.applyTick
+			}
+		}
+		if waits != tc.at {
+			t.Errorf("%s: of %d scheduled, %d before, the first applies at %d, want %d", tc.name, len(s.scheduled), had, waits, tc.at)
+		}
+		scheduled := scheduledCount(s)
+		if landed, _ := s.HearAuthority(tc.h, clock); landed && !tc.lands || scheduledCount(s) != scheduled {
+			t.Errorf("%s: said again it landed %t and left %d scheduled, want none and %d", tc.name, landed, scheduledCount(s), scheduled)
+		}
+	}
+}
+
+// TestAHeaderOfALaterGameEndsThisOne: a header that names a later game is its authority's
+// word that this one ended, as that game's first epoch is, and the only one where that game
+// waits for its host's start: the guest ends each game on the way to it by a reset of its
+// own, and the last of those waits too. A held guest goes on for it.
+func TestAHeaderOfALaterGameEndsThisOne(t *testing.T) {
+	t.Parallel()
+	guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	clock := engine.NewTimeControl(engine.NewManualClock(), status.NewRegistry())
+	resumed := 0
+	guest.world.Resources.Network.OnAuthorityAhead = func() { resumed++ }
+	queue := guest.world.Resources.Event.Queue
+	if landed, parted := guest.HearAuthority(snapshot.CaptureHeader{Run: 2, Held: true, Start: true, Rate: engine.ScaleNormal}, clock); landed || parted || resumed != 1 || scheduledCount(guest) != 0 {
+		t.Fatalf("a later game's header landed %t, parted %t, resumed %d time(s) and left %d scheduled, want the resume alone", landed, parted, resumed, scheduledCount(guest))
+	}
+	var waits []bool
+	for run, next := uint64(0), uint64(101); len(waits) < 2 && next < 120; next++ {
+		guest.Receive(next)
+		for _, ev := range queue.Consume() {
+			p, ok := ev.Payload.(*event.GameResetPayload)
+			if !ok {
+				continue
+			}
+			waits = append(waits, p.Wait)
+			run, next = queue.NextRun(), 0
+			guest.world.Resources.Game.State.SetGameTicks(0)
+			guest.Init()
+		}
+		if run == 2 && guest.aheadAt != 0 {
+			t.Fatal("the guest in its authority's game has a later one to go on to")
+		}
+	}
+	if !slices.Equal(waits, []bool{false, true}) {
+		t.Fatalf("the resets a guest two games behind made wait %v, want the last alone", waits)
+	}
+}
+
+// TestAnAuthorityThatPlaysOnInAGameEndedHereIsParted: a reset ends a game everywhere at one
+// tick, so an authority's header past where a guest saw that game end, by the commit bound,
+// says the two parted; one short of it is on its way to the reset. Of a game the guest never
+// saw end, as one it joined after, the first header stands for that tick.
+func TestAnAuthorityThatPlaysOnInAGameEndedHereIsParted(t *testing.T) {
+	t.Parallel()
+	const bound = parameter.NetworkCommitLateTicks
+	clock := engine.NewTimeControl(engine.NewManualClock(), status.NewRegistry())
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	s.Flush(100) // its epoch open is the next tick's
+	s.world.Resources.Event.Queue.NextRun()
+	s.world.Resources.Game.State.SetGameTicks(0)
+	s.Init()
+	hears := func(run, tick uint64) bool {
+		_, parted := s.HearAuthority(snapshot.CaptureHeader{Run: run, Tick: tick, Rate: engine.ScaleNormal}, clock)
+		return parted
+	}
+	if hears(0, 60) || hears(0, 101+bound) || !hears(0, 102+bound) || hears(1, 500) {
+		t.Fatal("an authority is parted from a run by the bound past where that run saw their game end, and there alone")
+	}
+	s.world.Resources.Event.Queue.RebaseStamp(5, 300) // as a join's world does
+	if hears(4, 700) || hears(4, 700+bound) || !hears(4, 701+bound) {
+		t.Fatal("an authority in a game a run never saw end is parted from it once it plays on by the bound")
 	}
 }
 

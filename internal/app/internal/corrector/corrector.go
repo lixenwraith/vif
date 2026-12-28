@@ -45,12 +45,13 @@ type Corrector struct {
 	stagedFor stagingKey
 }
 
-// Run is what the glue reads of the run beyond its world: where the run stands,
-// whose authority a capture is read under, which session it is in, the journal it
+// Run is what the glue reads of the run beyond its world: where the run stands and by
+// which clock, whose authority a capture is read under, which session it is in, the journal it
 // reports a lost world to, and the second world a capture resolves into, which only
 // the run can build from its own configuration.
 type Run interface {
 	Position() event.Stamp
+	Clock() *engine.TimeControl
 	AuthorityStamp() (network.AuthorityTerm, uint32)
 	SessionAnchorFields(event.JournalAnchor) []AnchorField
 	AssignedParticipant() uint32

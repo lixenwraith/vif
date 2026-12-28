@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -13,7 +14,8 @@ import (
 // answered by the membership, the scribe and the run's own configuration.
 type correctionRun struct{ a *App }
 
-func (r correctionRun) Position() event.Stamp { return r.a.Position() }
+func (r correctionRun) Position() event.Stamp      { return r.a.Position() }
+func (r correctionRun) Clock() *engine.TimeControl { return r.a.ctx.TimeCtl }
 func (r correctionRun) AuthorityStamp() (network.AuthorityTerm, uint32) {
 	return r.a.membership.AuthorityStamp()
 }

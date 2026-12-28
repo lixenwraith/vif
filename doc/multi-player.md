@@ -204,7 +204,7 @@ An install classifies queued and later-arriving frames as follows:
 | Ordinary frame, any source | `frame.Seq <= Header.Crossings.Seq(source)` |
 | Ordinary frame whose source the header does not name | never — nothing is claimed about it |
 | Barrier-bound frame, any source | `frame.ApplyTick <= Header.Tick` |
-| A hold, a rate or a reset | never — no capture holds one; a hold with `frame.ApplyTick <= Header.Tick` that its host has produced past has ended, and goes (§3.6) |
+| A hold, a rate or a reset | never — no capture's body holds one; a hold with `frame.ApplyTick <= Header.Tick` that its host has produced past has ended, and goes (§3.6) |
 
 The sequence rule is the whole rule for ordinary frames — the tick never decides
 one — and the tick rule is the rule for barrier-bound ones: they apply at one
@@ -215,7 +215,7 @@ tick (§3.3; `NetworkSystem.AdoptSnapshot`, `capturedBy`): a frame that reached 
 guest past its apply tick, with the capture read before it, stays on the barrier
 and applies at the guest's next tick, and what the guest applied after the
 capture's tick stays retained for every older capture still to come. What no
-capture holds is never judged held (`snapshotContainsLocked`): the hold and the
+capture's body holds is never judged held (`snapshotContainsLocked`): the hold and the
 rate, which are the clock's (§3.6), and the reset, which ends the run every capture
 of it was read in. A new crossing whose effect no capture carries joins those
 cases, or a guest a correction carries to its tick loses it for good.
@@ -264,6 +264,24 @@ settled in one tick would advance the run twice, so the tick that leaves a run
 applies nothing else, and a new path to a reset is checked against that. A held guest
 takes that epoch as its resume: a new game its host starts from a hold sends a guest
 standing a tick past that hold no later epoch of the old one.
+
+A hold, a rate and a run's end each cross once, so every capture's header says them again
+for whoever lost that frame: whether a hold stands, whether it waits for its host's start,
+and the rate (`CaptureHeader.Held`, `Start`, `Rate`). A guest hears its authority's, off its
+way up and under the term held, whatever becomes of the index or the body behind it
+(`Corrections.hear`), and only where it is news (`NetworkSystem.HearAuthority`): a hold where
+none stands or is scheduled and that authority has produced nothing past the header's tick;
+a rate other than the one played, with none crossed since. It goes back on the barrier as
+the authority's own crossing at the header's tick, so it applies, lands late and is
+journaled as one does. A viewer's clock comes on its feed, and it hears nothing here.
+
+A header of a later run says this one has ended as the first epoch of that one does, which a
+game waiting for its host's press never sends: the guest ends its run as above, and waits in
+the next where the header says it waits (`GameResetPayload.Wait`). One of an earlier run,
+more than `NetworkCommitLateTicks` past the tick this instance saw that run end at, is a
+successor's that took the term before the reset reached it. A run only counts up, so the
+guest closes its link to that authority, as it does a stalled one's (§3.5), and its run
+redials into its place there.
 
 ### 3.3 Projection
 
@@ -527,9 +545,10 @@ before the first lands asks nothing more. A held participant still drains its
 links and answers the link probe off the tick, so a hold times nobody out, and the
 host sends the held tick's round once, whatever its schedule said
 (`Corrections.publishRound`), so every link proves the held world, and once more to a
-survivor that joins its term under the hold (`Corrections.owesRound`). That round
-carries no clock, so an install leaves a hold or a rate scheduled at or before its
-tick to apply (§3.2). A hold whose tick a guest
+survivor that joins its term under the hold (`Corrections.owesRound`). That round's
+header says the hold, to a guest that lost the crossing (§3.2); no body carries the
+clock, so an install leaves a hold or a rate scheduled at or before its tick to apply.
+A hold whose tick a guest
 has reached lands between two ticks, settled at once (`landLateHold`): one whose
 crossing came late where it found the guest, one the held round carried the guest
 to at the held tick, each before that round's proof is kept. A guest that ran

@@ -813,8 +813,8 @@ records carry, one picture's rows are 37 MiB and a map's walled a cell at a time
 repair past the ceiling is answered with the whole world.
 
 What a capture carries beside its rows is held, as it is read, to what one is taken
-from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, and its
-crossing fences to their normal form, one an identity; its streams to the Shared
+from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, its
+crossing fences to their normal form, one an identity, and its rate to one a run plays at; its streams to the Shared
 domain; its status cells to the keys `SharedKey` admits, once each, with the machine's
 state inside its count. An index's header, and what a repair carries, are held alike.
 Its rows are held as it is staged, before one is written: each names an entity the

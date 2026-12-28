@@ -174,6 +174,7 @@ func (c *Corrector) CaptureLightLocked() (snapshot.SharedCapture, error) {
 	reg := c.world.Resources.Status
 	cfg := c.world.Resources.Config
 	term, holder := c.run.AuthorityStamp()
+	clock := c.run.Clock()
 	crossings := cap.Header.Crossings
 	cap.Header = snapshot.CaptureHeader{
 		Term:           term,
@@ -194,6 +195,9 @@ func (c *Corrector) CaptureLightLocked() (snapshot.SharedCapture, error) {
 		MapWidth:       cfg.MapWidth,
 		MapHeight:      cfg.MapHeight,
 		Crossings:      crossings,
+		Held:           clock.Held() && !clock.Holds(engine.HoldFreeze), // which each run takes and ends for itself
+		Start:          clock.Holds(engine.HoldStart),
+		Rate:           engine.ScaleStep(clock.Scale(), 0), // real time for one off the ladder, which no crossing sets
 	}
 	return cap, nil
 }

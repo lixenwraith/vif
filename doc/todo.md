@@ -2022,30 +2022,6 @@ file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
 
-### Carry what no capture holds to a guest that lost its frame
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network.go` (`leaveRun`, `snapshotContainsLocked`),
-  `internal/snapshot/capture.go` (`CaptureHeader`), `internal/converge/correction.go`
-  (`resolve`)
-- Guide: [Multi-player §3.2](multi-player.md#32-the-capture-boundary),
-  [§3.6](multi-player.md#36-holding-a-session)
-
-A hold, a rate and a run's end are in no capture, so a guest that loses the frame
-carrying one hears of it from nothing else. A run's end it takes from its
-authority's first epoch of the next (`leaveRun`); three cases stay open:
-- a new game that waits for its host's press sends no epoch, so a guest the reset
-  never reached plays the old game on until the press, then starts unheld;
-- a run only counts up, so a guest a run ahead of its authority, a successor having
-  taken the term before the reset reached it, refuses all that authority sends;
-- a lost hold lasts until its host resumes, and a lost rate until the next one.
-
-What would close them: the capture header carries the hold, its kind and the rate
-beside the run, an install adopts them, and a whole world naming another run is
-taken as a join's is; the header's new fields bump `snapshot.Schema` and
-`ProtocolVersion`.
-
 ## Session membership
 
 A suggestion for the words, not a decision: a *session* is one world timeline under

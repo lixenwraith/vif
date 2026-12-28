@@ -630,15 +630,18 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 	// the authority has moved past, and answering it would spend a round trip
 	// repairing this instance onto a world nobody holds any more.
 	newest := manifests[len(manifests)-1]
-	// Compared at the tick it describes, for the reason a correction is applied
-	// there: this instance's world moves, and an index over a tick it has not
-	// reached would name every page different and buy a repair of nothing. Past
-	// the hold window it is answered now; the repair then jumps the clock.
-	if ahead, ok := c.manifestAhead(newest); ok && ahead <= c.holdWindow() {
-		c.selectiveMu.Lock()
-		c.selective.heldManifest = newest
-		c.selectiveMu.Unlock()
-		return
+	if want, err := snapshot.DecodeManifest(newest); err == nil {
+		c.hear(want.Header, from)
+		// Compared at the tick it describes, for the reason a correction is applied
+		// there: this instance's world moves, and an index over a tick it has not
+		// reached would name every page different and buy a repair of nothing. Past
+		// the hold window it is answered now; the repair then jumps the clock.
+		if ahead, ok := c.manifestAhead(want); ok && ahead <= c.holdWindow() {
+			c.selectiveMu.Lock()
+			c.selective.heldManifest = newest
+			c.selectiveMu.Unlock()
+			return
+		}
 	}
 	tick, ok := c.answerManifest(newest, from, int64(len(manifests)))
 	if !ok {
@@ -649,16 +652,12 @@ func (c *Corrections) answerNewest(manifests [][]byte, from uint32) {
 }
 
 // manifestAhead reports how far ahead of this instance's clock a manifest's tick is, and
-// whether it is ahead at all, as one of the next run's first tick is: only a game held there
-// sends it, and once, to a guest whose own reset may be on its way.
-func (c *Corrections) manifestAhead(body []byte) (uint64, bool) {
-	want, err := snapshot.DecodeManifest(body)
-	if err != nil {
-		return 0, false
-	}
+// whether it is ahead at all, as one of the next run is that is held or at its first tick: a
+// hold sends it once, to a guest whose own reset may be on its way.
+func (c *Corrections) manifestAhead(want snapshot.CorrectionManifest) (uint64, bool) {
 	at := c.inst.Position()
 	switch {
-	case want.Header.Run == at.Run+1 && want.Header.Tick == 0:
+	case want.Header.Run == at.Run+1 && (want.Header.Held || want.Header.Tick == 0):
 		return 0, true
 	case want.Header.Run != at.Run || want.Header.Tick <= at.Tick:
 		return 0, false

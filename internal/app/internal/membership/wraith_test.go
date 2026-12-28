@@ -143,6 +143,9 @@ func (behind) Waits(uint32) bool       { return false }
 func (behind) WayUp(uint32) bool       { return false }
 func (behind) Carrier(uint32) uint32   { return 0 }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
+func (behind) HearAuthority(snapshot.CaptureHeader, *engine.TimeControl) (landed, parted bool) {
+	return false, false
+}
 
 // leaving is a network system whose barrier holds a departure of each participant named,
 // one dropped's a dismissal, and none of anyone else's changes: a Wraith's place waits,

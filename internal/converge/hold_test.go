@@ -2,10 +2,14 @@ package converge
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/snapshot"
 )
 
 // TestAHeldSessionGatesAtItsTick: a join that meets a hold is handed the held tick's
@@ -180,5 +184,98 @@ func TestANewGameEndsAWaitForAWorld(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// bringIndex and bringBody have cap reach guest on a link, as its index or whole.
+func bringIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
+	t.Helper()
+	m, err := snapshot.BuildManifest(cap, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := snapshot.EncodeManifest(m.Summary())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), from, body)
+	guest.c.Apply()
+}
+
+func bringBody(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
+	t.Helper()
+	body, err := snapshot.EncodeCapture(seal(cap))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.c.Receive(from, body)
+	guest.c.Apply()
+}
+
+// TestAHeaderIsHeardWhateverBecomesOfItsWorld: what its authority's header says of its run
+// and its clock reaches a run whose index or body of it is refused, off the way up and
+// under the term held alone.
+func TestAHeaderIsHeardWhateverBecomesOfItsWorld(t *testing.T) {
+	t.Parallel()
+	const up, beside = 1, 3
+	for _, tc := range []struct {
+		what  string
+		bring func(*testing.T, *run, uint32, snapshot.SharedCapture)
+		from  uint32
+		as    func(*snapshot.CaptureHeader)
+		heard bool
+	}{
+		{"an index of a tick proved past", bringIndex, up, func(h *snapshot.CaptureHeader) {}, true},
+		{"an index of the game before", bringIndex, up, func(h *snapshot.CaptureHeader) { h.Run-- }, true},
+		{"a body of the game before", bringBody, up, func(h *snapshot.CaptureHeader) { h.Run-- }, true},
+		{"a body of the next game", bringBody, up, func(h *snapshot.CaptureHeader) { h.Run++ }, true},
+		{"an index off a link that is no way up", bringIndex, beside, func(h *snapshot.CaptureHeader) {}, false},
+		{"a body off a link that is no way up", bringBody, beside, func(h *snapshot.CaptureHeader) {}, false},
+		{"an index of a later term", bringIndex, up, func(h *snapshot.CaptureHeader) { h.Term++ }, false},
+	} {
+		_, guest := exchange(t)
+		installs := guest.world.installs()
+		world := capture(guest.world.installedTick(), 0)
+		world.Header.Held, world.Header.Rate = true, engine.ScaleLadder[0]
+		tc.as(&world.Header)
+		tc.bring(t, guest, tc.from, world)
+		heard := slices.ContainsFunc(guest.world.told, func(h snapshot.CaptureHeader) bool {
+			return h.Held && h.Rate == engine.ScaleLadder[0]
+		})
+		if heard != tc.heard || guest.world.installs() != installs {
+			t.Errorf("%s was heard %t and %d installed, want %t and none", tc.what, heard, guest.world.installs()-installs, tc.heard)
+		}
+	}
+}
+
+// TestAGuestAGameAheadOfItsAuthorityLetsItsLinkGo: a run only counts up, so a guest whose
+// authority plays on in a game it saw end closes the link it hears that one on, its own or
+// its relay's, to be dialed back in. A seat leaves that to its holder, and a run whose
+// authority went, or that goes on alone, waits for none.
+func TestAGuestAGameAheadOfItsAuthorityLetsItsLinkGo(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		what  string
+		links [][2]int
+		given func(*run)
+		want  []uint32
+	}{
+		{"linked to its host", [][2]int{{1, 2}, {2, 3}, {1, 3}}, func(*run) {}, []uint32{1}},
+		{"behind a relay", [][2]int{{1, 2}, {2, 3}}, func(*run) {}, []uint32{2}},
+		{"a seat", [][2]int{{1, 2}, {2, 3}}, func(r *run) { r.world.seated = true }, nil},
+		{"with its host lost", [][2]int{{1, 2}, {2, 3}}, func(r *run) { r.u.contested = r.u.term }, nil},
+		{"on its own", [][2]int{{1, 2}, {2, 3}}, func(r *run) { r.u.fork = true }, nil},
+	} {
+		guest := session(t, 3, tc.links)[2]
+		from := max(guest.world.path, 1)
+		bringIndex(t, guest, from, guest.world.world)
+		if dropped := guest.world.dropped; len(dropped) != 0 {
+			t.Errorf("%s: a guest in its authority's game closed %v", tc.what, dropped)
+		}
+		tc.given(guest)
+		guest.world.parted = true
+		if bringIndex(t, guest, from, guest.world.world); !slices.Equal(guest.world.dropped, tc.want) {
+			t.Errorf("%s: a guest a game ahead closed %v, want %v", tc.what, guest.world.dropped, tc.want)
+		}
 	}
 }

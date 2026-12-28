@@ -125,12 +125,13 @@ func (m *Membership) Downstream() (out []uint32) {
 // relayLinks is the network system as the session layer asks it about paths:
 // whether this run reaches its authority and on which link, how late a tick what that
 // sends may describe, whose artifacts it carries there, and on which link one it holds
-// none to is carried here.
+// none to is carried here; and tells it what that authority's headers say.
 type relayLinks interface {
 	Reaches() bool
 	Up() uint32
 	WayUp(from uint32) bool
 	Horizon() uint64
+	HearAuthority(h snapshot.CaptureHeader, clock *engine.TimeControl) (landed, parted bool)
 	Carries(id uint32) bool
 	Carrier(id uint32) uint32
 	Relays(id uint32) bool
@@ -194,6 +195,29 @@ func (m *Membership) Horizon() (tick uint64) {
 	return tick
 }
 
+// HearAuthority takes what a header of its authority's says of the run and the clock to a
+// run that lost the crossing which said it first, as a drain would have taken that one.
+func (m *Membership) HearAuthority(h snapshot.CaptureHeader) (parted bool) {
+	m.links(func(l relayLinks) {
+		var landed bool
+		landed, parted = l.HearAuthority(h, m.ctx.TimeCtl)
+		m.settleHoldLocked(landed)
+	})
+	return parted
+}
+
+// settleHoldLocked settles a hold landed between two ticks, and ends one its host went on
+// from, as what said so is taken. Caller MUST hold updateMutex, between two ticks.
+func (m *Membership) settleHoldLocked(landed bool) {
+	if landed {
+		m.scheduler.SettleLocked()
+	}
+	if m.hostResumed {
+		m.hostResumed = false
+		m.releaseHold("Resumed by the host")
+	}
+}
+
 // DrainOffTick translates whatever the endpoint holds without advancing a tick, so
 // a manifest, a request or a repair is acted on the moment it lands, and a resume
 // once the drain that carried it is done. A hold come late lands here, settled at
@@ -201,18 +225,14 @@ func (m *Membership) Horizon() (tick uint64) {
 func (m *Membership) DrainOffTick() {
 	var feed *link.FeedPort
 	m.world.RunSafe(func() {
+		landed := false
 		for _, sys := range m.world.Systems() {
 			if d, ok := sys.(interface{ DrainOffTick() bool }); ok {
-				if d.DrainOffTick() {
-					m.scheduler.SettleLocked()
-				}
+				landed = d.DrainOffTick()
 				break
 			}
 		}
-		if m.hostResumed {
-			m.hostResumed = false
-			m.releaseHold("Resumed by the host")
-		}
+		m.settleHoldLocked(landed)
 		if m.ctx.TimeCtl.Held() && m.world.IsSessionCoordinator() {
 			m.retireRelayedLocked() // no tick of a held session's does (nextDismissal)
 		}
