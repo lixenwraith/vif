@@ -1066,16 +1066,15 @@ costs a few hundred bytes. Owner syncs and kill confirmations are records; the
 authority's worlds that proved them are not.
 
 Two events are notes, journaled and applied by replay but never dispatched:
-`EventCursorPredicted`, the D-18 placement a keystroke made, and
-`EventSessionState`, the session the simulation reads (`engine.SessionState`:
-live, this participant, the authority, whether its only peers are its own seats,
-and what the network badge shows, the peer count and the link's word). `World.LatchSession` reads it from the
-transport under the world lock when a tick opens, a transport attaches or goes, the
-authority moves or a link comes or goes, and notes a change; prediction derives from
-it. A replay holds no transport: it follows these notes, and a written world names
-the participant and authority it is installed as, since a join writes before its
-transport attaches. A replay settles only a group that queued an event, as the
-recorded run did.
+`EventCursorPredicted`, the D-18 placement a keystroke made, and `EventSessionState`,
+the session the simulation reads (`engine.SessionState`: live, this participant, the
+authority, whether its only peers are its own seats, and what the network badge shows,
+the peer count and the link's word). `World.LatchSession` reads it from the transport
+under the world lock when a tick opens, a transport attaches or goes, the authority
+moves or a link comes or goes, and notes a change; prediction derives from it. A replay
+holds no transport: it follows these notes, and a written world names the participant
+and authority it is installed as, since a join writes before its transport attaches. A
+replay settles only a group that queued an event, as the recorded run did.
 
 Every `parameter.DigestIntervalTicks` (20) ticks the run writes a `digest` record,
 `jrun`, `jtick` and four hex hashes from `snapshot.DigestWorld` over both domains:

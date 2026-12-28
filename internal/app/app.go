@@ -77,10 +77,10 @@ type restartRequest struct {
 	keys *input.KeyTable
 }
 
-// replaceWith latches req as the run to build next, and is the only thing that
-// does. Its seats are read now rather than at the switch: what asks for a restart
-// may be the session closing, which ends them before this run is replaced. The
-// first request stands; a later one is refused.
+// replaceWith latches req as the run to build next, as joinAnew alone does beside it.
+// Its seats are read now rather than at the switch: what asks for a restart may be the
+// session closing, which ends them before this run is replaced. The first request
+// stands; a later one is refused.
 func (a *App) replaceWith(req *restartRequest) bool {
 	req.Bots, req.Seated = a.membership.SeatGraphs(), true
 	req.Passphrase, req.PhraseKeys = a.membership.Passphrase()

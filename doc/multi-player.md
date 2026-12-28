@@ -1039,11 +1039,11 @@ the same identity, the next term, and `:host` at once, `:join` too but while it 
 the people it relayed, with every other player's place kept as a Wraith where the
 session migrates, and where it does not none but theirs, who come back to it. A run
 with no loop to take it there, a script's or a bot's, stays the fork, with
-`network.fork` and a persistent `Host lost` badge, and closes the links of those behind
-it (`Authority.giveUp`), who would wait on it while it ticks: it opens no session to
-keep their places in, so its `-relay` door turns whoever dials away for good
-(`errNotHosting`) and their redial ends there. It refuses a higher term met later,
-because partition merging is not implemented.
+`network.fork` and a persistent `Host lost` badge, `Relay lost` where that was its
+loss, and closes the links of those behind it (`Authority.giveUp`), who would wait on
+it while it ticks: it opens no session to keep their places in, so its `-relay` door
+turns whoever dials away for good (`errNotHosting`) and their redial ends there. It
+refuses a higher term met later, because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 
@@ -1425,10 +1425,10 @@ there the phrase is the session's: a run in a session others hold sets none
 (`Control.SetPassphrase`), nor does a `:host` the run refuses. A `:join`'s phrase is
 its session's (`RestartAsk.JoinPhrase`), the joined run's from there, and one refused
 leaves the run its own; a restart keeps the phrase and its keys
-(`restartRequest.Passphrase`), and a scenario change reopens the door under the
-verifier it took (`RestartAsk.Door`), which a host that took the session over holds
-without the phrase. A run's own bots join on a stream inside the process and are asked
-no credential, a pass included (`sessionAcceptor`, `relayAcceptor`).
+(`restartRequest.Passphrase`), so a scenario change reopens the door under the phrase,
+or under the verifier the door took (`RestartAsk.Door`) in a host that took the session
+over and never held it. A run's own bots join on a stream inside the process and are
+asked no credential, a pass included (`sessionAcceptor`, `relayAcceptor`).
 
 A player comes back with what its session last committed of its cursor
 (`event.CursorRecord`: energy, heat, health and loadout), never with its own word.
@@ -1442,18 +1442,20 @@ was read off, so a successor's copy may be a sync older than its host's was. The
 authority fills each arrival it crosses from its own copy (`World.CursorRecord`), or
 from the live cells where the departure is still to apply, as under a hold; a newcomer
 has none. A run that plays on and is given its place back takes that copy too, on its
-own instance as on every other. The arrival crossing carries it, and
-`CursorSystem.reclaim` equips the Wraith at the free cell nearest the one it held, on
-every instance, and writes the record over the template only where it names the game
-being played, holds what a sync may and reads no defeat, zero heat and zero energy: a
-cursor comes back as new, never down (`CursorSystem.restore`, `heldInRange`). It is
-judged there, on every instance, never at the door: a field added to the record that
-play bounds joins `heldInRange`. A reset starts another game, at `:n` or a defeat, so a
-player back after one, or whose arrival the reset crossed again, plays the cursor the
-new game built: leaving ahead of a loss brings nothing back. Inside one game going away
-costs nothing: a player whose link drops as its cursor is about to die waits untouched
-and returns whole, which a session's own players are left to police. A Wraith is driven
-by nobody, its own participant included, until that arrival.
+own instance as on every other, but one that stood still past its arrival and installs
+a whole world behind it, which goes on with the cells it drives. The arrival crossing
+carries it, and `CursorSystem.reclaim` equips the Wraith at the free cell nearest the
+one it held, on every instance, and writes the record over the template only where it
+names the game being played, holds what a sync may and reads no defeat, zero heat and
+zero energy: a cursor comes back as new, never down (`CursorSystem.restore`,
+`heldInRange`). It is judged there, on every instance, never at the door: a field added
+to the record that play bounds joins `heldInRange`. A reset starts another game, at
+`:n` or a defeat, so a player back after one, or whose arrival the reset crossed again,
+plays the cursor the new game built: leaving ahead of a loss brings nothing back.
+Inside one game going away costs nothing: a player whose link drops as its cursor is
+about to die waits untouched and returns whole, which a session's own players are left
+to police. A Wraith is driven by nobody, its own participant included, until that
+arrival.
 
 A key whose place is still linked closes that link only once it has stopped, carrying
 nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge
@@ -2246,11 +2248,11 @@ exercise the paths a two-terminal session reaches and nothing else does:
 - The host leaves instead. The guest says its host connection was lost and plays on in
   a session of its own, which is the fork: `:session` reads `Session of its own, no
   door open` under the same participant, the host's cursor is gone and no network badge
-  shows. A host stopped rather than closed (`kill -STOP`) first holds the guest frozen
-  under `Host lost` for its redial. On `-authority migrate` a guest with `[play]
-  takeover` takes the term instead: `:session` names it as the authority,
-  `network.migrations` reads 1, the `Migrating` badge clears, and the host's cursor
-  must wait where it was left as a Wraith rather than play on.
+  shows. A host stopped rather than closed (`kill -STOP`) has the guest play on under
+  `Host lost` while it redials, for as long as its place would wait. On `-authority
+  migrate` a guest with `[play] takeover` takes the term instead: `:session` names it
+  as the authority, `network.migrations` reads 1, the `Migrating` badge clears, and the
+  host's cursor must wait where it was left as a Wraith rather than play on.
 - Either leaves with `:leave` instead and plays on. Its world goes on from where it
   stood, `:session` reads `Session of its own, no door open` under the same
   participant, and its bots come back to the places they had. The others see the

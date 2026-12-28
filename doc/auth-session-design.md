@@ -491,7 +491,8 @@ one SCRAM credential from it before its first door opens (`PassphraseDoor`,
 under no lock: `:host` binds its address and opens the session, derives, and takes the
 world lock again to serve (`Membership.openGated`), so no tick waits for the KDF (the
 lock held 1 ms where it was 109 to 149, on a 2.1 GHz core), a dial meanwhile waits at
-the bound address, and what would change the session is refused; a lobby a launch gates
+the bound address, and what would change the session is refused; a session opened with
+no `:host` under a phrase its run holds, a launch's lobby, its own bots' or a fork's,
 derives for its first dial, under neither lock either (`Membership.passphraseDoor`). It
 serves the credential's `ScramServer` at every door of its own until the run ends
 (`Membership.ClosePassphraseDoor`), each reading the credential as a dial arrives

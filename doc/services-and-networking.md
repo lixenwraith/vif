@@ -1126,7 +1126,7 @@ disagree between corrections under an authoritative host, so a disagreement is a
 repair, not a verdict. A guest that loses the authority runs the succession (§8);
 one that reaches no candidate goes on from the last authoritative state, a
 person's run in a session of its own and any other as a local fork that keeps
-`Host lost` visible.
+`Host lost` visible, or `Relay lost`.
 
 The host publishes its world as a whole capture and a delta against the last whole
 one in between, chunked under `MsgStateCorrection` and reassembled once per node,
@@ -1180,9 +1180,9 @@ host; and `network.migrating`, which draws `Migrating` over it while a successio
 open in a session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is
 adopted — carrying `network.rejoin_attempts` beside it while a survivor with no link is
 walking the succession list. `:session` prints the term, the authority when it is
-somebody else, the handoff count once there has been one, a succession in progress, the
-fork state, how many succession candidates the chain holds and whether this one is
-listening.
+somebody else, the handoff count once there has been one, the fork state, how many
+succession candidates the chain holds, whether this one is listening, and, for a run
+off its host, what it waits on or lost, as its status line says it.
 
 Reachability has a surface of its own: `network.listening` says this instance bound
 a port for the session to dial back, `network.chain` how many candidates it holds,

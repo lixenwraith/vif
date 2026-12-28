@@ -382,10 +382,11 @@ Tests · Locks · Docs · Git and branches.
   reentrant), then the membership's `sessionMu`, then converge's `Authority.mu`.
   Nothing floods the mesh under `sessionMu` or the world lock; a flood runs in the
   correction loop, between ticks. The session half of a run's config (`m.cfg`,
-  `m.wiring`) changes on the run's driving goroutine alone, under both, so a reader
-  elsewhere holds either: a handshake reads an offer under `sessionMu` alone
-  (`offerLocked`), and a redial copies the whole config under the world lock
-  (`JoinBase`), where `persistPlay` writes too.
+  `m.wiring`) changes on the run's driving goroutine, or for the address, listing and
+  policy of a gated `:host` on the one that opens its doors (`Membership.openGated`),
+  always under both, so a reader elsewhere holds either: a handshake reads an offer
+  under `sessionMu` alone (`offerLocked`), and a redial copies the whole config under
+  the world lock (`JoinBase`), where `persistPlay` writes too.
 - config's `Update` runs one at a time in a process, Persist and WriteUpgrade
   among them, once it holds its store's own lock: a store another process holds
   delays no other store's write. Its `edit` runs again, up to three times, when

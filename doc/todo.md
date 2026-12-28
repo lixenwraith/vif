@@ -2028,6 +2028,12 @@ whether it goes only to a run that serves a door or may take the session over, a
 declares either (`RelayDoor`, its port). In a passphrase session the authority takes its
 relay's word that a newcomer proved the phrase, by decision.
 
+To decide beside it: a fork's `:host` may set a phrase once the people it relayed are back
+in it, whose own `-relay` doors were offered none. Either the kept role keeps the gate its
+people came back to, as it keeps their authority policy (`beginHostingLocked`), or a
+newcomer through a relay offered no phrase is asked for a pass (`admitRelayedLocked`, as
+`passAlone` asks one where the site's ticket gates).
+
 ### Carry over a relay's fork whom it still loses
 
 - Priority: P3
