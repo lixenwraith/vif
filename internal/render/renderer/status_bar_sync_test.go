@@ -65,6 +65,13 @@ func TestStatusBarNetworkBadgeIsOneCellChosenBySeverity(t *testing.T) {
 		t.Fatalf("a run hosting where nobody can dial renders %#v", item)
 	}
 
+	r.statNet.Store("connected")
+	r.gameCtx.World.AdoptSession(engine.SessionState{Live: true, SeatsOnly: true, Peers: 1})
+	if item, ok := r.networkBadge(); ok {
+		t.Fatalf("a run linked to its own bots alone renders %#v", item)
+	}
+	r.gameCtx.World.AdoptSession(engine.SessionState{Live: true, Peers: 2})
+
 	r.statNet.Store("waiting")
 	if item, ok := r.networkBadge(); !ok || item.text != " Net: wait " {
 		t.Fatalf("waiting item = %#v, %t", item, ok)

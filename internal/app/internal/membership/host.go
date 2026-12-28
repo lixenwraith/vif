@@ -1670,8 +1670,9 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	// scheduler itself. This runs under the world lock and the scheduler takes it
 	// on the other side of its own — a capture is a world read — so reading the
 	// atomics is not a shortcut here, it is the only order that cannot deadlock.
-	// With no peer link there is no operating point: the cells are cleared with it.
-	if peers == 0 {
+	// With no peer link there is no operating point: the cells are cleared with it. Links
+	// that are all to this run's own bots, inside the process, are no network's.
+	if peers == 0 || m.world.Session().SeatsOnly {
 		return line
 	}
 	// The link line is what the badge collapses: the slowest link's round trip,

@@ -3352,6 +3352,24 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	waitForCursors(t, relay, len(brought)+1)
 }
 
+// TestARunsOwnBotsAreNoNetworkLink: :session of a run whose every link is to a bot of its
+// own, inside the process, names no slowest link and no uplink, though both are measured.
+func TestARunsOwnBotsAreNoNetworkLink(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	a := mustHeadless(t, 0x3038, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	injectExCommand(t, a, "bot add")
+	stopTicking := tickInBackground(a)
+	defer stopTicking()
+	waitUntil(t, func() bool {
+		return a.world.Session().SeatsOnly && statOf(a, "snapshot.cadence_ticks") > 0 && statOf(a, "network.link_rtt_ms") > 0
+	}, "the bot's link measured and planned")
+	if line := a.SessionSummary(); strings.Contains(line, "slowest link") || strings.Contains(line, "uplink") {
+		t.Fatalf(":session of a run with a bot of its own reads %q; want no link of a network in it", line)
+	}
+}
+
 // TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest: a session of a run's own
 // bots reads no link once its last bot has gone, and the door :host opens there waits
 // for its first guest as a fresh host's does, rather than reading as a link that went

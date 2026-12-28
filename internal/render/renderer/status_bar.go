@@ -724,10 +724,12 @@ func flashSeverity(age time.Duration) int {
 }
 
 // networkShown reports whether the session shows a badge, and the link state it
-// reads: none for a run with no link, nor for one hosting where nobody can dial.
+// reads: none for a run with no link, nor for one hosting where nobody can dial, nor for
+// one whose every link is to a bot of its own, which no network carries.
 func (r *StatusBarRenderer) networkShown() (state string, ok bool) {
 	state = r.statNet.Load()
-	return state, r.sessionLost() || (state != "" && state != "off" && state != "idle")
+	return state, r.sessionLost() ||
+		state != "" && state != "off" && state != "idle" && !r.gameCtx.World.Session().SeatsOnly
 }
 
 // sessionLost reports a run without its host, whatever its links read: the host or the
