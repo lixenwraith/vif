@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -18,40 +19,70 @@ import (
 	"github.com/lixenwraith/vmath"
 )
 
+// divergenceShape is one of the harness's links, with the most late commits and late copies
+// its fight may read.
+type divergenceShape struct {
+	name            string
+	link            link.LinkShape
+	commits, copies int64
+}
+
+// divergenceShapes hold the commits to the most any of nine fights read over the link
+// (netcode design §3.5) and the copies to a volley past that, since the one epoch a spike
+// holds past its tick brings all its author fired in it.
+var divergenceShapes = []divergenceShape{
+	{"rare", link.LinkShape{LatencyTicks: 3, JitterTicks: 3, JitterEvery: 97}, 4, 24},
+	{"fieldlike", link.LinkShape{LatencyTicks: 2, JitterTicks: 2, JitterEvery: 3, LossEvery: 100}, 2, 8},
+	{"sparse", link.LinkShape{LatencyTicks: 3, JitterTicks: 3, JitterEvery: 251}, 6, 24},
+	{"heavy", link.LinkShape{LatencyTicks: 4, JitterTicks: 3, JitterEvery: 41, LossEvery: 50}, 2, 15},
+}
+
 // TestADivergenceOverAShapedLinkNamesItsRows is the divergence harness, run with
-// VIF_DIVERGENCE=1: a host and a guest fight over a shaped mesh link, a storm is
-// raised on both at one tick, and every repair the guest applies logs the rows it
-// moved, which the test prints with the link's late commits, pace steps and repairs.
-// VIF_DIVERGENCE_SHAPE=latency,jitter,every,loss sets the shape, in ticks and frames.
+// VIF_DIVERGENCE=1: over each shape a host and a guest fight, a storm is raised on both at
+// one tick, and every repair the guest applies logs the rows it moved, which the test
+// prints with what the link cost, its late counts held to the shape's.
+// VIF_DIVERGENCE_SHAPE=latency,jitter,every,loss is one shape, in ticks and frames.
 func TestADivergenceOverAShapedLinkNamesItsRows(t *testing.T) {
 	if os.Getenv("VIF_DIVERGENCE") == "" {
 		t.Skip("set VIF_DIVERGENCE=1 to run the divergence harness")
 	}
-	shape := link.LinkShape{LatencyTicks: 3, JitterTicks: 3, JitterEvery: 97}
+	shapes := divergenceShapes
 	if spec := os.Getenv("VIF_DIVERGENCE_SHAPE"); spec != "" {
-		var loss int
-		if _, err := fmt.Sscanf(spec, "%d,%d,%d,%d", &shape.LatencyTicks, &shape.JitterTicks, &shape.JitterEvery, &loss); err != nil {
+		one := divergenceShape{name: spec, commits: math.MaxInt64, copies: math.MaxInt64}
+		if _, err := fmt.Sscanf(spec, "%d,%d,%d,%d", &one.link.LatencyTicks, &one.link.JitterTicks, &one.link.JitterEvery, &one.link.LossEvery); err != nil {
 			t.Fatalf("VIF_DIVERGENCE_SHAPE %q: %v", spec, err)
 		}
-		shape.LossEvery = loss
+		if i := slices.IndexFunc(shapes, func(s divergenceShape) bool { return s.link == one.link }); i >= 0 {
+			one = shapes[i]
+		}
+		shapes = []divergenceShape{one}
 	}
-	dir := t.TempDir()
-	vlog.Configure(vlog.Config{Dir: dir, Level: "debug"})
+	for _, s := range shapes {
+		t.Run(s.name, func(t *testing.T) { divergenceOver(t, s) })
+	}
+}
+
+// divergenceOver is the harness's one fight, over s.
+func divergenceOver(t *testing.T, s divergenceShape) {
+	vlog.Configure(vlog.Config{Dir: t.TempDir(), Level: "debug"})
 	path, err := vlog.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(vlog.Stop)
 
-	host, guest, fight, leadMax := shapedFight(t, stormWorldSeed, shape)
+	host, guest, fight, leadMax := shapedFight(t, stormWorldSeed, s.link)
 	fight(400)
 	before := divergenceReading(host, guest, *leadMax)
 	raiseStormTogether(t, host, guest, fight)
 	fight(800)
 	after := divergenceReading(host, guest, *leadMax)
-	t.Logf("shape %+v", shape)
+	t.Logf("shape %+v", s.link)
 	t.Logf("before the storm: %s", before)
 	t.Logf("after the storm:  %s", after)
+	if commits, copies := statOf(host, "network.commit_late"), statOf(guest, "network.barrier_late"); commits > s.commits || copies > s.copies {
+		t.Errorf("the fight landed %d commits and %d copies late, past the shape's %d and %d", commits, copies, s.commits, s.copies)
+	}
 	vlog.Stop()
 	for _, line := range fightLogged(t, path) {
 		t.Log(line)
@@ -185,7 +216,8 @@ func fightInReach(host, guest *App, fight func(rate, ticks int), rate, ticks int
 // as a correction reaches, over a steady link and one that spikes, so its world is
 // corrected throughout, and goes on with it once it is back at its rate, whatever it had
 // yet to stand out; and one stop of a host at its rate is stood out in one step. With
-// VIF_DIVERGENCE=1 it reads every rate and link of netcode design §3.5 instead.
+// VIF_DIVERGENCE=1 it reads every rate and link of netcode design §3.5 instead, and holds
+// each down to half to the same.
 func TestAGuestOfASlowHostIsCorrected(t *testing.T) {
 	t.Parallel()
 	steady, spiked := link.LinkShape{LatencyTicks: 1}, link.LinkShape{LatencyTicks: 2, JitterTicks: 3, JitterEvery: 7}
@@ -203,6 +235,9 @@ func TestAGuestOfASlowHostIsCorrected(t *testing.T) {
 				t.Logf("link %d,%d,%d  host at %3d%%: past the reach %4.1f%%, %3d at a stretch, ahead %3d at most, stood out %4.1f%%, %2d steps, %3d corrections, %3d late commits",
 					shape.LatencyTicks, shape.JitterTicks, shape.JitterEvery, rate, 100*float64(r.past)/float64(r.ticks), r.longest, r.ahead,
 					100*float64(r.stood)/float64(r.ticks), r.steps, r.applied, r.late)
+				if rate >= 50 && r.past != 0 {
+					t.Errorf("beside a host at %d%% the guest stood past a correction's reach", rate)
+				}
 			}
 		}
 		return

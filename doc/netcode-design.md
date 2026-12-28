@@ -533,8 +533,9 @@ client rather than the link.
 
 `VIF_DIVERGENCE=1 go test ./internal/app -run TestADivergenceOverAShapedLinkNamesItsRows -v`
 fights a host and a guest for 1,200 ticks over an in-process mesh link shaped both
-ways (`VIF_DIVERGENCE_SHAPE=latency,jitter,every,loss`, in ticks and frames: rare
-`3,3,97,0`, the default, field-like `2,2,3,100`, sparse `3,3,251,0`, heavy `4,3,41,50`),
+ways, over each of four shapes or the one `VIF_DIVERGENCE_SHAPE=latency,jitter,every,loss`
+names, in ticks and frames (rare `3,3,97,0`, field-like `2,2,3,100`, sparse `3,3,251,0`,
+heavy `4,3,41,50`; `divergenceShapes`),
 paces the guest from its real trim and step, raises a storm at one simulation tick
 on both ends, and prints what the link cost (late commits, late copies, pages and
 cells repaired, keyframes, the lead held and the highest held) with every repair
@@ -544,9 +545,31 @@ is chaotic, so pages repaired move with any change of timing and the late counts
 are the robust measure. Pacing's dynamics were also modeled apart, by integrating
 `paceDecision` against periodic spikes.
 
+Each shape's late counts are held to a bound, and beside a slow host, below, a guest
+stays in a correction's reach at every rate down to half. What bounds a fight is read over
+nine, seven as the inputs' seed, the harness's own, and one to eight in a scratch build:
+the most late commits and late copies any read, and the bounds (commits, then copies):
+
+```
+shape      most of nine   bound
+fieldlike  2   1          2   8
+rare       4  17          4  24
+sparse     6  14          6  24
+heavy      2   8          2  15
+```
+
+A late copy is one crossing, so an epoch a spike holds past its tick counts the whole
+volley its author fired in it, seven in the harness's own fights: the copies' bound stands
+a volley past the most read, and epochs that landed late are the steadier count. The
+harness's own fights read 10, 6 and 3 late copies (rare, sparse, heavy) before the step
+took three ticks and 16, 7 and 8 after. That is another fight and no price of the step's:
+over the other eight, late copies summed to 77, 81 and 21 before and 86, 64 and 25 after,
+the epochs that held them to 39, 39 and 5 against 41, 31 and 6, late commits stood on
+every shape, and with a two-tick step in today's tree the eight read the same.
+
 A change is read against main's binary: `git worktree add` main, build
-`go test -c ./internal/app` in each tree, run the four shapes on both from their
-package directories, a second or so each, and diff the two outputs whole, the link's
+`go test -c ./internal/app` in each tree, run the harness on both from their
+package directories, some five seconds, and diff the two outputs whole, the link's
 B/s aside: the transitions logged with their ticks show a simulation that moved
 while every count stood, as a storm going active two ticks later did. The counts read
 the compared surface, which leaves out every D-13 cell, so an owner sync a receiver

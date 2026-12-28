@@ -2005,17 +2005,6 @@ took four installs. What leaves one has to spare an index ahead of the clock, wh
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
 
-### Pin the netcode rules only examples hold
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/divergence_test.go`
-- Guide: [Multiplayer §9](multi-player.md#9-verification),
-  [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
-
-The divergence harness asserts nothing, so a shape that lands its commits later is
-only read by whoever runs it. Owed: each shape's late commits held to a bound.
-
 ### Run the fuzz targets and the divergence gate in CI
 
 - Priority: P3
@@ -2024,8 +2013,8 @@ only read by whoever runs it. Owed: each shape's late commits held to a bound.
 
 CI runs each fuzz target's seeds and never `-fuzz`, keeps no corpus, and runs
 neither the divergence harness (`VIF_DIVERGENCE`) nor the netem gate. Owed: a short
-`-fuzz` pass a target on a schedule with its corpus kept, and the harness once it
-asserts ([above](#pin-the-netcode-rules-only-examples-hold)).
+`-fuzz` pass a target on a schedule with its corpus kept, and the harness, which holds
+its late counts to a bound.
 
 ### Move the netcode out of the network system, then split what stays
 
