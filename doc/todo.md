@@ -1529,6 +1529,29 @@ report names the term joined and not the host, so each of the two counts the oth
 members at its resume and its floor. Closes with both naming their host, a wire change;
 the first, short of that, with `FollowThrough(0)` forgetting the relay (read, not run).
 
+### Judge what a departure drops by its own tick where it applies
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/system/network.go` (`forgetParticipant`, `noteOwnCommit`,
+  `PendingAfter`), `internal/app/internal/corrector` (`WriteSharedLocked`)
+- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
+
+An instance a world carries past a departure drops what was committed by its tick
+(`passDepartureLocked`). One it applies on drops all that waits, so where it applies late
+that is also what its authority keeps, committed since, and what comes behind it stays,
+committed before. Beside it:
+- **The run's own departure**, applied, settles none of the placements it drops, so the
+  D-18 queue stays longer by them until an authoritative move; and a commit by its tick
+  told after it leaves the crossing scheduled on that run alone.
+- **A joiner under a hold** reads an epoch of `PendingAfter`'s, which names no age, as
+  committed for the epoch's own number.
+- **A session's opening write** settles what late frames left owing and journals no count
+  (`JournalWritten`), so a replay keeps those placements in flight.
+
+Closes with the departure's tick kept where it applies as where it is passed
+(`placeRecord.left`), the age sent, and the count returned by the write.
+
 ### End each wait a survivor stands still on
 
 - Priority: P3

@@ -1044,7 +1044,8 @@ Each is a `capture` record carrying `jseq` (the records before it), `cseq` (the
 writes up to it, since two with no record between share a `jseq` and can match in
 every other field), its lattice position, the local `participant`, the
 `authority`, `barrier` (whether the write left the crossing barrier on), `settled`
-where the world held own placements still in flight (how many) and, as
+where own placements still in flight went with it, held by the world or dropped by a
+roster change it is past (how many), and, as
 base64 `body`, a `snapshot.WrittenDelta`: what the write changed against the world
 held just before it, sealed with the written world's integrity hash. Replay
 rebuilds it from its own world at that place, refuses a rebuild whose hash differs

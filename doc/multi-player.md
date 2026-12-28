@@ -309,8 +309,9 @@ install, schedules nothing of its own and drops what a refused projection left t
 the next begins, so each projection applies an artifact once. A crossing still pending on the live barrier is not fed — the barrier
 applies it at its tick, or its next once that has passed, and an install leaves
 the barrier and the D-18 queue alone, but for what a world ahead of the clock holds
-already, whose own placements it settles and records for a replay
-(`PlayerResource.SettleHeld`). Retention is bounded by ticks, and each
+already or a roster change it is past dropped (§5.4), whose own placements it settles and
+records for a replay (`PlayerResource.SettleHeld`); a change whose frames come behind
+that world leaves its own for the next install to settle. Retention is bounded by ticks, and each
 source's by records and bytes, so one that crosses far faster than the rest drops
 its own; if the local suffix has a hole, none of this instance's own crossings are
 fed and the replay is reported skipped, rather than guessing at a partial history;
@@ -1562,15 +1563,21 @@ A crossing made around a return, that of a run that plays on or of one that supe
 another, applies on the run as often as at its authority, and once from the return on. The
 run sends none until its authority has closed the tick its place last changes at
 (`flushCrossings`), whose departure would have it forgotten there, and its own departure
-drops only what that one has returned committed. As the arrival applies, or a world past it
-is installed, every instance starts that identity's windows and fence over
-(`startOverLocked`), so each takes the new run's crossings, which number from one, and
-lets go of what it retains of the identity (`unretainLocked`), or a projection of a later
-capture would apply it again. What waits there of the new run's is admitted again, told by
-the tick its authority committed it for, which only that run's passes the arrival's. A
-world past the arrival drops besides what the last run had committed by then
-(`passArrivalLocked`), since that world holds it or the departure dropped it everywhere; an
-own crossing yet to be committed stays.
+drops only what that one has returned committed. As the arrival applies,
+every instance starts that identity's windows and fence over (`startOverLocked`), so each
+takes the new run's crossings, which number from one, and lets go of what it retains of
+the identity (`unretainLocked`), or a projection of a later capture would apply it again.
+What waits there committed past the arrival's own tick, however late that applies, is
+admitted again as the new run's.
+
+A world installed past a roster change does what the change does where it applies
+(`passLocked`), whether its frames come ahead of that world or behind it. A departure drops
+the crossings its participant, and each seat it held, had committed by its tick, waiting
+or retained, and starts their sequences and fence over; what a run heard again had
+committed since stays, as does an own crossing yet to be committed. An arrival starts over
+this run's own identity, or one that was gone (`placeRecord`), and drops what was due by
+its tick, which applied ahead of it. A copy that comes behind such a world is held to the
+same two ticks (`passedLocked`).
 
 ### 5.5 Leaving a session
 

@@ -122,9 +122,10 @@ type JournalCapture struct {
 	// write does the same rather than at its next tick.
 	Barrier bool
 
-	// Settled is how many of this run's own placements in flight the world held, which
-	// the run settled with it (PlayerResource.SettleHeld) and a replay does by this. With
-	// no Body the run held that world already, and this is all it wrote.
+	// Settled is how many of this run's own placements in flight went with the world, held
+	// by it or dropped by a roster change it is past, which the run settled with it
+	// (PlayerResource.SettleHeld) and a replay does by this. With no Body the run held that
+	// world already, and this is all it wrote.
 	Settled uint64
 
 	Body []byte // snapshot.WrittenDelta: the world written, against the one before it
