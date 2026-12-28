@@ -2030,6 +2030,11 @@ whether it goes only to a run that serves a door or may take the session over, a
 declares either (`RelayDoor`, its port). In a passphrase session a relay offered that phrase
 is taken at its word that a newcomer proved it, by decision.
 
+To decide beside it: a run that joined an open session holding a phrase of its own takes
+that phrase at its doors once the session is its to host. Either the session stays open
+there, or a newcomer through a relay the host before it seated shows a pass, as at a
+fork's (`passAlone`).
+
 ### Carry over a relay's fork whom it still loses
 
 - Priority: P3
