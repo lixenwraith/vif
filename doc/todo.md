@@ -1511,16 +1511,13 @@ behind. What those rules leave:
   run's redial of its relay one (`NetworkFollowWindow`, `cutRedialOpenLocked`), where
   a direct link's redial of a pinned host lasts the away window: the relayed one
   forks long before its place lapses.
-- **A person cut off** applies no departure crossed after its link went, its own
-  relay's first. A next host's record then has that relay away where the person holds
-  it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
-  the person forks though it is linked to that host.
-- **A survivor that applied an arrival** its next host had yet to refuses that host's
-  record the same way, and goes on without it (read, not reproduced).
+- **A survivor that applied a newcomer's arrival** its next host had yet to, or the
+  reverse, refuses that host's record as naming other surviving players
+  (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
 - **A survivor linked again to the host it lost** before any record reached it follows
   nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
-  this one, the one above, and one whose relay moved to a later term, which an epoch
-  tells of in play and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
+  this one, and one whose relay moved to a later term, which an epoch tells of in play
+  and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
 - **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.

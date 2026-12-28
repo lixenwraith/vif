@@ -743,7 +743,7 @@ func TestARelayThatBringsALaterTermIsLetGo(t *testing.T) {
 		deliver(runs, 3)
 		node.SetShape(link.LinkShape{})
 		if refuses {
-			r.world.roster[4].Away = true // a departure only it applied
+			r.world.roster[4].Slot = 9 // a place nobody else holds it in
 		}
 
 		play(next, 0)
@@ -962,10 +962,10 @@ func TestARefusedRecordIsSaidOnceATerm(t *testing.T) {
 	}
 	first := handoff(record(r.u, network.FirstTerm+1, 4, 1))
 	rival, another := handoff(record(r.u, network.FirstTerm+1, 2, 1)), handoff(record(r.u, network.FirstTerm+2, 2, 1))
-	r.world.roster[4].Away = true // a departure the record's author has not applied
+	r.world.roster[4].Slot = 9 // no place the record has it in
 	hand(another, 2, 2, 1)
 	hand(first, 2, 4, 2)
-	r.world.roster[4].Away = false
+	r.world.roster[4].Slot = 4
 	hand(first, 1, 4, 2)
 	hand(rival, 2, 6, 3)
 	r.openThrough(2, 1, chainOf(4, 2, 3), true)
@@ -1416,9 +1416,9 @@ func TestTheWalkGoesDownTheList(t *testing.T) {
 
 // FuzzAWalkEndsWithOneHostAGroup: however a session is linked, whichever links drop, whoever
 // leaves, stands still or is out of a dial's reach, everyone still there comes to a living
-// host (settled), and to none too many (check). One excuse: whoever applied a departure its
-// next host did not, or the reverse, refuses that one's record (todo, "Close what a relayed
-// player's departure still leaves open").
+// host (settled), and to none too many (check). One excuse: a survivor linked again to the
+// host it lost follows nobody's record (rivals; todo, "Close what a relayed player's
+// departure still leaves open").
 func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	const all = 0xff
 	seed := func(size uint8, joined, peers []byte, listed, relays, far, refused uint8, script ...byte) {
@@ -1439,8 +1439,12 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	seed(4, []byte{1, 1, 2}, nil, all, 1<<3, 0, 0, stepGo|2)
 	// A relay hosts by the time its link is back
 	seed(3, []byte{1, 2}, nil, all, 0, 0, 0, stepGo|1, stepCut|0o23)
-	// The excuse: cut off as its relay went, one never applied that departure
+	// Cut off as its relay went, one never applied that departure, which its next host did
 	seed(5, []byte{1, 1, 1, 2}, nil, all, 0, 0, 0, stepGo|2, stepRead, stepGo|1, stepRead)
+	// The first candidate never applied the departure that one linked to it did
+	seed(4, nil, []byte{0o24}, all, 0, 0, 1<<2|1<<3|1<<4, stepGo|1, stepRead, stepCut|0o23, stepRead, stepCut|0o24)
+	// The first candidate, cut off, never applied the departure of the one ahead of it
+	seed(6, []byte{1, 2}, nil, all, 0, 0b11111, 0b111100, stepGo|2, stepRead, stepGo|1, stepRead)
 	// The first candidate waits out its redial, and the second, behind another, makes none
 	seed(4, []byte{1, 1, 2}, nil, 1<<3|1<<4, 0, 0, 0, stepGo|1)
 	// The first waits out its redial, and the second's is refused at once
@@ -1676,7 +1680,7 @@ func (p *party) check(w *walker) {
 	if !w.walking && (w.u.Migrating() || len(news) != 0) {
 		w.heard, w.stood = p.clock, false
 	}
-	alone, refused := w.world.forked != 0, slices.ContainsFunc(w.world.said, func(s string) bool { return strings.HasSuffix(s, "different surviving players") })
+	alone := w.world.forked != 0
 	for _, h := range news {
 		list := network.SuccessionCandidates(h.rec.Roster, h.rec.Predecessor, h.rec.Chain)
 		at := slices.Index(list, h.rec.Authority)
@@ -1691,14 +1695,14 @@ func (p *party) check(w *walker) {
 		} else if hosts {
 			w.after = loss
 			for _, by := range p.runs {
-				if !refused && p.rivals(w, by, h.rec.Predecessor, list) {
+				if p.rivals(w, by, h.rec.Predecessor, list) {
 					p.t.Fatalf("participants %d and %d both host after %s:%s", by.world.local, w.world.local, loss, p)
 				}
 			}
 			w.world.CrossDepartures([]network.RosterEntry{{ID: h.rec.Predecessor}})
 		}
 	}
-	if (hosts || alone) && w.beside > 2 && !refused {
+	if (hosts || alone) && w.beside > 2 {
 		p.t.Fatalf("participant %d hosts %t, or went on alone %t, beside a host in its own's place:%s", w.world.local, hosts, alone, p)
 	}
 	if list := w.list(); alone && w.walking {
@@ -1708,7 +1712,7 @@ func (p *party) check(w *walker) {
 		}
 	}
 	if w.read += len(news); len(news) != 0 {
-		w.beside, w.world.said = 0, nil // what it refused was before the one it follows
+		w.beside = 0
 	}
 	if alone {
 		p.leave(w) // for a session of its own
@@ -1743,7 +1747,7 @@ func (w *walker) list() []link.PeerID {
 func (p *party) settled() bool {
 	return !slices.ContainsFunc(p.runs, func(w *walker) bool {
 		h := p.host(w)
-		return !w.gone && (h == nil || h.world.frozen || !h.away[w.world.local] && !slices.Equal(h.list(), w.list()))
+		return !w.gone && (h == nil || h.world.frozen || !slices.Equal(h.list(), w.list()))
 	})
 }
 

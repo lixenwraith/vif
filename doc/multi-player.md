@@ -914,13 +914,16 @@ its turn comes: the first's as its walk begins, the *k*-th's *k* windows
 frozen) after the loss, whoever counts, since the first may wait out a redial of the lost
 host that one a relay carries, or a run that redials nothing, never makes
 (`Authority.turnsLocked`). A receiver refuses a
-record whose authority is not the candidate its own list puts at that term, so no
-two hosts whose survivors read one list ever share one. That is the split-brain rule,
-and it needs no quorum, which could not serve the smallest session anyway: one survivor
-of a roster of two is not a majority of two. A survivor follows the first record that
-reaches it for the host it followed, and only that host from then on, so survivors that
-reach different candidates play on as different games, each keeping the others' places
-(§5.2).
+record whose authority is not the candidate for that term on a list it reads for itself,
+so no two hosts whose survivors read one list ever share one: its own chain, and what
+the author's chain alone puts ahead of the author, a departure having dropped it here,
+over the players the record says are here (§5.2). One from an author the receiver holds
+away, which split off before the loss, is refused too (`HandoffRecord.Validate`). That
+is the split-brain rule, and it needs no quorum, which could not serve the smallest
+session anyway: one survivor of a roster of two is not a majority of two. A survivor
+follows the first record that reaches it for the host it followed, and only that host
+from then on, so survivors that reach different candidates play on as different games,
+each keeping the others' places (§5.2).
 
 The procedure on each survivor is:
 
@@ -1047,10 +1050,12 @@ refuses a higher term met later, because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 
-A handoff preserves the surviving players exactly; the lost predecessor may differ
-when its departure straddles the handoff, and any bot may: a seat crosses at its
-holder's word, and a receiver a playout behind its relay may hold that crossing
-unapplied when the record reaches it. The host produces the
+A handoff preserves every surviving player's place exactly: identity, slot, key and name.
+Who of them is away is the record's word, since each end holds what it applied of the
+lost authority's crossings, and one cut off or a playout behind lacks the last. The lost
+predecessor may differ when its departure straddles the handoff, and any bot may: a seat
+crosses at its holder's word, and a receiver a playout behind its relay may hold that
+crossing unapplied when the record reaches it. The host produces the
 predecessor's departure as the ordinary crossing, because it may, and the place
 waits as a Wraith (§5.4). A convergence floor (`NetworkSuccessionTicks`) after its
 group resumes, every independent participant that reported no membership at its
@@ -1168,9 +1173,9 @@ started the world.
 **An address is not roster identity.** `RosterEntry` is compared by value:
 `SameRoster` sorts two rosters and calls `slices.Equal`, and
 `HandoffRecord.Validate` refuses a record whose surviving players — everyone but the
-predecessor and the bots — are not identical to the receiver's. An `Addr` field on
-that struct would make a guest that rebound its port look like a different roster
-and fail every handoff.
+predecessor and the bots — are not the receiver's, place for place, whoever is away. An
+`Addr` field on that struct would make a guest that rebound its port look like a different
+roster and fail every handoff.
 
 **Append-only is what makes it a legal succession input.** The list
 (`SuccessionCandidates`) must be a function of state every survivor holds

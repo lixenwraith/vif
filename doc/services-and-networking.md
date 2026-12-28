@@ -689,7 +689,8 @@ than reused.
 authority key of that term and each receiver takes on its way up, where its count is
 higher than the last it took. `MsgConnect`/`MsgAck` (0x02/0x04) open a peer link
 ([Multiplayer](multi-player.md) §5.3) in two round trips: a hello with the dialer's nonce,
-a welcome with the acceptor's, the dialer's proof, and the acceptor's verdict, its own proof or a refusal. Either proof covers both nonces and
+a welcome with the acceptor's, the dialer's proof, and the acceptor's verdict, its own
+proof or a refusal. Either proof covers both nonces and
 both identities under its role's domain, and is checked against the roster's key for its
 signer. The port packs the epochs and syncs a link is sent (`Traits.Bundles`) into one
 `MsgBundle` (0x19) while they fit a frame and releases each link's when a drain ends and
@@ -970,7 +971,9 @@ round trip. A quorum could not supply that here anyway: in a session of two the 
 survivor is half the closed roster, so a rule requiring a strict majority elects
 nobody. A host's one self-check is retention, because an instance with nothing
 retained has no baseline for a delta to name; a receiver's checks are that the record
-names the candidate its own list puts at that term, that it replaces the host this
+holds its own players' places, that it names the candidate for that term on a list the
+receiver reads for itself, one it does not hold away
+([Multiplayer](multi-player.md#51-succession) §5.1), that it replaces the host this
 receiver followed, and that it came on the receiver's way up unless its own walk is
 open or it has none. A session pinned to its host takes no record at all.
 A survivor whose turn passes and to which no record came
