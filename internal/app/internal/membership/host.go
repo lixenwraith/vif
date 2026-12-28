@@ -1454,7 +1454,8 @@ func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, er
 // shown the session until its player's :host. Caller MUST hold updateMutex.
 func (m *Membership) keptLocked(roster []network.RosterEntry, local link.PeerID, lost bool) (kept []network.RosterEntry, carried []*place, behind bool) {
 	// Authoring for those not behind it is a take-over, which shares an address and waits for
-	// a player's word: where the session migrates, every place is kept for that :host.
+	// a player's word: where the session migrates, every place is kept for that :host. A run
+	// with no loop opens no session to keep a place in, and takes nobody back (forked).
 	all := lost && !m.fixedAuthority()
 	for _, p := range roster {
 		whose := cmp.Or(p.Holder, p.ID) // a bot goes with its holder

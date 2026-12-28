@@ -463,7 +463,8 @@ func (m *Membership) sendRelayedGate(port *link.SocketPort, offer network.Sessio
 }
 
 // askAuthority makes one round trip to the authority up this run's path to it. A run
-// with no path is mid-succession, which the joiner retries past.
+// with no path is mid-succession, which the joiner retries past, but for a fork with no
+// loop, which has none again and hosts nobody (forked).
 func (m *Membership) askAuthority(req network.RelayJoin) (network.RelayAdmit, error) {
 	d := &m.relay
 	d.turn.Lock()
@@ -480,6 +481,9 @@ func (m *Membership) askAuthority(req network.RelayJoin) (network.RelayAdmit, er
 	}
 	if !m.tellAuthority(req) {
 		stop()
+		if m.run.Mode() != config.ModePlay && ForkCell(m.world).Load() {
+			return network.RelayAdmit{}, errNotHosting
+		}
 		return network.RelayAdmit{}, errSessionHandoff
 	}
 	timer := time.NewTimer(parameter.NetworkJoinReadyTimeout) // [wall] a link bound

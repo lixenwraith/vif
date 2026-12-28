@@ -1036,15 +1036,16 @@ its `-relay` door would and asks the host, which gives the place its Wraith keep
 back, and the guest plays on behind that candidate; a port not relaying refuses, as
 it refuses every join while another participant hosts.
 
-A person's run that forks goes on in a session of its own, as `:leave` takes it
-(§5.5): the same identity, the next term, and `:host` at once, `:join` too but while
-it holds the people it relayed, with every other player's place kept as a Wraith
-where the session migrates, and where it does not none but theirs, who come back to
-it. A run
-with no loop to take it there, a script's or a bot's,
-stays the fork, with `network.fork` and a persistent `Host lost` badge, and closes the
-links of those behind it (`Authority.giveUp`), who would wait on it while it ticks; it
-refuses a higher term met later, because partition merging is not implemented.
+A person's run that forks goes on in a session of its own, as `:leave` takes it (§5.5):
+the same identity, the next term, and `:host` at once, `:join` too but while it holds
+the people it relayed, with every other player's place kept as a Wraith where the
+session migrates, and where it does not none but theirs, who come back to it. A run
+with no loop to take it there, a script's or a bot's, stays the fork, with
+`network.fork` and a persistent `Host lost` badge, and closes the links of those behind
+it (`Authority.giveUp`), who would wait on it while it ticks: it opens no session to
+keep their places in, so its `-relay` door turns whoever dials away for good
+(`errNotHosting`) and their redial ends there. It refuses a higher term met later,
+because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 

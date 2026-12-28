@@ -691,8 +691,9 @@ func (m *Membership) thawLocked() (held bool) {
 
 // forked goes on with a run its session gave up. The place it was in that session
 // under stays that session's, whatever links it still holds. A play run's loop takes it
-// into a session of its own (LeaveSession), with the places a session that outlives its
-// host keeps; a run with no loop drops them and plays on as the fork.
+// into a session of its own (LeaveSession), with the places it keeps there (keptLocked);
+// a run with no loop drops every one and plays on as the fork, its doors turning away for
+// good whoever dials.
 func (m *Membership) forked(roster []network.RosterEntry, local link.PeerID) {
 	if m.run.Mode() == config.ModePlay {
 		// Leaving before the place goes, as a redial holds its place again before it

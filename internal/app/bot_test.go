@@ -2237,6 +2237,31 @@ func TestAPersonRedialsItsRelayWhenTheLinkDrops(t *testing.T) {
 	req.Dialed.Abandon(errors.New("the test is over"))
 }
 
+// TestAForkWithNoLoopTakesNobodyBackAtItsDoor: a script's run whose pinned host leaves
+// plays its fork on in no session of its own, so its -relay door turns the person it
+// relayed away for good, whose redial ends on that, rather than have it ask again.
+func TestAForkWithNoLoopTakesNobodyBackAtItsDoor(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	addr, relayAddr := freeAddress(t), freeAddress(t)
+	host, leave := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, host, 2)
+	relay, _ := driveRun(t, "script", runConfig{Config: Config{Membership: Membership{JoinAddress: addr, RelayAddress: relayAddr}}}, "default", nil)
+	waitListening(t, relayAddr)
+	store := &keptPlaces{}
+	person, _ := driveBot(t, Config{Membership: Membership{JoinAddress: relayAddr, PlaceStore: store}}, "default", nil)
+	waitForCursors(t, relay, 4)
+	leave()
+	waitUntil(t, func() bool { return membership.ForkCell(relay.world).Load() }, "the relay forked")
+	waitUntil(t, func() bool { return person.membership.SessionTransport().PeerCount() == 0 }, "the person's link closed")
+	pending, _, err := dialOnce(relayAddr, store.key(t))
+	if pending != nil {
+		_ = pending.Close()
+	}
+	if network.RetryOf(err) != network.RetryNever {
+		t.Fatalf("the person's key at the fork's door was answered %v; want it turned away for good", err)
+	}
+}
+
 // TestARelayDoorAdmitsAsTheHostOnceItsRunHosts: a guest's -relay door, which asks
 // the authority for every join it relays, admits as the host's door does once that
 // guest took the session over, into the term it holds, rather than turning every
