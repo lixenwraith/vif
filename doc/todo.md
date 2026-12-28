@@ -2027,8 +2027,8 @@ and a successor's record, chain and term keys are checked against each survivor'
 What is left is the reach of the passphrase door's verifier, which every participant's
 offer carries though a relay and a successor alone serve a door with it. To decide:
 whether it goes only to a run that serves a door or may take the session over, as it
-declares either (`RelayDoor`, its port). In a passphrase session the authority takes its
-relay's word that a newcomer proved the phrase, by decision.
+declares either (`RelayDoor`, its port). In a passphrase session a relay offered that phrase
+is taken at its word that a newcomer proved it, by decision.
 
 ### Carry over a relay's fork whom it still loses
 

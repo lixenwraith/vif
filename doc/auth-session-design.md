@@ -548,7 +548,8 @@ vouches for the gate its own offer named: a phrase a fork's `:host` sets, or set
 again, once the people it relayed are back is not what their `-relay` doors ask, so a
 newcomer one of them brings in shows a pass, as where the ticket gates, until that
 relay takes its place back under the new phrase (`Membership.offered`, `passAlone`).
-Whom the verifier goes to is [the
+One with none is told so at that door's seat, by the place it is given with no pass
+(`relayAcceptor`). Whom the verifier goes to is [the
 todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to decide.
 
 A machine in the middle that answers for the door receives a proof it can test

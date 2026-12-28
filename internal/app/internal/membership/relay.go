@@ -287,7 +287,14 @@ func (m *Membership) relayAcceptor(admit func(net.Addr) error, door bool) func(n
 			if m.relayDoorHosts() {
 				return m.assignParticipant(a)
 			}
-			return m.relayAssign(local(), a)
+			offer, err := m.relayAssign(local(), a)
+			// A person given no pass is one the authority takes on no relay's word
+			// (issuePassLocked), told so at its seat, where its dial still reads why.
+			if err == nil && door && offer.Gated && offer.Pass == nil && a.Shown == nil {
+				m.relayRelease(offer.Assigned)
+				return network.SessionOffer{}, errUnvouched
+			}
+			return offer, err
 		},
 		Nonce: func() (string, error) {
 			if m.relayDoorHosts() {
@@ -897,10 +904,10 @@ func (m *Membership) relayedSlot(relay, leaf link.PeerID) (slot uint8, join *rel
 	return p.Slot, nil, p.Holder == relay && !p.Away
 }
 
-// errUnvouched refuses a person a relay brings in past a gate its door does not ask,
-// whose dial showed this run nothing of its own.
+// errUnvouched refuses a person a relay brings in past a gate its door does not ask, whose
+// dial showed no pass: at that door's seat, and at the authority, whatever the relay says.
 var errUnvouched = &network.Refusal{Code: network.RefusalSignIn,
-	Reason: "the relay's door asks less than this session does, and the dial it carried showed no pass; join at the host's door"}
+	Reason: "the relay's door takes a pass alone in this session, and the dial showed none; join at the host's door"}
 
 // passAlone reports a gate relay's door does not ask for, so that a newcomer it brings in
 // shows a pass: the site's ticket, which no relay checks, at this run's doors or those of

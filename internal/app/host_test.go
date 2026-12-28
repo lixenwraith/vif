@@ -3392,6 +3392,86 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	waitForCursors(t, relay, len(brought)+1)
 }
 
+// TestAPersonsDoorAsksWhatTheForkLastOfferedIt: a phrase a pinned fork's :host sets once a
+// person it relayed is back is none that person's own -relay door asks, so it turns away a
+// newcomer with no pass, and the fork holds whom it held; back again under the phrase, that
+// door asks for it and seats who proves it.
+func TestAPersonsDoorAsksWhatTheForkLastOfferedIt(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	t.Cleanup(host.Close)
+	tickUntilCursor(t, host)
+	stopHost := tickInBackground(host)
+	t.Cleanup(stopHost)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	joined := func(at, door string) (run *App, stop func()) {
+		run, _ = mustSocketJoiner(t, at, fixtureSeed, BotWidth, BotHeight, func(c *Config) { c.Membership.RelayAddress = door })
+		run.World().RunSafe(func() { run.cfg.Membership.JoinAddress, run.cfg.Mode = at, ModePlay }) // whose loop takes a fork or a redial on
+		stop = tickInBackground(run)
+		t.Cleanup(stop)
+		waitListening(t, door)
+		return run, stop
+	}
+	forkDoor, personDoor := freeAddress(t), freeAddress(t)
+	fork, stopFork := joined(host.HostAddr(), forkDoor)
+	person, stopPerson := joined(forkDoor, personDoor)
+	waitForCursors(t, fork, 3)
+	stopHost()
+	leaveAs(t, host)
+	waitUntil(t, fork.membership.Leaving, "the host's loss reaching the relay's loop")
+	stopFork()
+	fork.membership.LeaveSession() // as Run's loop does
+	t.Cleanup(tickInBackground(fork))
+	// The person's next run, as Run's loop builds it on its redial of the fork's door.
+	comesBack := func() {
+		t.Helper()
+		waitUntil(t, func() bool { return person.restart.Load() != nil }, "the person admitted back into the fork")
+		stopPerson()
+		person.Close()
+		next, _ := person.cfg.restarted(person.restart.Load())
+		next.Mode = ModeHeadless // driven here, as every run in this test is
+		back, err := newScriptApp(next, joinDeadline(socketWait))
+		if err != nil {
+			t.Fatalf("the person's run in the fork: %v", err)
+		}
+		t.Cleanup(back.Close)
+		back.World().RunSafe(func() { back.cfg.Mode = ModePlay })
+		person, stopPerson = back, tickInBackground(back)
+		t.Cleanup(stopPerson)
+		waitForWraiths(t, fork, 0)
+		waitListening(t, personDoor)
+	}
+	comesBack()
+	held := places(fork, everyone)
+
+	exGated(t, fork, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	if err := previewWith(personDoor, ""); err != nil {
+		t.Fatalf("the person's door, offered no phrase, answered a dial with none %v; want it shown the session", err)
+	}
+	pending, _, err := dialOnce(personDoor)
+	if err == nil {
+		_ = pending.Close()
+	}
+	if !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a newcomer with no pass at the person's door was answered %v; want it told to sign in", err)
+	}
+	waitUntil(t, func() bool { return fork.membership.GuestCount() == 1 }, "the newcomer's place given back")
+	if got := places(fork, everyone); !maps.Equal(got, held) || person.membership.SessionTransport().PeerCount() != 1 {
+		t.Fatalf("the fork holds %v (entity, participant by slot); want the person linked still among %v", got, held)
+	}
+
+	portOf(t, fork).Disconnect(person.membership.LocalParticipant())
+	comesBack()
+	if err := previewWith(personDoor, ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("back under the phrase, the person's door answered a dial with none %v; want it asked for one", err)
+	}
+	if id := seatWith(t, personDoor, doorPhrase); id == 0 {
+		t.Fatal("a newcomer that proved the phrase at the person's door was given no place")
+	}
+}
+
 // TestARunsOwnBotsAreNoNetworkLink: a run whose every link is to a bot of its own, inside
 // the process, reads as one with nobody linked. :session names no slowest link and no uplink,
 // though both are measured, and the badge's word is idle at no door and waiting at one.

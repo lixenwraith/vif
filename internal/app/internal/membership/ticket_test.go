@@ -352,6 +352,39 @@ func TestARelayVouchesForTheGateItWasOfferedAlone(t *testing.T) {
 	}
 }
 
+// TestARelaysDoorTurnsAwayWhomItCannotVouchFor: a person the authority gives a place and no
+// pass, its session's gate being none the relay's door asks for, is told so at that door's
+// seat, before it is sent a world; one that showed a pass, one back in its own place and
+// the relay's own bot are seated.
+func TestARelaysDoorTurnsAwayWhomItCannotVouchFor(t *testing.T) {
+	t.Parallel()
+	newcomer, away := network.NewKey(), network.NewKey()
+	for _, dial := range []struct {
+		name   string
+		key    network.Key
+		pass   bool // it shows the session's pass over its key
+		holder link.PeerID
+		in     bool
+	}{
+		{"a newcomer with no pass", newcomer, false, 0, false},
+		{"a newcomer with a pass", newcomer, true, 0, true},
+		{"a person back in its own place, its pass still fresh", away, true, 0, true},
+		{"the relay's own bot", newcomer, false, 2, true},
+	} {
+		host, relay, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+		host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
+		var pass *network.Signed
+		if dial.pass {
+			pass = host.issuePassLocked(network.RosterEntry{Key: dial.key.ID()}, nil)
+		}
+		err := joinAt(relay.relayAcceptor(nil, dial.holder == 0), network.JoinerReport{Holder: dial.holder}, pass, dial.key)
+		if dial.in && err != nil || !dial.in && !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+			t.Errorf("%s was answered %v; want it seated %t, or else told to sign in", dial.name, err, dial.in)
+		}
+	}
+}
+
 // TestAPassSeatsItsHolderOnceAtATime: in a gated session a pass gives a new place only
 // while its holder is linked in none: not in the place its key holds, nor in the last new
 // one it gave, each in use while its link answers, and a seat refused gives nothing up.
