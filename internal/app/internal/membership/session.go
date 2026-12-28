@@ -1093,6 +1093,9 @@ func (m *Membership) assignFor(anchor event.JoinAnchor, via relayedJoin, departi
 		return network.SessionOffer{}, m.fullLocked()
 	}
 	assigned := m.nextParticipantLocked()
+	if assigned.ID == 0 {
+		return network.SessionOffer{}, errSessionHandoff
+	}
 	assigned.Holder, assigned.Bot, assigned.Account, assigned.Name = holder, holder != 0, account, name
 	if len(keys) > 0 {
 		assigned.Key = keys[0]
@@ -1462,8 +1465,11 @@ func (m *Membership) LocalKey() network.Key {
 }
 
 // nextParticipantLocked takes the lowest free identity and the lowest free slot, so
-// a lobby that loses a joiner reuses its place rather than exhausting the roster.
+// a lobby that loses a joiner reuses its place rather than exhausting the roster. One the
+// chain alone names may be held by an arrival that a survivor heard and this successor did
+// not, until its floor drops the entry (Authority.reconcile); with no other free it is 0.
 func (m *Membership) nextParticipantLocked() network.RosterEntry {
+	chain := m.sessionChain()
 	taken := func(pick func(network.RosterEntry) int, want int) bool {
 		return slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool {
 			return pick(p) == want
@@ -1471,7 +1477,8 @@ func (m *Membership) nextParticipantLocked() network.RosterEntry {
 	}
 	var out network.RosterEntry
 	for id := 1; id <= parameter.MaxPlayers+1; id++ {
-		if !taken(func(p network.RosterEntry) int { return int(p.ID) }, id) {
+		if !taken(func(p network.RosterEntry) int { return int(p.ID) }, id) &&
+			!slices.ContainsFunc(chain, func(e network.ChainEntry) bool { return int(e.ID) == id }) {
 			out.ID = link.PeerID(id)
 			break
 		}

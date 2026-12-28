@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -759,6 +760,81 @@ func TestMembershipIsByteIdenticalAcrossAHandoff(t *testing.T) {
 			t.Fatalf("survivor %d stopped simulating its own cursor across the handoff", i+2)
 		}
 	}
+}
+
+// TestASuccessorGivesNoIdentityAnArrivalHolds: an arrival its lost host crossed holds its
+// identity and slot at the successor, whose record is read off the cursors and names nobody
+// there: still scheduled, it applies behind the handoff into a place no newcomer was given,
+// under its own key; named by the chain alone, as one only another survivor heard, its
+// identity is given to nobody until a floor after play resumed, and then to the next.
+func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		chain []link.PeerID
+		slot  uint8 // the first newcomer's
+	}{"scheduled": {[]link.PeerID{2, 3}, 4}, "named by the chain": {[]link.PeerID{2, 3, 4}, 3}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}}, tc.chain...)
+			own := localCursors(t, apps)[1]
+			host, next, scheduled := apps[0], apps[1], len(tc.chain) == 2
+			next.World().RunSafe(func() { // no defeat, whose new game starts the floor over
+				next.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 20})
+			})
+			primeRetention(t, apps)
+			came := network.RosterEntry{ID: 4, Slot: 3, Key: network.NewKey().ID()}
+			if scheduled {
+				host.World().RunSafe(func() {
+					host.World().PushEventFull(event.EventParticipantJoined, &event.ParticipantJoinedPayload{
+						Participant: uint32(came.ID), Slot: came.Slot, Key: came.Key}, event.OriginSession, core.DomainPlayer)
+				})
+				host.Tick(1)
+			}
+			closeParticipant(host)
+			if !settleAuthority(t, apps[1:], func() bool { return next.authority.State().Authoring() && !next.Context().TimeCtl.Held() }) {
+				t.Fatalf("participant 2 took no session over: %+v", authorityOf(next))
+			}
+			if got := next.membership.WorldRoster(); len(got) != 3 {
+				t.Fatalf("the successor takes over %+v; want no cursor for the arrival", got)
+			}
+			if offer := seatOnPipe(t, next); offer.Assigned != 5 || assignedSlot(offer) != tc.slot {
+				t.Fatalf("the first newcomer is given identity %d and slot %d; want 5 and %d", offer.Assigned, assignedSlot(offer), tc.slot)
+			}
+			for range parameter.NetworkSuccessionTicks + 2*parameter.NetworkBarrierDelayTicks {
+				tickAll(apps[1:])
+				next.ApplyPendingCorrections()
+			}
+			offer := seatOnPipe(t, next)
+			if !scheduled {
+				if offer.Assigned != came.ID {
+					t.Fatalf("past the floor a newcomer is given identity %d; want the one nobody came under, %d", offer.Assigned, came.ID)
+				}
+				return
+			}
+			held, _ := offer.Entry(came.ID)
+			i := slices.IndexFunc(next.membership.WorldRoster(), func(p network.RosterEntry) bool { return p.ID == came.ID && p.Key == came.Key })
+			if held.Away = false; held != came || i < 0 {
+				t.Fatalf("the arrival applied as %+v, its place offered as %+v; want %+v", next.membership.WorldRoster(), held, came)
+			}
+		})
+	}
+}
+
+// seatOnPipe seats a newcomer at a's own port, which a mesh opens none of, over a stream
+// in memory, and returns its offer.
+func seatOnPipe(t *testing.T, a *App) network.SessionOffer {
+	t.Helper()
+	accept, _ := a.membership.GuestDoor()
+	near, far := link.Pipe()
+	cfg := network.DebugConfig(link.RolePeer, "")
+	cfg.Dial = func() (net.Conn, error) { return far, nil }
+	go func() { _, _ = accept(near) }()
+	pending, offer, err := network.DialSession("", cfg)
+	if err != nil {
+		t.Fatalf("a newcomer's dial: %v", err)
+	}
+	t.Cleanup(func() { _ = pending.Close() })
+	return offer
 }
 
 // TestAJoinerDialingMidHandoffIsRefused is the admission half. A dial that lands

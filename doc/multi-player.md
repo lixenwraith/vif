@@ -1068,6 +1068,16 @@ no link of its (§5.4), and since its run plays on and shows no door a record, i
 cursor keeps what it last synced (`NetworkSystem.dispatch`), which its next sync
 brings the others.
 
+A place the lost host was giving holds at its successor. An arrival it crossed that is
+still scheduled there applies behind the handoff, so the successor's roster has it
+beside the record's as it takes the term (`Membership.withArrivingLocked`), under its own
+key: nobody else is given its identity or slot, and unless its run reports, it waits as a
+Wraith a floor later. An identity the chain alone names may be an arrival's that another
+survivor heard, so it is given to nobody (`nextParticipantLocked`) until that floor, when
+the successor drops each entry of the chain it took over that no cursor holds
+(`Authority.reconcile`). A dial that finds every identity held meanwhile is refused
+`RefusalHandoff`, which it retries.
+
 A link that drops and comes back is heard again. An instance marks a participant
 departed as it announces its lost link, and takes neither notices nor records from it
 off a link that is gone. A link open again ends that mark where no departure crossed

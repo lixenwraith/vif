@@ -185,6 +185,23 @@ func joinAt(accept func(net.Conn) (link.PeerID, error), report network.JoinerRep
 	return <-took
 }
 
+// TestASessionWithNoIdentityFreeSeatsNobody: a successor whose roster and chain name every
+// identity a session has turns a newcomer away for the moment, its roster as it was.
+func TestASessionWithNoIdentityFreeSeatsNobody(t *testing.T) {
+	t.Parallel()
+	_, relay, _ := relayedSession(t)
+	next, held := hosting(relay), slices.Clone(relay.sessionRoster)
+	chain := network.SuccessionChain{}
+	for id := link.PeerID(4); id <= parameter.MaxPlayers+1; id++ {
+		chain = chain.Append(id, "192.0.2.7:7777")
+	}
+	next.authority.Open(network.SessionOffer{Host: 2, Term: 2, Roster: held, Chain: chain}, 2)
+	err := joinAt(next.sessionAcceptor(nil, true), network.JoinerReport{}, nil)
+	if !errors.Is(err, errSessionHandoff) || !slices.Equal(next.sessionRoster, held) {
+		t.Fatalf("a newcomer is answered %v, the roster %+v; want it told to come back, the roster %+v", err, next.sessionRoster, held)
+	}
+}
+
 // TestABotJoinsThroughItsHolderAlone: a joiner names the holder its way in stands for
 // and no other: nobody at a door, a host's, a relay's or the one a pinned fork kept,
 // and this run on a stream of its own bots'; through a relay, nobody or that relay. A

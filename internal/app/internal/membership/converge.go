@@ -539,14 +539,18 @@ func (m *Membership) nameRelayLocked() {
 
 // applyAuthorityChange adopts the membership a handoff carries exactly, which keeps
 // roster, slots and anchor identical on every survivor, and switches this instance's
-// role. Who is away is ordered by their Wraiths' waits, and a place a dial was taking
-// back, or a relay was bringing a joiner in to, is the predecessor's to have finished.
+// role. Who is away is ordered by their Wraiths' waits. A place a dial was taking back,
+// or a relay was bringing a joiner in to, is the predecessor's to have crossed (withArrivingLocked).
 // via is the link this run follows the new host through, zero for a link of its own.
 func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, via link.PeerID) {
+	var roster []network.RosterEntry
 	var away []link.PeerID
-	m.world.RunSafe(func() { away = m.awayOrderLocked(rec.Roster) })
+	m.world.RunSafe(func() {
+		roster = m.withArrivingLocked(rec.Roster)
+		away = m.awayOrderLocked(roster)
+	})
 	m.sessionMu.Lock()
-	m.sessionRoster = slices.Clone(rec.Roster)
+	m.sessionRoster = roster
 	m.awayOrder, m.yielding, m.returning, m.relayed = away, 0, nil, nil
 	m.sessionOffer.Host = rec.Authority
 	m.sessionOffer.Term = rec.Term
@@ -593,6 +597,28 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 		return
 	}
 	m.corrections.FollowAuthority(rec)
+}
+
+// withArrivingLocked is roster, a record's, which is read off the cursors, with the place
+// each arrival still scheduled here takes: that applies behind the handoff, and brings its
+// participant's cursor and no entry. Caller MUST hold updateMutex.
+func (m *Membership) withArrivingLocked(roster []network.RosterEntry) []network.RosterEntry {
+	out := slices.Clone(roster)
+	for _, sys := range m.world.Systems() {
+		s, ok := sys.(interface {
+			Arriving() []event.ParticipantJoinedPayload
+		})
+		if !ok {
+			continue
+		}
+		for _, p := range s.Arriving() {
+			out = slices.DeleteFunc(out, func(e network.RosterEntry) bool { return e.ID == link.PeerID(p.Participant) })
+			out = append(out, network.RosterEntry{ID: link.PeerID(p.Participant), Slot: p.Slot,
+				Holder: link.PeerID(p.Holder), Bot: p.Bot, Key: p.Key,
+				Name: link.PlainLine(p.Name, parameter.ParticipantNameMax)}) // as its cursor will have it
+		}
+	}
+	return out
 }
 
 // awayOrderLocked is who of roster is away, longest first, as their Wraiths wait.

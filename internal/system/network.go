@@ -1128,12 +1128,24 @@ func (s *NetworkSystem) Departing() (out []uint32) {
 	return out
 }
 
+// Arriving is each arrival scheduled here, in the order they crossed. Caller MUST hold
+// updateMutex.
+func (s *NetworkSystem) Arriving() (out []event.ParticipantJoinedPayload) {
+	s.eachRosterScheduled(func(c scheduledChange) {
+		if c.arrival != nil {
+			out = append(out, *c.arrival)
+		}
+	})
+	return out
+}
+
 // scheduledChange is one roster change the barrier holds: an arrival, into a slot and
 // another's seat where it has a holder, or a departure, and whether that dismisses.
 type scheduledChange struct {
 	participant, holder uint32
 	slot                uint8
 	arrives, dismissed  bool
+	arrival             *event.ParticipantJoinedPayload // nil for a departure
 }
 
 // eachRosterScheduled visits, in the order they crossed, the roster changes this
@@ -1149,7 +1161,7 @@ func (s *NetworkSystem) eachRosterScheduled(visit func(scheduledChange)) {
 		}
 		switch v, _ := a.frame.Decode(); p := v.(type) {
 		case *event.ParticipantJoinedPayload:
-			visit(scheduledChange{participant: p.Participant, holder: p.Holder, slot: p.Slot, arrives: true})
+			visit(scheduledChange{participant: p.Participant, holder: p.Holder, slot: p.Slot, arrives: true, arrival: p})
 		case *event.ParticipantDepartedPayload:
 			visit(scheduledChange{participant: p.Participant, slot: p.Slot, dismissed: p.Dismissed})
 		}

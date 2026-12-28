@@ -1165,11 +1165,13 @@ func (u *Authority) driveResume() {
 // reconcile keeps the place of every participant the host's group does not hold as
 // a Wraith, a floor after play resumed: a survivor that followed another host, or
 // none, reported no membership at this term. Its bots wait with it, and one away
-// waits already. The lost authority's departure crossed as the term was taken.
+// waits already. The lost authority's departure crossed as the term was taken. Whoever the
+// record's chain names and no cursor holds never arrived, and its identity is free again.
 func (u *Authority) reconcile() {
 	roster := u.currentRoster()
 	u.mu.Lock()
 	u.reconcileAt = 0
+	chain := u.record.Chain
 	var away []network.RosterEntry
 	for _, p := range roster {
 		if p.ID != u.local && p.ID != u.record.Predecessor && p.Holder == 0 && !p.Away &&
@@ -1178,6 +1180,11 @@ func (u *Authority) reconcile() {
 		}
 	}
 	u.mu.Unlock()
+	for _, e := range chain {
+		if !slices.ContainsFunc(roster, func(p network.RosterEntry) bool { return p.ID == e.ID }) {
+			u.ForgetReachable(e.ID)
+		}
+	}
 	if len(away) > 0 {
 		u.inst.CrossDepartures(away)
 	}

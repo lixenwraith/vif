@@ -74,8 +74,8 @@ func TestAWraithWaitsUnderTheKeyItsRosterNames(t *testing.T) {
 // TestASuccessorOrdersWhoIsAwayByTheirWaits: a session taken over gives a newcomer
 // the place of whoever has waited longest, read off the Wraiths, not the roster: an
 // entry away whose cursor is no Wraith, or that has no slot, is nobody's to give, nor
-// is one the roster does not count away. Who was on the way back, or in through a
-// relay, was so to the host before.
+// is one the roster does not count away or whose arrival back is still to apply. Who was
+// on the way back, or in through a relay, was so to the host before.
 func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 	t.Parallel()
 	m := wraithWorld(
@@ -83,13 +83,16 @@ func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 		component.CursorComponent{Slot: 1, PeerID: 2},
 		component.CursorComponent{Slot: 2, PeerID: 3},
 		component.CursorComponent{Slot: 3, PeerID: 4},
-	)(30*time.Second, 4*time.Second, 9*time.Second, -1)
+		component.CursorComponent{Slot: 4, PeerID: 6},
+	)(30*time.Second, 4*time.Second, 9*time.Second, -1, 12*time.Second)
+	m.world.AddSystem(arriving{{Participant: 6, Slot: 4}}, engine.SystemProfile{})
 	roster := []network.RosterEntry{
 		{ID: 1, Slot: 0}, // not away, whatever its cursor
 		{ID: 2, Slot: 1, Away: true},
 		{ID: 3, Slot: 2, Away: true},
 		{ID: 4, Slot: 3, Away: true}, // back in its cursor, which no longer waits
 		{ID: 5, Slot: parameter.NoPlayerSlot, Away: true},
+		{ID: 6, Slot: 4, Away: true}, // its lost host crossed it back
 	}
 	m.returning = map[link.PeerID]returnPlace{3: {}}
 	m.relayed = map[link.PeerID]*relayedJoin{3: {relay: 1}, 6: {relay: 1}}
@@ -98,6 +101,15 @@ func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 		t.Fatalf("away longest first reads %v, %d on the way back and %d in through a relay; want %v and nobody", m.awayOrder, len(m.returning), len(m.relayed), want)
 	}
 }
+
+// arriving is a network system whose barrier holds the arrivals named.
+type arriving []event.ParticipantJoinedPayload
+
+func (arriving) Init()                                        {}
+func (arriving) Priority() int                                { return 0 }
+func (arriving) Name() string                                 { return "arriving" }
+func (arriving) Update()                                      {}
+func (a arriving) Arriving() []event.ParticipantJoinedPayload { return a }
 
 // TestASessionARunOpensIsAwayOnlyFromWhomItKept: whom a run kept a place for is who
 // is away from the session it opens, longest first; who was away from the one it
