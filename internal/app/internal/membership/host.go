@@ -33,12 +33,14 @@ import (
 type Control struct{ m *Membership }
 
 // BeginHosting opens this run's doors. Those that wait for a passphrase's credential
-// open once it returned, and the status line says how that went.
+// open once it returned, and the status line says how that went, with a phrase just set.
 func (c Control) BeginHosting(addr, authority, listing string) error {
 	o, err := c.m.beginHostingLocked(addr, authority, listing)
 	if o == nil {
 		return err
 	}
+	untold := c.m.phraseUntold
+	c.m.phraseUntold = false
 	c.m.ctx.SetStatusMessage("Opening this run's doors...", parameter.StatusProgress)
 	core.Go(func() {
 		if err := c.m.openGated(o); err != nil {
@@ -46,7 +48,9 @@ func (c Control) BeginHosting(addr, authority, listing string) error {
 			c.m.ctx.SetStatusMessage("Host: "+strings.TrimPrefix(err.Error(), "host: "), parameter.StatusError)
 			return
 		}
-		c.m.ctx.SetStatusMessage("Doors take the passphrase "+o.phrase+"; :session shows it", parameter.StatusNotice)
+		if untold {
+			c.m.ctx.SetStatusMessage("Doors take the passphrase "+o.phrase+"; :session shows it", parameter.StatusNotice)
+		}
 	})
 	return nil
 }
@@ -115,6 +119,7 @@ func (c Control) SetPassphrase(phrase string) error {
 	}
 	c.m.sessionMu.Lock()
 	defer c.m.sessionMu.Unlock()
+	c.m.phraseUntold = phrase != ""
 	c.m.cfg.ForgetKeys()
 	c.m.cfg.GivePhrase(phrase)
 	c.m.door.Close()

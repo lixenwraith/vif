@@ -141,6 +141,10 @@ type Membership struct {
 	// for none. The world lock and sessionMu both guard a write, either one a read.
 	opening *doorOpening
 
+	// phraseUntold says :host set the phrase and its player is yet to be shown it, which
+	// the doors' opening does. The world lock guards it.
+	phraseUntold bool
+
 	// lateJoins arms the mid-run gate on a host whose startup lobby has closed. It
 	// is a flag rather than a late assignment because the accept goroutine reads
 	// the hook: the gate exists from construction and answers nothing until the

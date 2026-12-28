@@ -780,7 +780,8 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 // TestAGatedDoorOpensOnceItsCredentialStands: :host behind a passphrase takes its
 // address and returns with nobody hosting there yet, and a command that would change
 // the session or the phrase is refused until its door opens, which takes that phrase
-// and no bare key, and the player is told both.
+// and no bare key. The player is told both, and by a later :host naming no phrase where
+// it hosts, not the phrase again.
 func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	root := t.TempDir()
@@ -827,6 +828,12 @@ func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
 	}
 	if err := previewWith(at, ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
 		t.Fatalf("a dial with no passphrase: %v; want it asked for one", err)
+	}
+	leaveAs(t, a)
+	exGated(t, a, "host 127.0.0.1:0")
+	time.Sleep(50 * time.Millisecond) // [wall] a line said behind the door's is out by now
+	if got := a.Context().GetStatusMessage(); got != "Hosting on "+a.HostAddr() {
+		t.Fatalf(":host with no word of the phrase its run holds reads %q; want where it hosts", got)
 	}
 }
 

@@ -2048,7 +2048,12 @@ of these still goes on alone:
 - a person whose relay is taken back by a host that stalled rather than went, and that
   still holds the person's place as linked;
 - a person behind another's door whose process starts again as the relay ahead forks, that
-  door naming the new session.
+  door naming the new session;
+- a person the relay admitted whose arrival had not applied there as it forked, who has no
+  cursor yet for a place to be kept with (read, not reproduced);
+- those people once the relay, open to all by its `:host`, changes scenario: its next run
+  joined nobody and serves no `-relay` door, where they redial it (read, not reproduced).
+  Closing it takes a rule: whether that run reopens the door, and for whom.
 
 One a door turns away for good waits out the rest of a succession window all the same
 (`driveCutOff`).
