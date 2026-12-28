@@ -1756,6 +1756,165 @@ func TestAWorldPastAnArrivalLetsGoOfWhatItHolds(t *testing.T) {
 	}
 }
 
+// numbered is one committed epoch of source's: the epoch it numbered it, the tick its
+// authority committed it for, and a crossing a sequence, each due at apply.
+func numbered(t *testing.T, source uint32, produced, committed, apply uint64, et event.EventType, seqs ...uint64) []byte {
+	t.Helper()
+	batch := event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Committed: true, Age: int64(committed) - int64(produced)}
+	for _, seq := range seqs {
+		batch.Frames = append(batch.Frames, event.ScheduledWireFrame{ApplyTick: apply,
+			Frame: event.WireFrame{Event: et, Domain: core.DomainPlayer, Seq: seq, Payload: []byte("x")}})
+	}
+	body, err := event.EncodeWireBatch(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// TestAWorldPastAReturnStartsItsIdentitysWindowsOver: a world installed past a participant's
+// departure and arrival, their frames come ahead of it or behind, starts the windows over as
+// the two do where they apply: the new run's crossings, numbered from one, are taken, one
+// scheduled already once, and of the run before only what every instance applies by its tick
+// stays.
+func TestAWorldPastAReturnStartsItsIdentitysWindowsOver(t *testing.T) {
+	t.Parallel()
+	const departs, arrives, world, due = 110, 120, 130, 140
+	const ahead, behind, applied = "ahead of the world", "behind it", "applied here"
+	for _, frames := range []string{ahead, behind, applied} {
+		port := &linkedPort{peers: []uint32{1, 4}}
+		s := sessionSystem(t, 3, 100, port)
+		s.Carry(4)
+		spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+		roster := func() {
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, ProducedTick: arrives - 1, Committed: true, Frames: []event.ScheduledWireFrame{
+				{ApplyTick: departs, Frame: mustFrame(t, event.GameEvent{Type: event.EventParticipantDeparted, Domain: core.DomainPlayer,
+					Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 5}}, 1)},
+				{ApplyTick: arrives, Frame: mustFrame(t, event.GameEvent{Type: event.EventParticipantJoined, Domain: core.DomainPlayer,
+					Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5}}, 2)},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.scheduleCrossings(1, body)
+		}
+		jump, land := event.EventGoldJumpRequest, event.EventSpeciesLandRequest
+		s.scheduleCrossings(1, numbered(t, 2, 124, departs, due, jump, 1))
+		s.scheduleCrossings(1, numbered(t, 2, 125, departs, due, land, 2))
+		if frames != behind {
+			roster()
+		}
+		applies := func(tick uint64) {
+			s.world.Resources.Game.State.SetGameTicks(tick - 1)
+			s.applyDue(tick)
+			for _, ev := range s.world.Resources.Event.Queue.Consume() {
+				s.HandleEvent(ev)
+			}
+		}
+		if frames == applied {
+			applies(departs)
+		}
+		s.scheduleCrossings(1, numbered(t, 2, 126, arrives+1, due, jump, 3)) // under a number the last run left free
+		if frames == applied {
+			applies(arrives)
+		} else {
+			s.world.Resources.Game.State.SetGameTicks(world)
+			s.AdoptSnapshot(world, 1, nil)
+		}
+		if frames == behind {
+			roster()
+		}
+		port.sent = nil
+		s.scheduleCrossings(1, numbered(t, 2, 126, arrives+1, due, jump, 3)) // by a second path
+		if len(port.sent) != 0 {
+			t.Errorf("the roster's frames %s: an epoch scheduled already was passed down again", frames)
+		}
+		s.scheduleCrossings(1, numbered(t, 2, 127, arrives+2, due, jump, 3)) // as one resent at a handoff
+		s.scheduleCrossings(1, numbered(t, 2, 124, arrives+2, due, jump, 1))
+		s.scheduleCrossings(1, numbered(t, 2, 125, arrives+3, due, jump, 2))
+
+		type crossing struct {
+			et  event.EventType
+			seq uint64
+		}
+		var got []crossing
+		bytes := 0
+		for _, a := range s.scheduled {
+			got = append(got, crossing{a.frame.Event, a.frame.Seq})
+			bytes += frameBytes(a.frame)
+		}
+		if want := []crossing{{land, 2}, {jump, 3}, {jump, 1}, {jump, 2}}; !slices.Equal(got, want) {
+			t.Errorf("the roster's frames %s: %v wait to apply, want %v", frames, got, want)
+		}
+		if s.scheduledBytes != bytes {
+			t.Errorf("the roster's frames %s: the schedule counts %d bytes of %d", frames, s.scheduledBytes, bytes)
+		}
+	}
+}
+
+// TestAWorldPastARunsOwnReturnKeepsWhatIsYetToBeCommitted: of its own crossings scheduled as
+// a world past its departure and arrival is installed, a run lets go of what its authority had
+// committed before them, its fence and its placement closed over it, and of nothing else. One
+// that took the place of another numbers on from it.
+func TestAWorldPastARunsOwnReturnKeepsWhatIsYetToBeCommitted(t *testing.T) {
+	t.Parallel()
+	const arrives, world = 120, 130
+	arrival := event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+		Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5}}
+	for _, late := range []bool{false, true} {
+		port := &linkedPort{peers: []uint32{1}}
+		s := sessionSystem(t, 2, 100, port)
+		e := spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+		s.refreshLink(port)
+		s.productionEpoch, s.lastApplyTick = 101, world+1 // each due past the world
+		for tick := uint64(101); tick <= 104; tick++ {
+			s.world.Resources.Player.Predict(component.PositionComponent{X: int(tick), Y: 1})
+			s.Cross(event.GameEvent{Type: event.EventCursorMoveRequest, Domain: core.DomainPlayer, Payload: &event.CursorMoveRequestPayload{Entity: e, X: int(tick), Y: 1}})
+			s.world.Resources.Game.State.SetGameTicks(tick)
+			if tick < 104 {
+				s.flushCrossings(port, tick, true)
+			}
+		}
+		// The first committed before it left, the second since it came back, the third on its
+		// way and the fourth unsent
+		s.scheduleCrossings(1, numbered(t, 2, 101, 105, 0, 0))
+		s.scheduleCrossings(1, numbered(t, 2, 102, arrives+1, 0, 0))
+		if !late {
+			s.scheduleCrossings(1, committedOf(t, 1, arrives-1, arrives, arrival))
+		}
+		s.world.Resources.Game.State.SetGameTicks(world)
+		if s.AdoptSnapshot(world, 1, nil); late {
+			s.scheduleCrossings(1, committedOf(t, 1, arrives-1, arrives, arrival))
+		}
+		var kept []uint64
+		for _, a := range s.scheduled {
+			kept = append(kept, a.frame.Seq)
+		}
+		if !slices.Equal(kept, []uint64{2, 3, 4}) {
+			t.Errorf("the arrival's frames late %t: the run's crossings %v wait to apply, want 2, 3 and 4", late, kept)
+		}
+		if fence, in := s.appliedCrossSeq, len(s.world.Resources.Player.Prediction().Cells); fence != 1 || in != 3 {
+			t.Errorf("the arrival's frames late %t: the run's fence stands at %d with %d placements in flight, want 1 and 3", late, fence, in)
+		}
+
+		back := sessionSystem(t, 2, 100, port)
+		back.world.RunSafe(func() { back.world.Supersede(true) })
+		back.refreshLink(port)
+		back.scheduleCrossings(1, numbered(t, 2, 99, 101, world+1, event.EventGoldJumpRequest, 57))
+		if !late {
+			back.scheduleCrossings(1, committedOf(t, 1, arrives-1, arrives, arrival))
+		}
+		back.world.Resources.Game.State.SetGameTicks(world)
+		if back.AdoptSnapshot(world, 1, nil); late {
+			back.scheduleCrossings(1, committedOf(t, 1, arrives-1, arrives, arrival))
+		}
+		back.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer})
+		if len(back.scheduled) != 1 || back.scheduled[0].frame.Seq != 58 {
+			t.Errorf("the arrival's frames late %t: a run past the one it replaced, which crossed 57, holds %+v, want its own 58 alone", late, back.scheduled)
+		}
+	}
+}
+
 // committedOf is one crossing of source's as its authority committed it for apply.
 func committedOf(t *testing.T, source uint32, produced, apply uint64, ev event.GameEvent) []byte {
 	t.Helper()
@@ -1843,6 +2002,9 @@ func TestARunThatComesInStartsItsIdentitysWindowsOver(t *testing.T) {
 	departs := func(t *testing.T, s *NetworkSystem) {
 		s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 4, Slot: 3})
 	}
+	copyOf := func(produced uint64) []byte { // committed by the arrival's tick, 101, however far ahead it is numbered
+		return numbered(t, 4, produced, 101, 104, event.EventGoldJumpRequest, 2*produced, 2*produced+1)
+	}
 	for name, tc := range map[string]struct {
 		stands bool // its cursor, before anything
 		leaves func(*testing.T, *NetworkSystem)
@@ -1868,7 +2030,7 @@ func TestARunThatComesInStartsItsIdentitysWindowsOver(t *testing.T) {
 			port.sent = nil
 			s.scheduleCrossings(3, rawBatch(t, 4, produced))
 			raw, copied = len(port.sent), scheduledCount(s)
-			s.scheduleCrossings(1, boundsBatch(t, 4, produced, 104, 2, 0))
+			s.scheduleCrossings(1, copyOf(produced))
 			return raw, scheduledCount(s) - copied
 		}
 		if raw, copied := taken(ahead); raw != 1 || copied != 2 {
@@ -1877,7 +2039,7 @@ func TestARunThatComesInStartsItsIdentitysWindowsOver(t *testing.T) {
 		if tc.leaves != nil {
 			tc.leaves(t, s)
 		}
-		s.scheduleCrossings(1, boundsBatch(t, 4, late, 104, 2, 0)) // read a moment after it left
+		s.scheduleCrossings(1, copyOf(late)) // read a moment after it left
 		s.noteAppliedFrom(4, 900)
 		s.CarriedOn(4, 3) // as its return's join does
 		s.addParticipant(&event.ParticipantJoinedPayload{Participant: 4, Slot: 3})

@@ -1552,8 +1552,14 @@ another, applies on the run as often as at its authority, and once from the retu
 run sends none until its authority has closed the tick its place last changes at
 (`flushCrossings`), whose departure would have it forgotten there, and its own departure
 drops only what that one has returned committed. As the arrival applies, or a world past it
-is installed, every instance starts that identity's fence over, so each lets go of what it
-retains of it (`unretainLocked`), or a projection of a later capture would apply it again.
+is installed, every instance starts that identity's windows and fence over
+(`startOverLocked`), so each takes the new run's crossings, which number from one, and
+lets go of what it retains of the identity (`unretainLocked`), or a projection of a later
+capture would apply it again. What waits there of the new run's is admitted again, told by
+the tick its authority committed it for, which only that run's passes the arrival's. A
+world past the arrival drops besides what the last run had committed by then
+(`passArrivalLocked`), since that world holds it or the departure dropped it everywhere; an
+own crossing yet to be committed stays.
 
 ### 5.5 Leaving a session
 

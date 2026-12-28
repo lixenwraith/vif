@@ -1925,20 +1925,6 @@ way up, are decoded with no such net, an index under the world lock as it arrive
 they take one is the choice: closed by `refusePanic` round each decode and round
 `CompareRequest`, each ending in the refusal it has.
 
-### Start a returned participant's windows over where an install passes its arrival
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network.go` (`passArrivalLocked`, `addParticipant`)
-- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
-
-An arrival that applies clears what its identity's last run left in the epoch and sequence
-windows. A guest carried past another's departure and arrival by one install applies
-neither, so a run come back in a new process, which numbers from one, reads there as
-repeats until it passes the last run's sequence, and only corrections show what it does.
-Closed by clearing the windows as the arrival is passed, those of its crossings already
-scheduled admitted again.
-
 ### Run the fuzz targets and the divergence gate in CI
 
 - Priority: P3
