@@ -315,6 +315,9 @@ func (a *App) Loop() (*restartRequest, error) {
 		}
 		if a.membership.Leaving() {
 			a.membership.LeaveSession()
+			if away {
+				a.setAway(true) // the session left would not pause for them
+			}
 			continue // a replacement latched while it ran is taken first
 		}
 		a.scribe.ServeJournal()

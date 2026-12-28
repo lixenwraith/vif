@@ -2265,8 +2265,8 @@ spawns that do not anchor on a cursor: the gold cycle fails and retries with non
 A fork, a `:leave` and a dropped player go on in a session with no door, which
 shows no badge and keeps the places §5.5 says. What the run says of itself is
 still off:
-- On Android, a fork made while the player is away plays on unpaused, since away
-  is applied only when it changes (`setAway`).
+- On Android, a fork with bots of its own, made while the player is away, plays on:
+  each bot's return ends the pause (`admitLateJoiner`).
 - A replay's badge reads the journaled session latch (`publishConnectionTelemetry`),
   which says only whether a peer is linked, so a replay never reads `idle` or
   `waiting`: where the run showed no badge (`idle`) or `Net: wait`, at a fresh door or
