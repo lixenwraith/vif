@@ -657,12 +657,13 @@ That page is up before the run is built:
   game starts at the first frame after they are in.
 
 The window and Android draw cells with Hack 3.003, and DejaVu Sans Mono 2.37 for the
-runes Hack lacks, as bitmaps at three cell sizes, the font's strikes, 6x12, 8x16 and
-12x24 (`atlas.Hack()` of `terminal/atlas`, drawn by `terminal/glyph`): a cell takes
-the largest strike no taller than it, stretched up and never down, so a zoom out
-stops at the smallest and shows whole glyphs. A rune neither font has is ▯. A
-browser draws Hack at any size, from a web font inside `vif.wasm`
-(`atlas.HackWeb()`), and what Hack lacks with a font of the player's own system. The
+runes Hack lacks, kept as outlines since terminal v0.43.0 (`atlas.Hack()` of
+`terminal/atlas`, drawn by `terminal/glyph`) and drawn for each cell's own size,
+strokes on whole pixels and edges in shades: a cell is whole pixels, twice as tall
+as wide, from 6x12 up, so a zoom out stops there and shows whole glyphs. A rune
+neither font has is ▯. A browser's page draws the same glyphs at the pixels its
+cell takes (`PageConfig.Face`), and what they lack with Hack's web font inside
+`vif.wasm` (`atlas.HackWeb()`) and a font of the player's own system. The
 fonts' licenses ship as `LICENSE.font`
 ([Packaging §1](packaging.md#1-shared-guidelines)).
 
@@ -679,14 +680,15 @@ followed as any resize. It draws each frame with `glyph.Raster`, uploaded as one
 GLES 2 texture, and posts keys and the pointer as the events a terminal reports,
 each key's release too once a run asks (`terminal.HostKeys`, which the page and
 Android share): a server without XKB's detectable autorepeat reports presses
-alone, and focus leaving ends every hold. `-scale n` is the window pixels a pixel
-of the largest strike takes, for a HiDPI screen. Ctrl with `=` or `+` zooms the
+alone, and focus leaving ends every hold. `-scale n` is the window's pixels to a
+dp, of which the font's own cell is 24 tall, for a HiDPI screen. Ctrl with `=` or
+`+` zooms the
 cell in, with `-` out and with `0` back to the font's own, the keypad's keys too,
 and so does Ctrl and the wheel, as the page's: chords a terminal emulator and a
 browser keep for their own zoom, so no game key is bound to them. A step is the
 page's wheel notch within Android's range (`glyph.Zoom`, `-scale` the density),
-never under the smallest strike and filtered where the cell is no whole multiple
-of its strike; the grid follows as a resize, and the run keeps the cell in
+never under the font's smallest cell, each size drawn for itself and none
+stretched; the grid follows as a resize, and the run keeps the cell in
 `[presentation] cell` and opens at it. The window's libraries (`libX11.so.6`,
 `libEGL.so.1`, and `libGLESv2.so.2` or, where that does not load, desktop
 OpenGL's `libOpenGL.so.0` or `libGL.so.1`) are opened with purego, so the binary
@@ -759,10 +761,9 @@ with their repeats and releases, so `terminal.HostKeys` reports holds as on X11,
 the cell is `-scale` times the display's scale and follows the window to a
 monitor of another, F11 and Alt+Enter toggle a borderless full screen, and
 Ctrl-Shift-V and Shift-Insert post the clipboard as one paste. GDI copies the
-rows a frame changed to the window and moves those that scrolled: a cell that is
-a whole multiple of its strike is stretched to blocks, and any other is drawn by
-the raster at the cell's own size (`Raster.SetCell`), so a display at 125 or 150
-% filters nothing. Up to terminal v0.28.0, which copied each frame whole, a
+rows a frame changed to the window and moves those that scrolled, every cell
+drawn by the raster at its own size, so a display at 125 or 150 % filters
+nothing. Up to terminal v0.28.0, which copied each frame whole, a
 frame of 18x36 cells at 1908x1080 was on screen in 4.7 to 7.9 ms under Wine 9.0
 (14 % and all of its cells changed) and in 16.4 to 17.2 ms on Windows 11, 0.4 to
 2.7 ms of it the raster's and the rest the copy; the game holds its 60 frames a
@@ -893,23 +894,27 @@ The view's grid (`terminal/android`'s `View`, which `android/game` binds) is the
 cells its pixels hold at a cell 12 dp tall (`android.DefaultCell`: 16x32 pixels on
 a 420 dpi phone, aspect 0.5), which a pinch zooms when its fingers lift: from
 `parameter.CellLeast` to `CellMost` (4 to 40 dp, the page's range too) in
-`CellStep` steps, never under the smallest strike (5 dp on that phone), and the
+`CellStep` steps, never under the font's smallest cell (5 dp on that phone), and the
 run keeps it in `vif.toml`'s `[presentation] cell` as it keeps `[play]`
 (`SettingsStore.SetCell`), so the next run opens at it. A Java render thread takes the
 newest frame at each vsync as the cells changed since the one it holds
 (`terminal.Frames`), and while the activity is paused stops asking once it has
 painted the last one flushed (`GameView.away`). `CellDrawer.OnCanvas` paints a
-frame, glyphs and the lines of an underline or a strikethrough, from its cell's
-strike as one texture (`glyph.Texture`), which an instrumented test checks
-against `glyph.Raster` pixel for pixel at each strike,
+frame, glyphs and the lines of an underline or a strikethrough, from its cell
+size's texture (`glyph.Texture`), which an instrumented test checks
+against `glyph.Raster` pixel for pixel at six sizes,
 and posts it on a hardware canvas stretched over the whole view, filtered, so no
 margin is left; a tap maps to its cell in proportion. Before each frame the thread
-asks `game.AtlasChanged`, and builds its drawer anew from the texture of a strike
-a zoom crossed to, the run's first too; the view hands that texture over once the
+asks `game.AtlasChanged`, and builds its drawer anew from the texture of the size
+a zoom came to, the run's first too; the view hands that texture over once the
 run drew the zoomed grid, so the grid is repainted once and no frame shows the
-old grid in the new strike. On a Pixel 8 Pro the swap's longest frame, two
+old grid in the new size. On a Pixel 8 Pro the swap's longest frame, two
 readings each way, was 88 and 122 ms before and 67 and 70 ms after toward the
-larger strike, and 71 ms before and 77 and 90 ms after toward the smaller. A
+larger of two bitmap sizes, and 71 ms before and 77 and 90 ms after toward the
+smaller. Since terminal v0.43.0 each size has a texture of its own, so every
+pinch that changes the size is such a swap, where the sizes from 9 dp up at 420
+dpi shared one before; it is not read on a phone since
+([to do](todo.md#time-a-pinch-and-the-fonts-shades-on-a-phone)). A
 replaced picture's and drawer's pixels are freed then (`Bitmap.recycle`), not at
 the next collection: eight swaps grew the native heap by 0.5 MB where they grew
 it by 47 MB, and sixteen raised the app's PSS by 33 MB where they raised it by

@@ -15,6 +15,7 @@ import (
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/atlas"
+	"github.com/lixenwraith/terminal/glyph"
 	"github.com/lixenwraith/toml"
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/bot"
@@ -360,7 +361,8 @@ func (h *browserHost) open() (*terminal.Page, error) {
 		return h.page, nil
 	}
 	page, err := terminal.OpenPage(terminal.PageConfig{BarRows: parameter.StatusRows, Cell: settings.Presentation.Cell,
-		CellLeast: parameter.CellLeast, CellMost: parameter.CellMost, CellStep: parameter.CellStep, Font: atlas.HackWeb()})
+		CellLeast: parameter.CellLeast, CellMost: parameter.CellMost, CellStep: parameter.CellStep, Font: atlas.HackWeb(),
+		Face: glyph.NewTextures(atlas.Hack())})
 	if err != nil {
 		return nil, err
 	}

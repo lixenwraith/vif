@@ -849,7 +849,8 @@ the grid to the cells the page holds, starts the Go WASM instance in a Worker (t
 module's `worker.js`), so a frame the page takes long to draw never delays a tick,
 a probe echo or a socket read, draws each frame the Worker hands it (the cells
 changed since the last, `terminal.RuneFrame`) with one WebGL quad over a glyph mask
-rasterized at the cell's device size from Hack, the web font `vif.wasm` carries,
+of the program's own glyphs at the cell's device size (`PageConfig.Face`), and for
+what those lack rasterized from Hack, the web font `vif.wasm` carries,
 and reports keys, text, the pointer and resizes to it
 ([Build profiles §8](multi-platform.md#8-adding-another-renderer-or-android-host)).
 Where the browser offers no WebGL (Brave and other Chromium builds blocklist older
@@ -1058,7 +1059,7 @@ build through it.
   of the drawer and `CellDrawerTest`, with stand-ins for `AndroidJUnit4`, which
   extends `RobolectricTestRunner`, and for the binding: it plays back what a Go
   program recorded of the calls the test makes of `game.NewProbe`, both probes at
-  each strike, their pixels' red and blue swapped, as the host's Skia keeps a bitmap
+  each size the test takes, their pixels' red and blue swapped, as the host's Skia keeps a bitmap
   blue first.
   - The program also records an `android.View` over a font with a face, under random
     edits, zooms and cluster names, for a test of the project's own to set against

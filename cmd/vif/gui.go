@@ -37,8 +37,8 @@ func (h *windowHost) Init() error {
 		return nil
 	}
 	font := atlas.Hack()
-	strikes := font.Strikes() // the largest is the face's own size
-	h.aspect = vmath.Aspect(strikes[len(strikes)-1].Aspect())
+	_, own := font.Sizes()
+	h.aspect = vmath.Aspect(font.Strike(own).Aspect())
 	cols, rows := parameter.WindowCols, parameter.WindowRows
 	if c, r, err := parseSize(flagSession.size); err == nil {
 		cols, rows = c, r // the size its run names, which the window opens holding

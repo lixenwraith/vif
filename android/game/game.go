@@ -284,16 +284,16 @@ func Frame() []byte {
 }
 
 // Atlas is the texture a cell drawer paints glyphs from until a run hands it
-// another, the font's largest strike as glyph.NewTexture lays it out: cell width,
+// another, the font at its own size as glyph.NewTexture lays it out: cell width,
 // height and slot count as words, then each slot's rows one below the last with a
-// byte a pixel, 255 where it is set: an underline's shapes, a strikethrough, glyphs
+// byte a pixel, 255 where it is all ink: an underline's shapes, a strikethrough, glyphs
 func Atlas() []byte {
-	strikes := atlas.Hack().Strikes()
-	return glyph.NewTexture(strikes[len(strikes)-1]).Bytes()
+	_, own := atlas.Hack().Sizes()
+	return glyph.NewTexture(atlas.Hack().Strike(own)).Bytes()
 }
 
 // AtlasChanged is the texture the drawer paints from now on, laid out as Atlas:
-// the one a run opened on, then the strike a zoom crossed to, each once and nil
+// the one a run opened on, then that of the size a zoom came to, each once and nil
 // otherwise. The drawer's thread asks before each Frame, and no frame is encoded
 // for a texture it was not handed.
 func AtlasChanged() []byte {
