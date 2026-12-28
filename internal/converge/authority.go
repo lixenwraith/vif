@@ -122,14 +122,14 @@ type Authority struct {
 	direct bool
 	relay  link.PeerID
 
-	// The succession in progress, if any. contested is the term the lost authority
-	// held, zero when no walk is open; lost is that authority, opened when this instance
-	// saw it go, and lostHeard its news of that one by then (Instance.Heard). walkFrom is
-	// when the walk down the candidates began, zero while it waits on this instance's
-	// redial of the lost authority (redialing).
+	// The succession in progress, if any. contested is the term the lost authority held, zero
+	// when no walk is open; lost is that authority, opened when this instance saw it go, or
+	// heard it last while it stood, and lostNews its news of that one by then. walkFrom is when
+	// the walk down the candidates began, zero while it waits on this instance's redial of the
+	// lost authority (redialing), or for more of its word (regain).
 	contested network.AuthorityTerm
 	lost      link.PeerID
-	lostHeard uint64
+	lostNews  silenceWatch
 	opened    time.Time // [wall] the session stands frozen, so no tick counts it
 	walkFrom  time.Time // [wall]
 	redialing bool
@@ -444,6 +444,12 @@ func (w silenceWatch) silentAt(now silenceWatch, tick time.Duration) (time.Durat
 	return time.Duration(now.tick-w.tick) * now.rate.Wall(tick), w.heard == now.heard && w.run == now.run && w.rate == now.rate
 }
 
+// newsOf is this instance's news of id by now, and where it stands itself.
+func (u *Authority) newsOf(id link.PeerID) silenceWatch {
+	at := u.inst.Position()
+	return silenceWatch{heard: u.inst.Heard(uint32(id)), run: at.Run, tick: at.Tick, rate: u.inst.Rate()}
+}
+
 // driveSilence crosses the departure of each person this authority holds no link to
 // and has had no news of for NetworkSilenceWindow: with its relay gone nobody is
 // left to see its link go. The window is wall time over this authority's own ticks,
@@ -510,17 +516,14 @@ func (u *Authority) watchStall(breached bool) {
 	if !ok || holder == 0 || u.inst.Seated() {
 		return // a seat shares its holder's fate, and stands still beside one that pauses
 	}
-	at, peers, on := u.inst.Position(), port.Peers(), uint32(holder)
+	peers, on := port.Peers(), uint32(holder)
 	if !slices.Contains(peers, on) {
 		if i := slices.IndexFunc(peers, u.inst.WayUp); i >= 0 {
 			on = peers[i]
 		}
 	}
 	far := port.LinkMetric(on)
-	now := stallWatch{
-		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: u.inst.Rate()},
-		holder:       holder, on: on, answers: far.Samples,
-	}
+	now := stallWatch{silenceWatch: u.newsOf(holder), holder: holder, on: on, answers: far.Samples}
 	if on != uint32(holder) {
 		now.relayTick = far.Tick
 	}
@@ -735,7 +738,7 @@ func (u *Authority) peerLost(id uint32) {
 // once, but a person a relay carries in a pinned session waits on that relay
 // (following), or redials it at once if it has gone already (followGone).
 func (u *Authority) beginSuccession(lost link.PeerID) {
-	redials, heard := u.inst.Redials(), u.inst.Heard(uint32(lost)) // asked off the lock, as linked is
+	redials := u.inst.Redials() // asked off the lock, as linked is
 	u.mu.Lock()
 	relay, follows := u.relay, u.fixed && !u.direct && u.relay != 0 && redials
 	u.mu.Unlock()
@@ -749,7 +752,7 @@ func (u *Authority) beginSuccession(lost link.PeerID) {
 		return
 	}
 	now := time.Now() // [wall]
-	u.contested, u.lost, u.lostHeard, u.opened = u.term, lost, heard, now
+	u.contested, u.lost, u.opened = u.term, lost, now
 	// Raised before the redial starts, since its dial loop reads it at once, and
 	// lowered again for a run that will not redial.
 	u.walkFrom, u.redialing, u.published = time.Time{}, u.direct, false
@@ -771,6 +774,10 @@ func (u *Authority) beginSuccession(lost link.PeerID) {
 	if !fixed || redial || following {
 		u.inst.Freeze()
 	}
+	news := u.newsOf(lost) // at the tick it stands at, where it does
+	u.mu.Lock()
+	u.lostNews = news
+	u.mu.Unlock()
 	u.statMigrating.Store(!fixed) // a pinned session reads Host lost while it redials
 	if following {
 		// As a survivor reads the loss its own link saw (NetworkSystem.reportDisconnect).
@@ -854,12 +861,13 @@ func (u *Authority) RedialAdmitted(lost link.PeerID) bool {
 // nothing its chain names is dialed there (Reach.dial).
 func (u *Authority) Rejoins(lost link.PeerID) ([]link.PeerID, bool) {
 	u.mu.Lock()
-	open := !u.fixed && u.walkOpenLocked(lost) && !u.walkFrom.IsZero()
+	now := time.Now() // [wall]
+	open := !u.fixed && u.walkOpenLocked(lost) && !u.redialOpenLocked(lost, now)
 	u.mu.Unlock()
 	if !open {
 		return nil, false
 	}
-	return u.walkTargets(time.Now()), true // [wall]
+	return u.walkTargets(now), true
 }
 
 // walkOpenLocked is a succession for lost still open on this instance. Caller holds mu.
@@ -1069,12 +1077,17 @@ func (u *Authority) turnsLocked(now time.Time) int {
 func (u *Authority) driveWalk(now time.Time) {
 	roster := u.currentRoster()
 	u.mu.Lock()
-	relay, following := u.relay, u.following
+	relay, following, lost, since := u.relay, u.following, u.lost, now.Sub(u.opened)
 	u.mu.Unlock()
 	// Read on every pass, not at the loss: the notice that opened the walk and the
 	// relay's link going reach this instance in either order.
 	if following && !u.linked(relay) {
 		u.endFollow()
+		return
+	}
+	// One linked here again has its word waited for, a pass longer than one that just took the
+	// term stands: a turn taken ahead of its next epoch parts from an authority that plays on.
+	if since < parameter.NetworkSuccessionWindow+parameter.NetworkRejoinPassInterval && u.linked(lost) {
 		return
 	}
 	u.mu.Lock()
@@ -1106,17 +1119,25 @@ func (u *Authority) driveWalk(now time.Time) {
 	}
 }
 
-// regain ends the walk of a survivor that finds the authority it lost alive, and has it go
-// on with that one: linked here again, or, its loss a relay's word alone, heard through
-// that relay since. A redial of its own link goes on, which takes back the place that
-// link's loss cost. The reports go with the walk, for a second loss under the term to open
-// another. The run stands still until that authority's next epoch past its tick.
+// regain ends the walk of a survivor on the word of the authority it lost alone: an epoch of
+// its since, on a link here again, which a stalled one opens too, or through the relay whose
+// word the loss was. Its own redial goes on first, which takes back the place that loss cost,
+// as its next epoch on a link that one opened does. The reports go with the walk, for a second
+// loss under the term to open another.
 func (u *Authority) regain(now time.Time) bool {
 	u.mu.Lock()
-	lost, heard, direct, redials := u.lost, u.lostHeard, u.direct, u.redialOpenLocked(u.lost, now)
+	lost, then, direct, redials := u.lost, u.lostNews, u.direct, u.redialOpenLocked(u.lost, now)
 	u.mu.Unlock()
-	linked := u.linked(lost)
-	if redials || !linked && (direct || u.inst.Heard(uint32(lost)) == heard) {
+	linked, news := u.linked(lost), u.newsOf(lost)
+	if redials || !linked && direct || news.heard == then.heard {
+		return false
+	}
+	// An epoch short of the tick this run stands at leaves it standing, for good should that
+	// authority stall again: the walk waits a window more for the next.
+	if u.inst.Held() && news.run == then.run && news.tick == then.tick {
+		u.mu.Lock()
+		u.lostNews, u.opened, u.walkFrom, u.redialing = news, now, time.Time{}, false
+		u.mu.Unlock()
 		return false
 	}
 	u.mu.Lock()
@@ -1774,7 +1795,7 @@ func (u *Authority) onReport(from uint32, body []byte) {
 	}
 	// A sender that lost an authority still linked here was cut off, closed or
 	// dismissed alone, which is no news here.
-	if u.linked(rep.Lost) {
+	if u.livesOn(rep.Lost) {
 		return
 	}
 	u.mu.Lock()
@@ -1849,12 +1870,12 @@ func (u *Authority) answer(to uint32) {
 	u.mu.Unlock()
 }
 
-// onHandoff adopts, or refuses, one record. One whose predecessor is still linked
-// here, or is this instance, is another group's, this one's host being alive; should
-// that link go, this instance's notice is answered with it.
+// onHandoff adopts, or refuses, one record. One whose predecessor is linked here and plays
+// on (livesOn), or is this instance, is another group's, this one's host being alive;
+// should that link go, this instance's notice is answered with it.
 func (u *Authority) onHandoff(from uint32, body []byte) {
 	rec, err := network.DecodeHandoff(body)
-	if err != nil || rec.Predecessor == u.Local() || u.linked(rec.Predecessor) {
+	if err != nil || rec.Predecessor == u.Local() || u.livesOn(rec.Predecessor) {
 		return
 	}
 	// The successor's word or nobody's: a record another participant wrote in its
@@ -1906,6 +1927,19 @@ func (u *Authority) peers() []uint32 {
 
 func (u *Authority) linked(id link.PeerID) bool {
 	return id != 0 && slices.Contains(u.peers(), uint32(id))
+}
+
+// livesOn is linked, but for the authority this instance walks for while no epoch of its
+// came since the last weighed (regain): one whose ticks stopped dials back too, and stands
+// between no survivor and the next host.
+func (u *Authority) livesOn(id link.PeerID) bool {
+	if !u.linked(id) {
+		return false
+	}
+	u.mu.Lock()
+	walks, then := u.walkOpenLocked(id), u.lostNews.heard
+	u.mu.Unlock()
+	return !walks || u.inst.Heard(uint32(id)) != then
 }
 
 // flood forwards one succession frame to every direct neighbor but the link it

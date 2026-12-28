@@ -114,10 +114,11 @@ func (s *stub) Position() event.Stamp {
 // it would be a second thing deciding when a correction leaves.
 func (s *stub) Driven() bool { return true }
 
+// Held is a hold of either kind, the freeze its authority's loss takes included.
 func (s *stub) Held() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.held
+	return s.held || s.frozen
 }
 
 func (s *stub) TickInterval() time.Duration {
@@ -338,6 +339,17 @@ func (s *stub) Heard(id uint32) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.heard[id]
+}
+
+// hears takes an epoch its authority id closed at tick, which ends a hold here once past
+// this run's own.
+func (s *stub) hears(id uint32, tick uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heard[id]++
+	if tick > s.stamp.Tick {
+		s.held, s.frozen = false, false
+	}
 }
 
 func (s *stub) DropParticipant(id uint32) bool {

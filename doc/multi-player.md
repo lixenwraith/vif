@@ -990,11 +990,17 @@ The procedure on each survivor is:
    decision. The host starts its correction pump, a live script's or bot's included;
    only a harness publishes by hand.
 
-   A walk ends with no turn taken where the authority it lost is found alive
-   (`Authority.regain`): linked here again, or, where a relay's word alone opened the
-   walk, heard through that relay since. The survivor goes on with that one, standing
-   still until its next epoch, and a second loss under the term opens another walk. A
-   link its host opened does not end its redial, which alone takes its place back.
+   A walk ends with no turn taken on the word of the authority it lost (`Authority.regain`):
+   an epoch of its since, on a link here again or through the relay whose word opened the
+   walk. The survivor goes on with that one, and a second loss under the term opens
+   another walk. A link alone ends none, since a host whose ticks stopped dials back too:
+   while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for that
+   word, and again after an epoch short of the tick the survivor stands at, which would
+   leave it standing should that host stop again. Meanwhile another's notice is read and
+   the next host's record followed as if the link were gone (`Authority.livesOn`). A held
+   host closes no epoch, so under a hold the walk goes on. A redial of its own runs its
+   course first and takes the place back, as the survivor's next epoch on a link its host
+   opened does (§5.4).
 4. **The host resumes its group.** Every survivor that adopts a record reports the
    term it joined, and the host resumes once every survivor's report is in, or a
    window after it took the term for whoever is missing; the lost authority's bots
