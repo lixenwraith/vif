@@ -2178,26 +2178,6 @@ today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
 
-### Bring a restarted session's guests back to its door
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/host.go` (`receiveSessionRestart`,
-  `changeScenarioLocked`), `internal/system/network.go` (`receiveSessionRestart`)
-- Guide: [Services §7.2](services-and-networking.md#72-join-identity-and-who-decides-it)
-
-A scenario change tells the guests where the session reopens, and two notices miss:
-
-- A successor on the default listener says `:port`, which a guest reads as the session
-  staying at the address it joined by, the first host's, gone since; and a first host
-  that binds a named address sends there a guest that came in by another. The chain
-  tells the two apart as a redial reads it (`redial`): it names a successor's host, to
-  dial at the reopened door's port, and never the first, whose guests go back to the
-  address each came in by.
-- The notice is the host's whole door list within `MaxSessionName` (64 bytes), so one at
-  a tcp door, a `wss` one and a router with a long name is dropped unread. An address's
-  bound (`link.PlainLineMax`) holds it.
-
 ### Drop a participant and drain from the router
 
 - Priority: P3

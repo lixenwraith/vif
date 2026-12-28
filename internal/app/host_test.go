@@ -4792,22 +4792,47 @@ func TestASessionLineShowsWhatPrintsOfItsHostsChain(t *testing.T) {
 	}
 }
 
-// TestARestartNamesTheDoorAGuestCameInBy: a host's own doors are bind addresses, so
-// a guest told the session restarts there dials the address it joined by, as one told
-// what no session is dialed at does; a successor's address names a host, and is where
-// the guest goes, its first door's where it names several.
+// TestARestartNamesTheDoorAGuestCameInBy: a session's first host stays where each guest
+// joined it, by whatever door, so one told it restarts dials the address it came in by,
+// whether the doors reopened name a host or none, a router, or are no address.
 func TestARestartNamesTheDoorAGuestCameInBy(t *testing.T) {
 	t.Parallel()
-	for payload, want := range map[string]string{":7777,wss://:7778": "", "ws://:7778": "", "10.0.0.5:7777": "10.0.0.5:7777",
-		"10.0.0.5:7777,wss://:7778": "10.0.0.5:7777", "https://site.example": "", "no\x07address:7777": ""} {
-		apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
-		localCursors(t, apps)
-		guest := apps[1]
-		guest.cfg.Mode, guest.cfg.Membership.JoinAddress = ModePlay, "10.0.0.1:7777" // a joined run with a loop; the rule is the address
-		guest.World().RunSafe(func() { guest.world.Resources.Network.OnSessionRestart(1, payload) })
-		req := guest.restart.Load()
-		if req == nil || !req.Rejoin || req.Join != want {
-			t.Errorf("a restart at %q latched %+v; want a rejoin at %q", payload, req, want)
+	for _, doors := range []string{":7777,wss://:7778", "ws://:7778", "10.0.0.5:7777", "vif://router.example:7777", "https://site.example", "no\x07address:7777"} {
+		if at := toldOfARestart(t, nil, doors); at != "" {
+			t.Errorf("a restart of the first host's at %q has its guest dial %q; want where it came in", doors, at)
 		}
 	}
+}
+
+// TestARestartedSuccessorIsDialedAtItsNewDoor: a host that took the session over is not
+// where its guests joined, so one told it restarts dials the host the chain names for it,
+// at the first door it reopens, whatever address that binds, or where the chain has it
+// when that says none.
+func TestARestartedSuccessorIsDialedAtItsNewDoor(t *testing.T) {
+	t.Parallel()
+	const host = "[2001:db8::7]"
+	chain := network.SuccessionChain{{ID: 1, Addr: host + ":7777"}}
+	for doors, want := range map[string]string{":7777": host + ":7777", ":8888,wss://:7778": host + ":8888",
+		"10.0.0.5:8888": host + ":8888", "ws://:7778": "ws://" + host + ":7778", "": host + ":7777"} {
+		if at := toldOfARestart(t, chain, doors); at != want {
+			t.Errorf("a restart of a successor's at %q has its guest dial %q, want %q", doors, at, want)
+		}
+	}
+}
+
+// toldOfARestart is where a guest under chain rejoins its session once its host tells it of
+// a restart at doors, empty for the address it came in by.
+func toldOfARestart(t *testing.T, chain network.SuccessionChain, doors string) string {
+	t.Helper()
+	apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
+	localCursors(t, apps)
+	guest := apps[1]
+	guest.cfg.Mode, guest.cfg.Membership.JoinAddress = ModePlay, "10.0.0.1:7777" // a joined run with a loop; the rule is the address
+	guest.authority.Open(network.SessionOffer{Host: 1, Assigned: 2, Term: network.FirstTerm, Chain: chain}, 2)
+	guest.World().RunSafe(func() { guest.world.Resources.Network.OnSessionRestart(1, doors) })
+	req := guest.restart.Load()
+	if req == nil || !req.Rejoin {
+		t.Fatalf("a restart at %q latched %+v; want a rejoin", doors, req)
+	}
+	return req.Join
 }

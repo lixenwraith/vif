@@ -468,17 +468,15 @@ names, and the same name may cover an edit. The anchor's `scenario_id` is a look
 hint and what the log records say. The corpus is player domain and not compared.
 
 `MsgSessionRestart` is the coordinator saying the session is rebuilding on another
-scenario. Its payload is the address to redial — the doors the authority listens at,
-or the address it declared when it inherited the session, so a restart follows a
-migrated authority — and the offer a participant is given when it redials names what
-is being played. A host's own doors are bind addresses with no host, and a guest
-reads them as the session staying where it joined it: it redials the address it came
-in by, whichever door that was, as it does for what is no door a session is dialed
-at; an address that names a host, a successor's under its own `-listen`, is where it
-goes ([todo](todo.md#bring-a-restarted-sessions-guests-back-to-its-door)). It is
+scenario. Its payload is the doors the authority reopens, those it opened or the
+address it declared for taking the session over, and the offer a participant is given
+when it redials names what is being played. The first host's doors stay where each
+guest joined, whatever they bind, so a guest redials the address it came in by. A
+successor is nowhere its guests joined: a guest dials the host the chain names for it,
+as a redial does, at the first door listed. It is
 taken only from the participant the term names, because one that could make its peers
-tear down and redial on demand could empty a session, and only where the address prints,
-no longer than a session's name (`MaxSessionName`), since it is dialed and shown. See
+tear down and redial on demand could empty a session, and only where the list prints
+within a line (`link.PlainLineMax`), since it is dialed and shown. See
 [Runtime and concurrency](runtime.md) for the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks

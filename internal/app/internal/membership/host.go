@@ -588,11 +588,10 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 	}
 	req := &RestartAsk{Scenario: name}
 	if port != nil {
-		// Where this run's participants come back to. The address it already
-		// listens on when it opened the session; the one it advertised when it
-		// inherited the session from somebody else. A run with neither has no door
-		// to offer, and saying so is better than sending its peers to an address
-		// that stopped answering; its own bots need none, the next run reseats them.
+		// The doors the next run reopens: those this one opened, else the address it
+		// declared for taking the session over. A run with neither has none to offer,
+		// and saying so is better than sending its peers to an address that stopped
+		// answering; its own bots need none, the next run reseats them.
 		req.Host = m.cfg.HostAddress
 		if req.Host == "" {
 			req.Host = m.reach.DeclaredAddr()
@@ -616,7 +615,7 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 	}
 	if port != nil {
 		// Said before this run's transport goes, because afterwards there is nobody
-		// to say it to. All it carries is where to come back: the offer a
+		// to say it to. All it carries is the doors to come back to: the offer a
 		// participant is given when it redials names what is being played.
 		port.Broadcast(uint8(network.MsgSessionRestart), []byte(req.Host))
 	}
@@ -625,18 +624,18 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 	return true, nil
 }
 
-// A restart follows the authority's current address, which may have migrated.
-// Called under the world lock; the restart loop consumes the atomic request.
-func (m *Membership) receiveSessionRestart(from uint32, addr string) {
+// receiveSessionRestart follows the session to where its host reopens it, at the doors a
+// notice lists: the first host's stay where this run joined it, whatever they bind, and a
+// successor, whose address the chain names as a redial reads it, is dialed there at the
+// first door it lists. Called under the world lock; the restart loop consumes the request.
+func (m *Membership) receiveSessionRestart(from uint32, notice string) {
 	if m.run.Mode() != config.ModePlay || !m.sessionRoleLocked().joined() {
 		return // a coordinator hears its own broadcast back on a mesh; a driven run has no loop
 	}
-	// A host's own doors are bind addresses with no host or a router routing its game,
-	// and say the session stayed where this run joined it, as what is no door does; a
-	// successor's address names a host, and says where.
-	doors, router, err := config.HostDoors(addr)
-	if addr = ""; err == nil && router == "" && !doors[0].Hostless() {
-		addr = doors[0].Dialable()
+	addr, moved := m.sessionChain().Lookup(link.PeerID(from))
+	if doors, _, err := config.HostDoors(notice); moved && err == nil && len(doors) != 0 {
+		host, _, _ := net.SplitHostPort(addr) // the chain's, held to one (network.ChainAddr)
+		addr = doors[0].At(host).Dialable()
 	}
 	if m.run.ReplaceWith(&RestartAsk{Rejoin: true, Join: addr}) {
 		m.ctx.SetStatusMessage("Session restarting; rejoining "+link.Shown(cmp.Or(addr, m.cfg.JoinAddress))+"...", parameter.StatusProgress)

@@ -1517,11 +1517,11 @@ type NetworkResource struct {
 	OnAuthority func(kind uint8, from uint32, body []byte)
 
 	// OnSessionRestart reports the authority's notice that the session is
-	// rebuilding on another scenario, so this participant rebuilds with it. addr is
-	// where to come back to, which is not always where this participant came from.
+	// rebuilding on another scenario, so this participant rebuilds with it. doors is
+	// what the authority reopens, which is not always where this participant came from.
 	// Called under the world lock from the tick that drained the frame, and only
 	// for a frame the authority sent.
-	OnSessionRestart func(participant uint32, addr string)
+	OnSessionRestart func(participant uint32, doors string)
 
 	// OnRelayJoin hands one step of a relayed admission — a relay's request or the
 	// coordinator's answer — to the session layer, under the world lock from the

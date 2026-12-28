@@ -1088,7 +1088,7 @@ it broadcasts `MsgSessionRestart` before its transport goes and rebuilds solo,
 reopening its address once its clock runs. Each guest latches the same restart,
 rebuilds on its own command line and redials, arriving through the mid-run gate a
 reconnect uses — so the roster, the world install and the scenario
-transfer are the paths that already existed. Nothing is carried in the notice: the
+transfer are the paths that already existed. The notice carries the doors alone: the
 offer a guest is given when it redials names what is being played.
 
 A `:new` command emits `EventGameResetRequest` and requests scheduler reset

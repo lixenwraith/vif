@@ -46,10 +46,9 @@ const (
 	MsgScenarioBody    link.MessageType = 0x17 // Live: one chunk of the deflated scenario
 
 	// MsgSessionRestart is the authority saying this session is rebuilding on
-	// another scenario. Its payload is the address to redial, where the authority
-	// listens or the one it declared on inheriting the session, so a restart follows
-	// a migrated authority; the offer given on redial names what is being played.
-	// Both sides restart the run, so there is no state to hand over.
+	// another scenario. Its payload is the doors the authority reopens, where a
+	// successor is dialed at the host the chain names; the offer given on redial names
+	// what is being played. Both sides restart the run, so there is no state to hand over.
 	MsgSessionRestart link.MessageType = 0x18 // Live: the authority is rebuilding the session
 
 	// MsgStateSnapshot carries one chunk of an authoritative shared-world capture
