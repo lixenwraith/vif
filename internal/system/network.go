@@ -797,7 +797,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
 		(e == 0 || id == s.participantID() || s.places[id].parted || s.world.Components.Wraith.HasEntity(e)) {
 		s.mu.Lock()
-		s.startOverLocked(id, s.localTick()+1)
+		s.startOverLocked(id, cmp.Or(s.dueFor(id).due, s.localTick()+1))
 		s.mu.Unlock()
 	}
 	control := component.ControlRemote
@@ -1032,9 +1032,11 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload) {
 // rosterDue counts one participant's roster changes the barrier pushed for this tick
 // that no handler has taken yet: what stands behind the one applying. spawning marks
 // an arrival applied in it, whose cursor the tick's next pass makes in slot, held by
-// holder, and left a departure applied since, which dismissed it or not.
+// holder, and left a departure applied since, which dismissed it or not. due is the tick
+// the last of those arrivals was for, which one applied late is past.
 type rosterDue struct {
 	arrivals, departures dueCount
+	due                  uint64
 	spawning             bool
 	slot                 uint8
 	holder               uint32
@@ -1614,6 +1616,11 @@ func (s *NetworkSystem) ResendUncommitted() {
 		rec.produced = s.productionEpoch
 		s.crossings = append(s.crossings, rec.frame)
 		resent++
+	}
+	for i := range s.scheduled { // what waits here is of the epoch it goes out in, whose commit it takes
+		if a := &s.scheduled[i]; a.source == s.localSource && s.unsentLocked(a.frame.Seq) {
+			a.produced = s.productionEpoch
+		}
 	}
 	s.mu.Unlock()
 	if dropped > 0 {
@@ -4228,7 +4235,9 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 		}
 		switch p := payload.(type) {
 		case *event.ParticipantJoinedPayload:
-			s.dueFor(p.Participant).arrivals++
+			d := s.dueFor(p.Participant)
+			d.arrivals++
+			d.due = a.applyTick
 		case *event.ParticipantDepartedPayload:
 			s.dueFor(p.Participant).departures++
 		case *event.GameSpeedPayload:

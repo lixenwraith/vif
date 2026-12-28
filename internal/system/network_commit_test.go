@@ -1281,7 +1281,8 @@ func sentSeqs(t *testing.T, port *linkedPort) []uint64 {
 
 // TestAHandoffResendsWhatNoAuthorityCommitted: with the authority lost a guest's
 // own epochs wait, and the handoff sends the successor the crossings the lost
-// authority never returned committed, retained and scheduled as they were.
+// authority never returned committed, retained and scheduled as they were but for the epoch
+// they go out in, by whose commit a departure drops them as it does on every instance.
 func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -1302,6 +1303,7 @@ func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 		t.Fatal(err)
 	}
 	guest.scheduleCrossings(1, body)
+	guest.scheduleCrossings(1, numbered(t, 4, 98, 99, 140, event.EventGoldJumpRequest, 2)) // another's, under a number of its own
 
 	// The authority goes with epoch 101 in flight; the successor link is all that
 	// is left, and nothing is offered on it until the handoff names the successor.
@@ -1322,11 +1324,19 @@ func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 	if got := sentSeqs(t, port); !slices.Equal(got, []uint64{2, 3}) {
 		t.Fatalf("the successor was sent sequences %v, want the two the lost authority never committed", got)
 	}
-	guest.mu.Lock()
-	defer guest.mu.Unlock()
+	guest.scheduled = slices.DeleteFunc(guest.scheduled, func(a barrierArtifact) bool { return a.source == 4 && a.produced == 98 })
 	if len(guest.suffix) != 3 || len(guest.scheduled) != 3 {
 		t.Fatalf("the handoff left %d retained and %d scheduled own crossings, want all 3 of each",
 			len(guest.suffix), len(guest.scheduled))
+	}
+	guest.scheduleCrossings(3, numbered(t, 2, 103, 105, 0, 0))
+	for _, a := range guest.scheduled[1:] {
+		if a.committed != 105 {
+			t.Errorf("own crossing %d, resent in the epoch come back committed for 105, holds that it was for %d", a.frame.Seq, a.committed)
+		}
+	}
+	if guest.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5}); len(guest.scheduled) != 0 {
+		t.Errorf("a departure behind that commit leaves %d of them on the run alone", len(guest.scheduled))
 	}
 }
 
@@ -2231,6 +2241,29 @@ func TestARunThatComesInStartsItsIdentitysWindowsOver(t *testing.T) {
 		if fence := s.AppliedCrossingFences().Seq(4); raw != wantRaw || copied != wantCopied || fence != wantFence {
 			t.Fatalf("an arrival %s: the session's next epoch of its had %d raw passed on and %d crossings scheduled, its fence at %d; want %d, %d and %d",
 				name, raw, copied, fence, wantRaw, wantCopied, wantFence)
+		}
+	}
+}
+
+// TestAnArrivalStartsOverFromTheTickItWasDue: what waits of the run an arrival brings,
+// committed since the tick that was due at, is admitted again however late it applies here, so
+// a second path's copy is not scheduled beside it.
+func TestAnArrivalStartsOverFromTheTickItWasDue(t *testing.T) {
+	t.Parallel()
+	const arrives, due = 120, 140
+	for _, late := range []uint64{0, 6} {
+		s := sessionSystem(t, 3, arrives+late-1, &linkedPort{peers: []uint32{1}})
+		s.world.Components.Wraith.SetComponent(spawnRemoteCursor(t, s.world, 5, 10, 10, 2), component.WraithComponent{})
+		s.scheduleCrossings(1, committedOf(t, 1, arrives-1, arrives, event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5}}))
+		first := numbered(t, 2, arrives+1, arrives+1, due, event.EventGoldJumpRequest, 1)
+		s.scheduleCrossings(1, first)
+		s.applyDue(arrives + late)
+		for _, ev := range s.world.Resources.Event.Queue.Consume() {
+			s.HandleEvent(ev)
+		}
+		if s.scheduleCrossings(1, first); len(s.scheduled) != 1 {
+			t.Errorf("an arrival applied %d ticks late leaves %d copies of its run's first crossing to apply, want one", late, len(s.scheduled))
 		}
 	}
 }
