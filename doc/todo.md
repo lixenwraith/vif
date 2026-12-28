@@ -2275,23 +2275,6 @@ lobby quorum of 0 so a server starts without a guest, `holdVacant` parking only
 below the scenario's minimum, the ownerless boot cursor dropped without a park, and
 spawns that do not anchor on a cursor: the gold cycle fails and retries with none.
 
-### Publish a new session's link once its port runs
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/host.go` (`openSessionLocked`),
-  `internal/system/network.go` (`publishConnectionTelemetry`)
-- Guide: [Multi-player §7](multi-player.md#7-diagnostics-and-operations)
-
-`openSessionLocked` activates the session, which publishes `network.state`, before
-it starts the port, so a port not yet running reads `down` from inside the command
-until the next tick. The frame loop draws between ticks, so `:host` on a solo run,
-`:bot add`, `:leave` and a fork can show `Net: down` until that tick, and after
-`:host` the badge's 500 ms hold (`StatusNetworkHoldDuration`) keeps it up before
-`Net: wait`; where the next tick reads `idle` the badge goes at once. Read in review,
-not seen on a screen. What would close it: publish `network.state` again once the
-port runs (`openSessionLocked`, after the port starts).
-
 ### Say what a run alone after a loss is
 
 - Priority: P3
@@ -2306,7 +2289,7 @@ A fork, a `:leave` and a dropped player go on in a session with no door, which
 shows no badge and keeps the places §5.5 says. What the run says of itself is
 still off:
 - A relayed person cut off from its relay is told "Host connection lost", though
-  its host may be alive, and reads `Net: down` for 10 s and then nothing while it
+  its host may be alive, and reads `Net: down` for 3 s and then nothing while it
   redials the relay and walks.
 - A run with its own bots shows their in-process links as a network session's,
   `2P:0 4ms`.

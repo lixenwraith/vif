@@ -3387,6 +3387,29 @@ func TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest(t *testing.T) {
 	}
 }
 
+// TestASessionARunOpensNeverReadsItsLinkDown: the command that opens a session, or
+// leaves one for the next, returns with network.state published off a running port, so
+// a frame drawn before the next tick shows no lost link.
+func TestASessionARunOpensNeverReadsItsLinkDown(t *testing.T) {
+	// Not parallel: a real socket against wall-clock deadlines.
+	for _, opens := range []string{"bot add", "host 127.0.0.1:0"} {
+		a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+		t.Cleanup(a.Close)
+		tickUntilCursor(t, a)
+		state := func() string { return a.world.Resources.Status.Strings.Get("network.state").Load() }
+		if said := ex(a, opens); state() == "down" || state() == "off" {
+			t.Fatalf(":%s returned with its link reading %q: %s", opens, state(), said)
+		}
+		if a.HostAddr() == "" {
+			continue // a session of the run's own bots, which it has nowhere to leave for
+		}
+		a.Tick(1)
+		if leaveAs(t, a); state() == "down" {
+			t.Fatal(":leave returned with its link reading down")
+		}
+	}
+}
+
 // TestAForksWraithsWaitTheirTime: a fork of a session that outlives its host keeps
 // the host's place, whose wait runs with no door as any other's: with no door it goes
 // at its time, in its replay as in the run; :host starts every wait over, in its

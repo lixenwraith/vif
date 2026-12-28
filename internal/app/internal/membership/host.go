@@ -1227,11 +1227,11 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 
 	// Attaching latches the world as shared (D-14) and installs the session hooks;
 	// activating closes the pre-session crossing window so this instance's own
-	// artifacts start taking the session's playout lead.
+	// artifacts start taking the session's playout lead. The port runs first, since
+	// activating publishes its state, which a frame may draw before the next tick.
 	m.attachTransportLocked(port)
-	m.ActivateNetworkSessionLocked()
-
 	_ = port.Start() // no listener, so starting only runs it
+	m.ActivateNetworkSessionLocked()
 
 	// The authority's cadence starts with the session. Nothing is published while
 	// no peer is connected — publish returns on an empty roster — so a host waiting
