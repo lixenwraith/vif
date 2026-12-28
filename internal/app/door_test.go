@@ -748,6 +748,7 @@ func TestPassphraseOffOpensTheDoorsAPhraseGated(t *testing.T) {
 			if phrase, _ := a.membership.Passphrase(); phrase != "" {
 				t.Fatalf("%s: after :%s the run shows its dials' doors %q", came, line, phrase)
 			}
+			waitForSeats(t, a, len(a.ctx.SessionCtl.Bots())) // a bot's join reads the mode askLeave sets
 			leaveAs(t, a)
 		}
 	}
