@@ -720,13 +720,11 @@ func (t *DoorTunnel) Held() DoorName {
 // has nobody to tell.
 func (t *DoorTunnel) End() { t.over.Store(true) }
 
-// Run publishes and serves until ctx ends, and where End came first until the router
-// closed the door, NetworkTunnelEndWait at most. published is told the door's link on
-// each publication, serve runs a door's handshake on each stream the router opens,
-// and lost is told why a control connection ended; each may be nil. A name the
-// router no longer keeps is published anew; a refusal no retry helps ends Run, which
-// returns it, and nil once ctx ended. It publishes again at a redial's pace (Redial),
-// which starts over at a publication that held.
+// Run publishes and serves until ctx ends, where End came first until the router closed the
+// door (release), and publishes again at a redial's pace; it returns a refusal no retry
+// helps, and nil once ctx ended. published is told the door's link on each publication,
+// serve runs a door's handshake on each stream the router opens, and lost is told why a
+// control connection ended; each may be nil.
 func (t *DoorTunnel) Run(ctx context.Context, published func(door string), serve func(net.Conn), lost func(error)) error {
 	t.mu.Lock()
 	if t.id == "" {

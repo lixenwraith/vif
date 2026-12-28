@@ -58,6 +58,9 @@ Tests · Locks · Docs · Git and branches.
   is a module of its own that no root command reaches: a method added to
   `game.Listener` stops `android/game`'s tests until its double (`menuListener`)
   has it, so run `go -C android test ./game`.
+- A Go constant or a stored field can have its reader in `web/vif.js`, which no search
+  of Go finds (`PlaceStoreInterval`, by which the page tells when a place was last
+  played): search the page before dropping one.
 - The gates compile no test under a profile's tag: a test file with no audio build
   tag that names an audio-only identifier (`engine.AudioResource`,
   `parameter.BinauralCarrier`) passes them and fails `make verify`, which tests
@@ -292,9 +295,9 @@ Tests · Locks · Docs · Git and branches.
   that fails while a double holds something answers it first (`t.Errorf`, not
   `Fatalf`), or the bubble panics on the goroutines left.
 - `internal/app`'s suite waits on sockets and clocks more than it computes: its binary
-  built once (`go test -c`), its tests listed (`-test.list`) and dealt to three
-  processes run from the package's directory (`-test.run`) take a minute on four
-  cores, where one takes near three.
+  built once (`go test -c`), its tests listed (`-test.list`) and dealt to six
+  processes run from the package's directory (`-test.run`), an `XDG_STATE_HOME` each,
+  take 40 seconds on four cores, where one takes near three minutes.
 - A step a test takes a fixed count of ticks, or a sleep, after starting a run on
   another goroutine holds only while that run builds slower: a viewer's first tick
   came 9 host ticks after its join, 19 under `-race`, 45 to 60 under load. Wait on

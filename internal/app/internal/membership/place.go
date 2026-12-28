@@ -272,7 +272,7 @@ func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 	p.held, p.lent, p.Slot = true, false, entry.Slot
 	if s := sessionOf(o); s != "" && s != p.Session {
 		for _, q := range k.places {
-			if q != p && q.keptFor(p.Session) {
+			if q != p && q.Session == p.Session {
 				q.Session = s
 				k.storeLocked(q)
 			}

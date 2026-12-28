@@ -849,16 +849,15 @@ answers:
 | Who authors? | The participant holding the current term. It is the coordinator until a handoff moves it, and a handoff moves *authorship only*. |
 | How is a participant reached? | The coordinator is reached by `-join <address>`, or by the `vif://address/name` link a deployment issues when one address serves several sessions, `vifs://` where TLS fronts it, or through a guest's `-relay` door when the coordinator's cannot be, which the chain names and `vif-router` reaches through a reverse tunnel (§5.6); on one local network a visible host is also found with no address typed (§5.7). A participant that took the session over is joined the same way, at the address its `:session` names. Everyone else is reached through the **succession chain**: every participant that declared a port, in join order, with the address it declared and the door it admits people at, if one. The coordinator publishes it whole on `MsgPeerList`, signed, and carries it in the start gate's offer and the handoff record, beside the roster; a preview and a seat's offer carry none of it (`handshake`, which clears the chain alone: a new offer field only a seated participant should hold is cleared there too), so a dial learns where a session's players listen only once it holds a place and its build was checked. |
 
-**A relay authors nothing and still answers for what is behind it.** The term
-holder is the session's one authority, named to every participant, and it moves
-only where both ends asked. A relay holds a narrower reach nobody is told of, since
-nobody else is under it: it runs the join of whoever comes in behind it, passes
-their artifacts up, serves their repairs from what it proved, and, cut off from its
-own way up in a session pinned to its host, goes on as the host of that subtree
-alone, each run in it coming back through the door it joined at (§5.5). Running
-`-relay` is its player's word for that, where taking a whole session over is asked
-apart; what the boundary still owes is
-[the todo's](todo.md#review-what-a-relay-hosts-once-its-host-is-gone).
+**A relay authors nothing and still answers for what is behind it.** The term holder is
+the session's one authority, named to every participant, and it moves only where both
+ends asked. A relay holds a narrower reach nobody is told of, since nobody else is
+under it: it runs the join of whoever comes in behind it, passes their artifacts up,
+serves their repairs from what it proved, and, cut off from its own way up in a session
+pinned to its host, goes on as the host of that subtree alone, each run in it coming
+back through the door it joined at (§5.5). Running `-relay` is its player's word for
+that, where taking a whole session over is asked apart; whom a fork still loses is [the
+todo's](todo.md#carry-over-a-relays-fork-whom-it-still-loses).
 
 A successor is usually on another machine and cannot bind its predecessor's
 address, so a successor that authors must already be reachable at an address of its

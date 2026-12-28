@@ -2028,34 +2028,30 @@ whether it goes only to a run that serves a door or may take the session over, a
 declares either (`RelayDoor`, its port). In a passphrase session the authority takes its
 relay's word that a newcomer proved the phrase, by decision.
 
-### Review what a relay hosts once its host is gone
+### Carry over a relay's fork whom it still loses
 
-- Priority: P2, an audit
+- Priority: P3
 - Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
-  `leaveSessionLocked`, `keptLocked`, `sessionRoleLocked`),
-  `internal/app/internal/membership/relay.go` (`reopenRelayDoor`, `returnAcceptor`,
-  `relaySeatingLocked`), `internal/app/internal/membership/converge.go` (`redialDoor`),
-  `internal/converge/authority.go` (`beginSuccession`, `driveWalk`, `endFollow`,
-  `followGone`)
+- Affected files: `internal/converge/authority.go` (`endFollow`, `followGone`,
+  `driveCutOff`), `internal/app/internal/membership` (`keptLocked`, `redialDoor`)
 - Guide: [Multi-player §5.1](multi-player.md#51-succession),
   [§5.5](multi-player.md#55-leaving-a-session),
-  [§5.6](multi-player.md#56-relay-doors-and-the-router); Tighten what a relay and a
-  successor are trusted with, above
+  [§5.6](multi-player.md#56-relay-doors-and-the-router)
 
-A relay in a session pinned to its host goes on hosting the people it relays once
-that host is gone, keeping their places and its `-relay` door for them alone
-(Multi-player §5.5, §5.6; `./script/test.sh tree` runs it over three terminals).
-What it still leaves:
-- Gaps seen while building it, none worse than before, when each person forked alone at
-  once: a person whose link to the relay blipped as it forked is not kept; a relay
-  that takes longer than a succession window to come back to its own relay leaves
-  those behind it to fork alone, as does one redialing a host gone silent, which
-  holds on for the away window while they give it two succession windows; a host
-  that stalled rather than went takes its relay back, and the person redials that
-  relay's new run, whose host may still hold the person's place as linked; and a person
-  behind another's door whose process restarts as the relay ahead forks is turned away
-  there, that door naming the new session.
+A relay that forks from a session pinned to its host goes on with those behind it. Each
+of these still goes on alone:
+- a person whose link to it dropped more than an epoch window before it forked, whom it
+  cannot tell from one who left;
+- those behind a relay that takes longer than a succession window to come back to its own
+  relay, or that redials a host gone silent for the away window, while they wait two
+  succession windows;
+- a person whose relay is taken back by a host that stalled rather than went, and that
+  still holds the person's place as linked;
+- a person behind another's door whose process starts again as the relay ahead forks, that
+  door naming the new session.
+
+One a door turns away for good waits out the rest of a succession window all the same
+(`driveCutOff`).
 
 ### Widen how a guest offers to take a session over
 

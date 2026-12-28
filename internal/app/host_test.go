@@ -3177,12 +3177,11 @@ func TestAPinnedForkKeepsNobodyItDidNotBring(t *testing.T) {
 	}
 }
 
-// TestAPinnedForkTakesThePeopleItRelayedAlong: under the host policy, a relay with a
-// bot forks when its host leaves, keeping its bot, the person it relayed and its
-// -relay door, for that person alone, no place it never seated and no spectator; the
-// person waits on it and redials that door into its own place, though the session the
-// relay left is still closing, and the fork's role holds them from the start, under the
-// policy that person came back to.
+// TestAPinnedForkTakesThePeopleItRelayedAlong: under the host policy a relay whose host
+// leaves keeps its bot, the person it relayed and its -relay door for that person alone,
+// no place it never seated and no spectator. The person waits on it and redials that door
+// into its own place, though the session left is still closing, and the fork's role holds
+// them from the start, under the policy that person came back to.
 func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,

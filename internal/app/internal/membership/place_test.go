@@ -531,18 +531,20 @@ func TestAPlaceIsLentForItsRedialAlone(t *testing.T) {
 
 // TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo: a fork goes on
 // under another name with its roster's keys, so the session a lent place is given
-// back in is the one this process's other places of the session it left are kept for.
+// back in is the one this process's other places of the session it left are kept for,
+// and not one another fork of that session gave back before.
 func TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo(t *testing.T) {
-	const fork = "the fork"
+	const fork, other = "the fork", "another fork"
 	k := NewPlaceKeeper(nil)
 	own, bot := placed(k, false, 1, kept), placed(k, true, 2, kept)
-	elsewhere := placed(k, false, 3, "another session")
+	elsewhere := placed(k, false, 3, other)
+	elsewhere.Left = kept
 	k.release(bot)
 	k.release(elsewhere)
 	k.lend(own)
 	o := offerOf(own)
 	o.TermKeys = []string{fork}
-	if k.take(o, false) != own || own.Session != fork || bot.Session != fork || elsewhere.Session == fork {
+	if k.take(o, false) != own || own.Session != fork || bot.Session != fork || elsewhere.Session != other {
 		t.Fatalf("after the fork gave the place back the sessions are %q, %q and %q; want the bot's carried to the fork, the third left",
 			own.Session, bot.Session, elsewhere.Session)
 	}

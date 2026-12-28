@@ -1775,12 +1775,9 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 		return line + "; " + m.waitNotice()
 	}
 
-	// The operating point, read from the published cells rather than from the
-	// scheduler itself. This runs under the world lock and the scheduler takes it
-	// on the other side of its own — a capture is a world read — so reading the
-	// atomics is not a shortcut here, it is the only order that cannot deadlock.
-	// With no peer link there is no operating point: the cells are cleared with it. Links
-	// that are all to this run's own bots, inside the process, are no network's.
+	// The operating point is read off the published cells: this holds the world lock, which
+	// the scheduler takes inside its own, so asking it here could deadlock. A run with no
+	// peer link has none, nor one whose every link is to a bot of its own in this process.
 	if peers == 0 || m.world.Session().SeatsOnly {
 		return line
 	}
