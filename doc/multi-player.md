@@ -2264,7 +2264,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     latch before building it, and `Cross` takes nothing until `barrierActive` is set.
     A spawn request naming a participant joins a reset's roster while one waits
     (`PlayerResource.JoinRestore`) and spawns nothing, so a unit test that leaves a
-    restore pending rebuilds through the boot's request, one with no `PeerID`.
+    restore pending rebuilds through the boot's request, one with no `PeerID`. Its
+    production epoch opens at 1 whatever tick it was built at, so flush the tick before
+    first where a test names the epoch a crossing went out in.
 - **Ticks and waits.**
   - An authority's lead is 1 once its first tick closes: a test of what lands inside a
     lead reads `network.barrier_delay_ticks`, and a guest in step with its host over a
@@ -2284,6 +2286,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
   - A joiner's `LocalSlot` stays `NoPlayerSlot` until its arrival crosses on its own
     world, which takes the joiner's own ticks: a test waiting on it ticks the joiner
     (`arrival` in `host_test.go`).
+  - A guest reads its world for an index as the tick that index, or the one before it,
+    named closes (`Corrections.TickClosed`). So a cell a test moves to be repaired moves
+    before that tick, and one it moves for a correction to leave alone, after.
   - A host a test does not tick parks a mid-run gate in its lead, and gates run
     one at a time (`midRunGate`): a raw dial's reply holds the gate
     (`dialSession`, `Complete`), a second joiner's waits behind it, and what the
@@ -2311,9 +2316,7 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     arrive while a link's `LossEvery` is 1 (`MeshPort.SetShape`), so one set round the
     host tick that flushes an epoch loses that epoch
     (`TestAGuestFollowsItsHostIntoTheNextGame`).
-  - A replay test levels its guest with its host before it plays, or an install that
-    carries it forward leaves the replay's `predicted` depth behind the run's. A
-    journal's digests stand too far apart to catch a transition taken a lead early (a
+  - A journal's digests stand too far apart to catch a transition taken a lead early (a
     replay made to grant a recorded ask in place reproduced every one): compare the
     surface tick for tick (`replayMatches`, whose `edit` names the root of a scenario
     that is not embedded).
