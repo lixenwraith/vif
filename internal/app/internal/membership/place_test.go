@@ -740,6 +740,8 @@ func (survivor) Heard(uint32) uint64                { return 0 }
 func (survivor) Redials() bool                      { return true }
 func (survivor) Redial(link.PeerID) bool            { return true }
 func (survivor) Driven() bool                       { return true }
+func (survivor) Held() bool                         { return true }
+func (survivor) Rate() engine.TimeScale             { return engine.ScaleNormal }
 func (survivor) DrainOffTick()                      {}
 func (survivor) Downstream() []uint32               { return nil }
 func (survivor) Seated() bool                       { return false }
