@@ -2008,10 +2008,7 @@ the prompt. A prompt proper would ask in place, in the command line's form on a
 terminal and in the launcher's join row on a page, and dial again with the answer;
 the same form takes `:login`'s name and password, which today ride the command
 line and so its history (`Router.cmdHistory`). Implication: the account commands become
-usable on a page, where a password on the command line is not. The same form is
-where a phrase would be cleared: `:host <doors> passphrase` sets or replaces one
-and nothing takes it off, so a run that set one, on `:host` or on `:join`, opens
-every later door gated until it restarts.
+usable on a page, where a password on the command line is not.
 
 ### Tighten what a relay and a successor are trusted with
 

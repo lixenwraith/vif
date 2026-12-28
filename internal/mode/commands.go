@@ -422,7 +422,8 @@ func setCommandError(ctx *engine.GameContext, message string) {
 
 // echoed is a command as the status line and the console show it, every word that
 // carries a secret replaced: a :join's passphrase, a :host's after its passphrase
-// word, a :register's or :login's password. The history the line recalls keeps them.
+// word, where new and off name none, a :register's or :login's password. The history
+// the line recalls keeps them.
 func echoed(command string) string {
 	parts := strings.Fields(command)
 	from := len(parts)
@@ -436,6 +437,9 @@ func echoed(command string) string {
 	case parts[0] == "host":
 		if i := slices.Index(parts, "passphrase"); i > 0 {
 			from = i + 1
+			if word := strings.Join(parts[from:], " "); word == "new" || word == "off" {
+				return command
+			}
 		}
 	}
 	if from >= len(parts) {
@@ -1334,7 +1338,7 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 		setCommandError(ctx, sessionsUnavailable)
 		return CommandResult{Continue: true}
 	}
-	const usage = "Usage: :host <doors> [host|migrate] [public|private] [passphrase [<phrase>]]  (e.g. :host :7777 migrate, :host :7777,wss://:7778 passphrase, :host vifs://lixen.com:7777 public)"
+	const usage = "Usage: :host <doors> [host|migrate] [public|private] [passphrase [<phrase>|off]]  (e.g. :host :7777 migrate, :host :7777,wss://:7778 passphrase, :host vifs://lixen.com:7777 public)"
 	if len(args) < 1 || len(args) > 5 {
 		setCommandError(ctx, usage)
 		return CommandResult{Continue: true}

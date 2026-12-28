@@ -65,9 +65,9 @@ type SessionController interface {
 	Register(site, name, password string) error
 	Login(site, name, password string) error
 	Logout(site string) error
-	// SetPassphrase sets what this run's doors take, the phrase given or one made for
-	// "new", which BeginHosting shows as they open; a run in a session others hold is
-	// refused, since that session's doors keep theirs.
+	// SetPassphrase sets what this run's doors take, the phrase given, one made for
+	// "new", which BeginHosting shows as they open, or none for "off"; a run in a
+	// session others hold is refused, since that session's doors keep theirs.
 	SetPassphrase(phrase string) error
 	RequestSession(site string, players, bots int, scenario string) error
 	// SiteScenarios is what site offers a requested session to play, as it last

@@ -484,8 +484,9 @@ bytes an entry.
 [Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used.
 `-passphrase` and `:host ... passphrase` take a passphrase or make one (D14:
 `GeneratePassphrase`, 16 characters of `crypto/rand`'s text alphabet, 80 bits, printed
-once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The host
-derives one SCRAM credential from it before its first door opens (`PassphraseDoor`,
+once and shown by `:session`), eight bytes at least (`CheckPassphrase`); `:host ...
+passphrase off` forgets it, for the doors and the run's dials alike. The host derives
+one SCRAM credential from it before its first door opens (`PassphraseDoor`,
 `auth.NewCredential` under the fixed name `door`, Argon2id at `parameter.DoorArgon*`),
 under no lock: `:host` binds its address and opens the session, derives, and takes the
 world lock again to serve (`Membership.openGated`), so no tick waits for the KDF (the

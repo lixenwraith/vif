@@ -670,8 +670,8 @@ const (
 	noticeCutOff       = "Relay connection lost; looking for another path to the host" // as NetworkSystem.reportDisconnect says it
 )
 
-// waitNotice is which of them holds now, for :session: a run its host is lost to stands
-// held or plays on, whoever holds it. Caller MUST hold updateMutex.
+// waitNotice is which of them :session gives a run that lost its host, by whether its clock
+// stands, under a hold of that host's too. Caller MUST hold updateMutex.
 func (m *Membership) waitNotice() string {
 	switch {
 	case !m.fixedAuthority():

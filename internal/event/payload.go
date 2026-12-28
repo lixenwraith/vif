@@ -197,7 +197,8 @@ type PlayoutLeadPayload struct {
 	Ticks uint64 `toml:"ticks"`
 }
 
-// SessionStatePayload is the session a world's simulation reads (engine.SessionState).
+// SessionStatePayload is the session a world's simulation reads, and its badge
+// (engine.SessionState).
 type SessionStatePayload struct {
 	Live        bool   `toml:"live"`
 	Participant uint32 `toml:"participant"`

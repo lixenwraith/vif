@@ -139,7 +139,8 @@ type Membership struct {
 	DoorStore PlaceStore
 }
 
-// GivePhrase has s's doors take phrase and its dials show it, no key derived of it yet.
+// GivePhrase has s's doors take phrase and its dials show it, no key derived of it yet;
+// "" opens the doors and has the dials show none.
 func (s *Membership) GivePhrase(phrase string) {
 	s.Passphrase, s.PhraseKeys = phrase, network.NewPhraseKeys()
 }

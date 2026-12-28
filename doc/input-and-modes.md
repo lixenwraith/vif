@@ -526,7 +526,7 @@ The command dispatcher recognizes aliases shown in the first column.
 | `:free [on\|off]`, `:f` | Toggle or set free mouse. |
 | `:auto <weapon\|special> [on\|off]`, `:a` | Turn weapon or special auto-fire over, or set it. |
 | `:mouse enable\|disable\|free`, `:m` | Control terminal mouse input. |
-| `:host <doors> [host\|migrate] [public\|private] [passphrase [<phrase>]]` | Open this running game to participants at one or more doors, comma-separated (`:host :7777`, `:host :7777,wss://:7778`), or through a site's router (`:host vifs://lixen.com:7777`), which names the link guests join at wherever this run is and lists the game in the site's lobby where `public` asks ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)), under the authority policy named: `host` ends the session with this participant, `migrate` hands it to a survivor. On a run whose session holds only its bots, opens that session. On a successor, opens a door at the address beside the port its session reaches it at, or names that port, and keeps `migrate`, which its players hold; it hosts from then on. Refused while hosting or in any other session, which `:leave` leaves first. |
+| `:host <doors> [host\|migrate] [public\|private] [passphrase [<phrase>\|off]]` | Open this running game to participants at one or more doors, comma-separated (`:host :7777`, `:host :7777,wss://:7778`), or through a site's router (`:host vifs://lixen.com:7777`), which names the link guests join at wherever this run is and lists the game in the site's lobby where `public` asks ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)), under the authority policy named: `host` ends the session with this participant, `migrate` hands it to a survivor. On a run whose session holds only its bots, opens that session. On a successor, opens a door at the address beside the port its session reaches it at, or names that port, and keeps `migrate`, which its players hold; it hosts from then on. With `passphrase` the doors take the phrase given, or one made, shown as they open; with `passphrase off` none, a phrase `:host` or `:join` set forgotten; with neither the one the run holds. Refused while hosting or in any other session, which `:leave` leaves first. |
 | `:join <target> [passphrase]` | Replace this solo game with the session at target, in any form `-join` takes, showing its door the passphrase, which that door must prove it holds; a browser looks a `vif://` link up on its site. Refused while in a session other than one holding only this run's bots, which come along, so `:leave` any other first. The game plays on while the dial runs and is replaced once the host answers, by the session waiting for the press that takes your place there (`-nw` takes it at once); a refusal leaves it as it was, and a join that fails after that starts a solo game. |
 | `:spectate <target> [slot]`; `:spectate <slot>` | Replace this game with a run that only watches the session at target, in any form `-join` takes, looking from the player on `slot`: it takes no place there, plays nothing and is not named to its players. The game plays on while the dial runs, and its bots and journal end once the session answers; a refusal leaves it as it was. While spectating, `:spectate <slot>` follows another player and `:spectate` alone names the session; `:leave` starts a local game ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
 | `:register <site> <name> <password>`, `:login <site> <name> <password>`, `:logout <site>` | Run a site's account exchange in the background and report on the status line, one site's commands one at a time in the order typed: a registration derives the credential here and sends it; a sign-in is the site's two-step SCRAM, whose sign-in a native run keeps for the site's front door and a page's browser keeps as a cookie, the one it replaces revoked; a logout signs the run out and asks the site to revoke it ([Auth and session design §3.6](auth-session-design.md#36-admission-tickets-and-accounts)). |
@@ -639,18 +639,18 @@ whole card, a `hidden` line names the omitted groups; the HUD intentionally has
 no focus or navigation mode of its own.
 
 The console, which backtick, `:console` and the menu's Console row open, lists the
-messages the status bar posted and the commands typed, newest at its foot, each
-under the local time it came ([Rendering §9](rendering.md#9-ui-and-debug-projections)). It
+messages the status bar posted and the commands typed, newest at its foot, each under
+the local time it came ([Rendering §9](rendering.md#9-ui-and-debug-projections)). It
 follows its foot as lines come in until it is scrolled off, and again once scrolled
-back: `j`/`k` and the arrows move a row, Page Up and Page Down a page, `g`/`G`
-and Home/End to the oldest and newest, and the wheel and the scrollbar as in any
-overlay. `:` opens the command line under it, which keeps those pages, the wheel
-and the bar: Enter runs the command and Escape drops it, each back to the console
-at its foot, where the command and its answer are. A secret typed (`:join`'s and
-`:host`'s passphrase, `:register`'s and `:login`'s password) echoes as `***` there
+back: `j`/`k` and the arrows move a row, Page Up and Page Down a page, `g`/`G` and
+Home/End to the oldest and newest, and the wheel and the scrollbar as in any overlay.
+`:` opens the command line under it, which keeps those pages, the wheel and the bar:
+Enter runs the command and Escape drops it, each back to the console at its foot, where
+the command and its answer are. A secret typed (`:join`'s and `:host`'s passphrase but
+the words `new` and `off`, `:register`'s and `:login`'s password) echoes as `***` there
 and on the status bar; Up still recalls it whole. The console keeps the last
-`ConsoleHistory` lines in memory: a restart, a scenario change, `:join` and
-`:leave` carry them to the next run, and nothing writes them to disk.
+`ConsoleHistory` lines in memory: a restart, a scenario change, `:join` and `:leave`
+carry them to the next run, and nothing writes them to disk.
 
 Viewer keys are not entries in this command table or the keymap. A replay, and a
 watched script or bot, reserve `p . , + - h j k l 0 q` for viewer pause, step,

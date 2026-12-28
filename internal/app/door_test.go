@@ -695,6 +695,65 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 	})
 }
 
+// TestPassphraseOffOpensTheDoorsAPhraseGated: :host's passphrase off opens the door it
+// names to a bare key, and the next this run opens with no word of a phrase, whichever
+// way the gate came: a phrase its bots were seated under, one it joined a session with,
+// which its dials then show no more and keep no keys of, or the verifier a rebuilt run
+// carried, on its bots' session or yet on none.
+func TestPassphraseOffOpensTheDoorsAPhraseGated(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	carried, err := network.NewPassphraseDoor(doorPhrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer carried.Close()
+	run := func(phrase string, door *network.DoorVerifier, bots int) *App {
+		cfg := runConfig{Config: Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,
+			Membership: Membership{Passphrase: phrase}, Resources: resource.Options{Embedded: true}}}
+		cfg.wiring.membership.Door = door
+		a, err := newDriven(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tickUntilCursor(t, a)
+		stop := tickInBackground(a)
+		t.Cleanup(func() { stop(); a.Close() })
+		if bots > 0 {
+			ex(a, "bot add")
+			waitForSeats(t, a, bots)
+		}
+		return a
+	}
+	host := gatedHost(t)
+	joined, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight,
+		func(c *Config) { c.Membership.Passphrase = doorPhrase })
+	joined.cfg.Membership.JoinAddress = host.HostAddr() // what -join sets; a headless run refuses it
+	t.Cleanup(tickInBackground(joined))
+	waitForCursors(t, host, 2)
+	waitForCursors(t, joined, 2)
+	leaveAs(t, joined)
+	_, keys := joined.membership.Passphrase()
+
+	for came, a := range map[string]*App{
+		"a phrase its bots were seated under": run(doorPhrase, nil, 1), "the phrase it joined with": joined,
+		"a verifier carried": run("", carried.Verifier(), 0), "a verifier its bots' session took": run("", carried.Verifier(), 1),
+	} {
+		for _, line := range []string{"host 127.0.0.1:0 passphrase off", "host 127.0.0.1:0"} {
+			said := ex(a, line)
+			if err := previewWith(a.HostAddr(), ""); err != nil {
+				t.Fatalf("%s: a dial with no passphrase after :%s, %q: %v; want it admitted", came, line, said, err)
+			}
+			if phrase, _ := a.membership.Passphrase(); phrase != "" {
+				t.Fatalf("%s: after :%s the run shows its dials' doors %q", came, line, phrase)
+			}
+			leaveAs(t, a)
+		}
+	}
+	if err := previewKept(host.HostAddr(), otherPhrase, keys); !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+		t.Fatalf("a dial on the keys of the phrase taken off: %v; want it refused", err)
+	}
+}
+
 // TestARefusedCommandSetsNoPassphrase: a :join or :host a hosting run refuses, for
 // the reason its menu row gives, leaves the phrase :session shows and its door
 // takes as they were.
@@ -704,6 +763,7 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 	for _, c := range []struct{ line, want string }{
 		{"join 127.0.0.1:1 " + otherPhrase, "Join: this run is already in a session"},
 		{"host 127.0.0.1:0 passphrase " + otherPhrase, "Host: this run is already hosting"},
+		{"host 127.0.0.1:0 passphrase off", "Host: this run is already hosting"},
 	} {
 		if got := ex(a, c.line); got != c.want {
 			t.Fatalf(":%s reads %q; want %q", c.line, got, c.want)

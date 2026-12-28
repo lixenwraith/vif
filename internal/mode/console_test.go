@@ -217,6 +217,8 @@ func TestTheEchoHidesEverySecretTyped(t *testing.T) {
 		"join host:7777 two words":              "join host:7777 " + s + " " + s,
 		"host :7777 passphrase":                 "host :7777 passphrase",
 		"host :7777 migrate passphrase hunter2": "host :7777 migrate passphrase " + s,
+		"host :7777 passphrase off":             "host :7777 passphrase off",
+		"host :7777 passphrase two off":         "host :7777 passphrase " + s + " " + s,
 		"register https://x.test alice hunter2": "register https://x.test alice " + s,
 		"login https://x.test alice hunter2":    "login https://x.test alice " + s,
 		"login https://x.test alice":            "login https://x.test alice",

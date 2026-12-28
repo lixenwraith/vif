@@ -93,14 +93,19 @@ func (c Control) Leave() error      { return c.m.leaveLocked() }
 func (c Control) LeaveError() error { return c.m.leaveErrorLocked() }
 
 // SetPassphrase sets what this run's doors take, which its dials show a door that
-// asks: the phrase given, or one made for "new" or none, which BeginHosting shows. A
-// run in a session others hold keeps the one every door of that session takes.
+// asks: the phrase given, one made for "new" or none, which BeginHosting shows, or
+// nothing for "off", which forgets the phrase and any gate the run carried on. A run in
+// a session others hold keeps the one every door of that session takes.
 func (c Control) SetPassphrase(phrase string) error {
-	if phrase == "" || phrase == "new" {
+	switch phrase {
+	case "", "new":
 		phrase = network.GeneratePassphrase()
-	}
-	if err := network.CheckPassphrase(phrase); err != nil {
-		return err
+	case "off": // too short to be a phrase
+		phrase = ""
+	default:
+		if err := network.CheckPassphrase(phrase); err != nil {
+			return err
+		}
 	}
 	if role := c.m.sessionRoleLocked(); role != roleSolo && role != roleSeats && role != roleLeft && role != roleKept {
 		return errors.New("this session keeps the passphrase it was opened with")
@@ -114,6 +119,12 @@ func (c Control) SetPassphrase(phrase string) error {
 	c.m.cfg.GivePhrase(phrase)
 	c.m.door.Close()
 	c.m.door = nil
+	if phrase == "" {
+		c.m.wiring.Door = nil
+		if c.m.midRunPort != nil { // a session this run opened, not one it joined
+			c.m.sessionOffer.Door, c.m.sessionOffer.Gated = nil, false
+		}
+	}
 	return nil
 }
 
