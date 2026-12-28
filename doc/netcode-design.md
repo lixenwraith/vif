@@ -790,6 +790,18 @@ sparse     pg 5    kf 1   lc 4  lcp 7   lead 9 (10)   the same
 heavy      pg 109  kf 13  lc 1  lcp 8   lead 13 (15)  the same
 ```
 
+**A seat's first tick.** The harness starts its guest beside its host, so where a join
+leaves one is read on a bot seated beside the bot that holds it, the two on one machine:
+late copies (`network.barrier_late`) over the first 3 s of eight joins, then late copies
+and the lead 18 s in over four more. Before, a seat's first tick followed its catch-up at
+once; after, half an interval on.
+
+```
+        late copies in 3 s         ahead of its host  after 18 s: late   lead
+before  11 13 0 20 1 5 8 0         91% of samples     1 0 3 0            1 1 2 2
+after   0 in each                  42%                0 in each          1 in each
+```
+
 ### 3.6 Phase 2 in measurements
 
 What each iteration changed, in the unit a player or an operator feels, read

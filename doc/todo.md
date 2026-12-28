@@ -1957,27 +1957,16 @@ press, and god mode multiplies the actions. Compare the two clients'
 `network.sent_epoch_bytes`, `network.sent_sync_bytes` and `network.crossings_sent`
 over one window, and `network.pace_late_ticks` for a client the OS throttles.
 
-### Land a joining seat inside its pace band
+### Serve a join through a relay that stands past the held tick
 
 - Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go`
-  (`ResumeJoinedSession`), `internal/app/script.go` (`drive`),
-  `internal/converge/correction.go` (`ProvedWorld`)
-- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing),
-  [§3.6](multi-player.md#36-holding-a-session)
+- Status: ongoing
+- Affected files: `internal/converge/correction.go` (`ProvedWorld`)
+- Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session)
 
-A join's catch-up runs the joiner to the newest epoch it heard and its first tick
-follows at once, so a seat in its holder's process stands a tick ahead of it nine
-samples in ten, the late edge of its band, where its pace rests: an authority
-crossing reaches it with what the join took as its whole margin. Over 3 s on an
-idle machine `network.barrier_late` read 2 to 12, a correction each. A hold that
-late lands between ticks (§3.6), but a guest that ran a whole tick further stands
-past its host, and a relay there refuses every join for the hold's length
-(`ProvedWorld` waits for a proof at its own tick). What would close it: the
-joiner's first tick waits part of an interval, or the catch-up stops a tick short,
-read over the divergence harness's four shapes and a socket seat's
-`network.barrier_late`; and a held relay serves the proof it holds.
+A hold that reaches a relay late finds it a tick past its host, and it refuses every join
+for the hold's length: `ProvedWorld` waits for a proof at the relay's own tick, and what
+it holds is the held tick's. What would close it: a held relay serves the proof it holds.
 
 ### Settle a replay's placements as its run's install did
 

@@ -440,13 +440,20 @@ read off the earliest arrivals at either end, which no spike moves. Epochs read 
 `NetworkPaceServedTicks` before a step is served are not sampled, since they measure the
 lateness it answers, and a correction that puts the clock on ends what is left of the
 stand. A driven guest takes both as a played one does, headless (`drive`) or watched
-(`player.advance`), draining its link at each tick it stands out. Wall pacing only: the simulation step is fixed, so a trim shows as the world
-running a few percent fast or slow while it settles. In the band every committed crossing reaches
-the guest before its tick. `NetworkAheadTicks` lets a guest run ahead: each tick
+(`player.advance`), draining its link at each tick it stands out. Wall pacing only: the
+simulation step is fixed, so a trim shows as the world running a few percent fast or
+slow while it settles. In the band every committed crossing reaches the guest before its
+tick. `NetworkAheadTicks` lets a guest run ahead: each tick
 shortens its own lead by one and lands everyone else's crossings on it up to a tick
 late, repaired by its own corrections alone. It is zero: measured at 150 ms, a tick
 ahead saved at most one tick of lead and tripled the corrections that moved a
 placement on the guest that ran it.
+
+A join catches up as its host's newest tick closes, and a headless guest opens its next
+half an interval on (`drive`). At once, it would stand a tick ahead of its host at the
+late edge of the band, where its pace rests, an authority's crossing reaching it with
+what the join took as its whole margin; a whole interval on, its own epochs would race
+its host's tick and cost it a tick of lead ([readings](netcode-design.md#35-the-divergence-harness)).
 
 While authoring, the authority evicts a participant whose epochs, over
 `-slow-window`, reached it late at least `-slow-late` times a second of game time
@@ -2261,9 +2268,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     re-base it mid-comparison. Run `settleCorrections`, which stops the host's
     publication and drains what it sent, before `alignTicks` and `assertSharedParity`,
     and close no host publication while a hold's end or a new game is still to land.
-  - A seat stands a tick ahead of its holder nine samples in ten from its join on
-    ([todo](todo.md#land-a-joining-seat-inside-its-pace-band)), so its holder's
-    crossings reach it late under load. A hold lands where the seat stands (§3.6), its
+  - A seat opens each tick half an interval before its holder does (§3.5), so it reads a
+    tick past it two samples in five, and its holder's crossings can still reach it late
+    under load. A hold lands where the seat stands (§3.6), its
     holder's tick unless it ran a whole tick further: a socket test asserts each
     stands still, the guest at or past its host's tick. A mesh test makes a crossing
     late by ticking the guest before the host flushes it
