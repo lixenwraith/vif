@@ -99,6 +99,9 @@ func (s vlogSink) Capture(c JournalCapture) {
 		"barrier", c.Barrier,
 		"body", base64.StdEncoding.EncodeToString(c.Body),
 	}
+	if c.Settled != 0 {
+		kv = append(kv, "settled", c.Settled)
+	}
 	if c.Held || c.Start {
 		kv = append(kv, "held", c.Held, "start", c.Start)
 	}

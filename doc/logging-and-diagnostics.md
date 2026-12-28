@@ -1038,12 +1038,16 @@ journal opened mid-run begins with one more, its opening.
 Each is a `capture` record carrying `jseq` (the records before it), `cseq` (the
 writes up to it, since two with no record between share a `jseq` and can match in
 every other field), its lattice position, the local `participant`, the
-`authority`, `barrier` (whether the write left the crossing barrier on) and, as
+`authority`, `barrier` (whether the write left the crossing barrier on), `settled`
+where the world held own placements still in flight (how many) and, as
 base64 `body`, a `snapshot.WrittenDelta`: what the write changed against the world
 held just before it, sealed with the written world's integrity hash. Replay
 rebuilds it from its own world at that place, refuses a rebuild whose hash differs
 (it diverged before the write) and installs it under that identity, so a guest's
-journal replays from its join. The install leaves the replay where the write left
+journal replays from its join. It settles as many placements as the write did
+(`PlayerResource.SettleHeld`), having no barrier to find them on. A guest that takes a
+header for a world it holds already writes none and records only what that settled, a
+`capture` with no body. The install leaves the replay where the write left
 the run: on the barrier it left, which a host's write engages in the same hold (else
 crossings dispatched after it apply at once and again where the journal records
 them), and at settle group 1, a host's write included. A host takes its own write

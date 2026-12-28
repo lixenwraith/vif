@@ -95,8 +95,13 @@ func (t replayTarget) Digest() (d event.JournalDigest) {
 
 // Install writes a world the recorded run wrote, rebuilt from the one this replay
 // holds, as the participant it wrote it as: identity first, because the write binds
-// cursors by it, and a join writes before its transport attaches or notes anything.
+// cursors by it, and a join writes before its transport attaches or notes anything. One
+// that settled placements on a world it held already wrote none.
 func (t replayTarget) Install(c event.JournalCapture) error {
+	if len(c.Body) == 0 && c.Settled != 0 {
+		t.a.world.RunSafe(func() { t.a.world.Resources.Player.SettleHeld(c.Settled) })
+		return nil
+	}
 	var (
 		d   snapshot.WrittenDelta
 		own scribe.OwnState
@@ -128,6 +133,7 @@ func (t replayTarget) Install(c event.JournalCapture) error {
 			a.ctx.PublishMapLock()
 		}
 		_, err = a.glue.WriteSharedLocked(cap, &before, true, c.Opens)
+		a.world.Resources.Player.SettleHeld(c.Settled)
 		if err == nil && c.Opens {
 			err = a.scribe.OpenedLocked(c, own)
 		}

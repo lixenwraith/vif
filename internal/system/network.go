@@ -1767,9 +1767,10 @@ func (s *NetworkSystem) refreshLink(p engine.NetworkPort) bool {
 // AdoptSnapshot rebases the barrier onto an installed world. captured is the tick
 // its capture was read at, which a projection may have carried the world past: what
 // that capture holds is judged by it and the fences alone (capturedBy), for late
-// arrivals too, and all else stays to apply. The production epoch never rewinds,
-// since peers key duplicates by it. Caller holds updateMutex.
-func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences link.CrossingFences) {
+// arrivals too, and all else stays to apply; settled is the own placements in flight
+// among it. The production epoch never rewinds, since peers key duplicates by it.
+// Caller holds updateMutex.
+func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences link.CrossingFences) (settled uint64) {
 	defer s.settleArrival() // once the barrier stands on the installed capture
 	at := s.localTick()
 	s.mu.Lock()
@@ -1810,11 +1811,11 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 				// The pruned copy never dispatches, and the world holds its effect:
 				// the local fence closes over it here, or every later sequence
 				// would wait behind it. An own placement lands in the installed
-				// world rather than through CursorSystem, so it settles its D-18
-				// prediction here too.
+				// world rather than through CursorSystem, so its D-18 prediction
+				// settles here too.
 				s.closeAppliedCrossingLocked(a.frame.Seq)
 				if a.frame.Event == event.EventCursorMoveRequest {
-					s.world.Resources.Player.Reconcile(component.PositionComponent{}, true)
+					settled++
 				}
 			}
 			continue
@@ -1824,6 +1825,7 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 	}
 	s.scheduled = keep
 	s.scheduledBytes = held
+	s.world.Resources.Player.SettleHeld(settled)
 	// The retained local suffix is pruned by this instance's own fence, never by
 	// tick, for the same reason the schedule is: a record the captured world does not
 	// contain is still this participant's action, whatever its apply tick says.
@@ -1869,6 +1871,7 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 				"pending_local", pendingDropped)
 		}
 	}
+	return settled
 }
 
 // snapshotContainsLocked is capturedBy against the capture last installed, for

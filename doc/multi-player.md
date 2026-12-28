@@ -290,7 +290,9 @@ or past it is installed, and the staging world's barrier, which outlives an
 install, schedules nothing of its own, so each projection applies an artifact
 once. A crossing still pending on the live barrier is not fed — the barrier
 applies it at its tick, or its next once that has passed, and an install leaves
-the barrier and the D-18 queue alone. Retention is bounded by ticks, and each
+the barrier and the D-18 queue alone, but for what a world ahead of the clock holds
+already, whose own placements it settles and records for a replay
+(`PlayerResource.SettleHeld`). Retention is bounded by ticks, and each
 source's by records and bytes, so one that crosses far faster than the rest drops
 its own; if the local suffix has a hole, none of this instance's own crossings are
 fed and the replay is reported skipped, rather than guessing at a partial history;

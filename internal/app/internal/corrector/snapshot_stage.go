@@ -236,18 +236,18 @@ func (c *Corrector) JournalWritten(j *event.Journal, at event.Stamp, mark uint64
 	if err != nil {
 		return err
 	}
-	return c.journalDelta(j, at, mark, participant, barrier, d)
+	return c.journalDelta(j, at, mark, participant, barrier, 0, d) // its own world: nothing in flight is in it
 }
 
 // journalStaged is JournalWritten for a world written in place, from the delta the
 // write recorded and the integrity its rows were hashed to where they stood.
 func (c *Corrector) journalStaged(j *event.Journal, at event.Stamp, mark uint64, participant uint32, barrier bool, w StagedWrite) error {
-	return c.journalDelta(j, at, mark, participant, barrier, c.encoder.DiffWrittenLight(w.before, w.written, *w.Delta, w.integrity))
+	return c.journalDelta(j, at, mark, participant, barrier, w.settled, c.encoder.DiffWrittenLight(w.before, w.written, *w.Delta, w.integrity))
 }
 
 // journalDelta records one written world as its delta, with the hold a join's
 // world lands in, so a replay holds there as the run did.
-func (c *Corrector) journalDelta(j *event.Journal, at event.Stamp, mark uint64, participant uint32, barrier bool, d snapshot.WrittenDelta) error {
+func (c *Corrector) journalDelta(j *event.Journal, at event.Stamp, mark uint64, participant uint32, barrier bool, settled uint64, d snapshot.WrittenDelta) error {
 	body, err := snapshot.EncodeJSON(d)
 	if err == nil {
 		err = journal.LineHolds(body)
@@ -261,19 +261,21 @@ func (c *Corrector) journalDelta(j *event.Journal, at event.Stamp, mark uint64, 
 	held, start := c.run.LandingHold()
 	j.Capture(event.JournalCapture{
 		JSeq: mark, Run: at.Run, Tick: at.Tick, Boundary: at.Boundary,
-		Participant: participant, Authority: d.Header.Authority, Barrier: barrier, Body: body,
+		Participant: participant, Authority: d.Header.Authority, Barrier: barrier, Settled: settled, Body: body,
 		Held: held, Start: start,
 	})
 	return nil
 }
 
 // StagedWrite is what a write in place leaves for the journal: both worlds beside
-// their rows, the rows' Delta the write recorded, nil with no journal open, and the
-// integrity of the written rows, hashed where they stand through the staging
-// world's own encoder, so the live one keeps the rows it last encoded.
+// their rows, the rows' Delta the write recorded, nil with no journal open, the own
+// placements in flight it settled, and the integrity of the written rows, hashed where
+// they stand through the staging world's own encoder, so the live one keeps the rows it
+// last encoded.
 type StagedWrite struct {
 	before, written snapshot.SharedCapture
 	Delta           *engine.SharedWorldDelta
+	settled         uint64
 	integrity       uint64
 }
 
@@ -322,7 +324,7 @@ func (c *Corrector) WriteStagedLocked(staging *Corrector, header snapshot.Captur
 	// part takes clock and barrier alone, as a hash-only answer does.
 	if diff.Entries == 0 && snapshot.HoldsBesideWorld(w.before, w.written) {
 		c.adoptClockLocked(at)
-		c.adoptSnapshotBarrierLocked(header)
+		w.settled = c.adoptSnapshotBarrierLocked(header)
 		return diff, w, nil
 	}
 	staging.world.RunSafe(r.Finish)
@@ -342,7 +344,7 @@ func (c *Corrector) WriteStagedLocked(staging *Corrector, header snapshot.Captur
 	}
 	// The barrier is rebased with the world. The capture's tick classifies
 	// barrier-bound artifacts; each source's fence classifies its ordinary stream.
-	c.adoptSnapshotBarrierLocked(header)
+	w.settled = c.adoptSnapshotBarrierLocked(header)
 	// Last, so a carrier that publishes on load does not overwrite the captured
 	// surface with a value derived from this instance's own history.
 	InstallStatusLocked(c.world, w.written.Status)

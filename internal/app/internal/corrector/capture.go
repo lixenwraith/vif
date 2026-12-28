@@ -397,15 +397,17 @@ func (c *Corrector) adoptClockLocked(h snapshot.CaptureHeader) {
 
 // adoptSnapshotBarrierLocked tells the crossing barrier which capture its world now
 // holds: the tick it was read at, the boundary for barrier-bound artifacts, and each
-// source's applied crossing fence. Caller MUST hold updateMutex.
-func (c *Corrector) adoptSnapshotBarrierLocked(header snapshot.CaptureHeader) {
+// source's applied crossing fence. It reports the own placements in flight that world
+// held, which the barrier settled. Caller MUST hold updateMutex.
+func (c *Corrector) adoptSnapshotBarrierLocked(header snapshot.CaptureHeader) (settled uint64) {
 	for _, sys := range c.world.Systems() {
 		if b, ok := sys.(interface {
-			AdoptSnapshot(uint64, uint32, link.CrossingFences)
+			AdoptSnapshot(uint64, uint32, link.CrossingFences) uint64
 		}); ok {
-			b.AdoptSnapshot(header.Tick, header.Authority, header.Crossings)
+			settled += b.AdoptSnapshot(header.Tick, header.Authority, header.Crossings)
 		}
 	}
+	return settled
 }
 
 // SharedStateSaversLocked indexes this world's declared carriers by name.

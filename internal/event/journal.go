@@ -10,7 +10,7 @@ import (
 // JournalSchema is the record layout version; bump on any field change, or on a
 // change to what an unchanged field means. A join refuses a peer on another one,
 // since the anchor it offers is the journal's. Each bump's reason is its commit.
-const JournalSchema = 115
+const JournalSchema = 116
 
 // Stamp locates a record in the run/tick/settle lattice. Run advances on game
 // reset, tick on each simulation step, boundary on each settle group that closes:
@@ -121,6 +121,11 @@ type JournalCapture struct {
 	// in the same hold, before anything still queued dispatches, and a replay of any
 	// write does the same rather than at its next tick.
 	Barrier bool
+
+	// Settled is how many of this run's own placements in flight the world held, which
+	// the run settled with it (PlayerResource.SettleHeld) and a replay does by this. With
+	// no Body the run held that world already, and this is all it wrote.
+	Settled uint64
 
 	Body []byte // snapshot.WrittenDelta: the world written, against the one before it
 

@@ -1968,27 +1968,6 @@ A hold that reaches a relay late finds it a tick past its host, and it refuses e
 for the hold's length: `ProvedWorld` waits for a proof at the relay's own tick, and what
 it holds is the held tick's. What would close it: a held relay serves the proof it holds.
 
-### Settle a replay's placements as its run's install did
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network.go` (`AdoptSnapshot`),
-  `internal/app/replay.go` (`replayTarget.Install`), `internal/engine/resource.go`
-  (`PlayerResource.Reconcile`), `internal/event/journal.go` (`JournalCapture`)
-- Guide: [Multi-player §3.3](multi-player.md#33-projection),
-  [Logging: Written worlds and notes](logging-and-diagnostics.md#written-worlds-and-notes)
-
-A run settles its D-18 queue when a world it installs already contains placements
-it had in flight (`AdoptSnapshot` reconciles one prediction for each own move it
-prunes). No record says so, and a replay has no barrier to prune, so its queue
-keeps them: from that tick its view record's `predicted` depth differs, and with it
-the cell the camera and a shot from the local cursor read. It takes a guest behind
-its host with moves in flight, which a correction then carries forward: a newcomer
-joined under a hold whose host ran 80 ticks before its first tick diverged in 6 of
-6 runs. What would close it: the install's record carries how many placements it
-settled, or the settle is journaled as a note, and `replayTarget.Install`
-reconciles as many; a new field of the record bumps `event.JournalSchema`.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3
