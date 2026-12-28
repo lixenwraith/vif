@@ -1987,8 +1987,9 @@ func (m *Membership) StartJoinSession(signals <-chan os.Signal) (err error) {
 	if err != nil {
 		return err
 	}
-	m.sessionOffer = final
-	m.keepOut = slices.Clone(final.KeepOut)
+	m.sessionMu.Lock()
+	m.sessionOffer, m.keepOut = final, slices.Clone(final.KeepOut)
+	m.sessionMu.Unlock()
 	if !final.CarriesSnapshot() {
 		return fmt.Errorf("join start gate carries no capture; host is running an older build")
 	}
