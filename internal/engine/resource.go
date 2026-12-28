@@ -781,6 +781,14 @@ func (pr *PlayerResource) Reconcile(pos component.PositionComponent, own bool) {
 	}
 }
 
+// SettleHeld settles the oldest n own placements in flight: a world this instance wrote
+// held them, so none is announced.
+func (pr *PlayerResource) SettleHeld(n uint64) {
+	for q := &pr.prediction; n > 0 && q.shed+q.count > 0; n-- {
+		pr.Reconcile(component.PositionComponent{}, true)
+	}
+}
+
 // PredictionState is the D-18 queue's cells, oldest first, for a journal's opening to
 // carry: they are in flight, and land in its replay by record. A pointer placement not
 // yet crossed is carried as its cell, the newest, not as a request: the run crosses it
@@ -1581,9 +1589,10 @@ type NetworkResource struct {
 	// must not block.
 	OnTickClosed func(completedTick uint64)
 
-	// OnAuthorityAhead reports an epoch the authority produced past this instance's
-	// own tick, or a tick a viewer's feed closed past its own: what ends a hold, since
-	// a host that resumed sends one. Called under the world lock; it must not block.
+	// OnAuthorityAhead reports an epoch the authority produced past this instance's own
+	// tick, its word that a later run is under way, or a tick a viewer's feed closed past its
+	// own: what ends a hold, since a host that resumed sends one. Called under the world
+	// lock; it must not block.
 	OnAuthorityAhead func()
 
 	// Feed is where the authority copies what it commits while an audience watches,

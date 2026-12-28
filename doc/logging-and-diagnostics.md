@@ -283,6 +283,10 @@ greps for rather than enumerating every refusal.
 | `redialing the lost host` / `redialing the lost relay` / `the redial was refused` / `the redial admitted this run back` / `the redial found no place for this run` | INFO | `authority`, `dial` / `relay`, `dial` / `peer`, `error` / `peer` / `peer` | a person's run redialing the host it joined where the chain says or at its own door, or the relay it joined through at that relay's door (multi-player.md §5.1) |
 | `a candidate refused the rejoin` / `a candidate took this run back to its host` / `the host holds no place for this run` | INFO | `candidate`, `error` / `candidate`, `authority` / `candidate` | `Membership.rejoinThrough`: a guest whose redial could not reach its host rejoining through the candidates it walks to, one relaying for others taking it back (multi-player.md §5.1) |
 | `relaying joins through a router` / `router door lost` | INFO / WARN | `router`, `door` / `router`, `error` | `Membership.publishDoor`: the door this run publishes through a router was named, or its control connection ended and is being reopened (Multiplayer §5.6) |
+| `run ended on its authority's next` | WARN | `tick`, `authority_last`, `kept` | `NetworkSystem.leaveRun`: a guest that lost the reset ends its run on its authority's word of a later one; `kept` are the epochs and syncs that waited for it (Multiplayer §3.2) |
+| `lost crossing heard from the authority's header` | INFO | `event`, `apply_tick`, `tick` | `NetworkSystem.putBack`: a hold or a rate this guest never took, put back on its barrier (Multiplayer §3.2) |
+| `link closed, its authority playing an earlier game` | WARN | `peer`, `authority`, `authority_run`, `run` | `Corrections.hear`: a guest whose authority never took the reset this one did leaves it, to redial (Multiplayer §3.2) |
+| `link closed, its authority's epochs having stopped` | WARN | `peer`, `authority`, `ticks`, `speed`, `window` | `Authority.watchStall`: a guest whose authority's loop, or whose relay's, stalled (Multiplayer §3.5) |
 | `path to the authority lost` | WARN | `relay`, `redial` | `Authority.redialRelay`: a participant cut off at the relay it joined through, and whether its run redials that relay's door before it walks |
 | `uncommitted crossings resent at handoff` | INFO | `crossings`, `dropped` | a guest resending to the new authority the crossings no authority committed (`NetworkSystem.ResendUncommitted`); `dropped` are those past one frame, which the next correction takes back |
 | `join installed the session world` | INFO | `tick`, `run`, `stage_us`, `commit_us` | `App.JoinSessionAt` |
@@ -326,7 +330,7 @@ file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 | `session captured` | INFO | `tick`, `bytes`, `streams`, `systems` | the authority taking a keyframe outside the cadence: a join's snapshot, a fallback |
 | `correction published` / `repair applied` | DEBUG | `tick`, `keyframe`, `bytes`, `chunks`, `whole_bodies`, `peers`, `of`, `cadence_ticks`, `keyframe_period_ticks`, `encode_us` / `tick`, `pages`, `sections`, `cells` | `Corrections` |
 | `correction not applied` / `repair not installed` / `repair failed its proof` | WARN; the first two DEBUG for one further behind than `SnapshotProjectTicks` | `tick`, `error` / `tick`, `error` / `error` | `Corrections`; a failed proof asks the authority for a keyframe |
-| `correction body panicked its reader` / `capture panicked its staging` | ERROR | `peer` / `tick`, plus `panic`, `stack` | `Corrections.resolve` / `Corrector.stage`: that correction, or the join it was for, is refused and the run goes on |
+| `correction body panicked its reader` / `correction request panicked its reader` / `repair panicked its reader` / `capture panicked its staging` / `capture panicked its projection` | ERROR | `peer`, 0 where a repair does not read / `peer` / `peer` / `tick` / `tick`, plus `panic`, `stack` | `Corrections.refusePanic` / `Corrector.stage` / `StagedInstall.project`: that input, or the join it was for, is refused and the run goes on |
 | `keyframe fallback sent` | DEBUG | `peer`, `tick`, `bytes` | the authority answering a peer selective repair could not serve |
 | `link cannot sustain the convergence floor` / `link is carrying the convergence floor again` | WARN / INFO | `peer`, `floor_ticks`, `floor_bps`, `budget_bps` / `floor_ticks` | the relevance budget, once on onset and once on recovery |
 | `no authoritative world inside the convergence floor` / `authoritative world arrived inside the convergence floor` | WARN / INFO | `age_ticks`, plus `floor_ticks`, `grace_ticks` on the loss | `Corrections`; the instance predicts alone between them, and one that takes the term meanwhile, as a successor or in a fork, logs no arrival, since it authors the world |
@@ -1038,12 +1042,16 @@ journal opened mid-run begins with one more, its opening.
 Each is a `capture` record carrying `jseq` (the records before it), `cseq` (the
 writes up to it, since two with no record between share a `jseq` and can match in
 every other field), its lattice position, the local `participant`, the
-`authority`, `barrier` (whether the write left the crossing barrier on) and, as
+`authority`, `barrier` (whether the write left the crossing barrier on), `settled`
+where the world held own placements still in flight (how many) and, as
 base64 `body`, a `snapshot.WrittenDelta`: what the write changed against the world
 held just before it, sealed with the written world's integrity hash. Replay
 rebuilds it from its own world at that place, refuses a rebuild whose hash differs
 (it diverged before the write) and installs it under that identity, so a guest's
-journal replays from its join. The install leaves the replay where the write left
+journal replays from its join. It settles as many placements as the write did
+(`PlayerResource.SettleHeld`), having no barrier to find them on. A guest that takes a
+header for a world it holds already writes none and records only what that settled, a
+`capture` with no body. The install leaves the replay where the write left
 the run: on the barrier it left, which a host's write engages in the same hold (else
 crossings dispatched after it apply at once and again where the journal records
 them), and at settle group 1, a host's write included. A host takes its own write

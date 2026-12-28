@@ -171,6 +171,7 @@ type player struct {
 	signals <-chan os.Signal
 
 	budget       time.Duration // wall time owed to the simulation
+	stand        int64         // ticks a guest ahead of its host has yet to stand out
 	step         int           // ticks granted while paused
 	panX, panY   int           // view offset from the recorded one, as the map edges allow
 	termW, termH int           // the viewer's terminal, which the recording need not fit
@@ -335,7 +336,7 @@ func (p *player) advance(elapsed time.Duration) {
 	// the hold; it still drains its link, since the host's resume is an epoch
 	if held {
 		p.a.ApplyPendingCorrections()
-		p.budget = 0
+		p.budget, p.stand = 0, 0
 		return
 	}
 	if p.paused {
@@ -353,8 +354,23 @@ func (p *player) advance(elapsed time.Duration) {
 	per := p.perTick()
 	for p.budget >= per {
 		p.budget -= per
+		if p.stand > 0 {
+			// Its link is drained at each tick stood out, until a correction puts its
+			// clock on the host's, as a headless run does (drive)
+			at := p.a.Position().Tick
+			p.stand--
+			if p.a.ApplyPendingCorrections(); p.a.Position().Tick != at {
+				p.stand = 0
+			}
+			continue
+		}
 		if !p.tickOnce() {
 			return
+		}
+		if p.live {
+			trim, step := p.a.scheduler.TakePace()
+			p.stand = max(step, 0)
+			p.budget += per - engine.PacedInterval(per, trim, min(step, 0))
 		}
 	}
 }

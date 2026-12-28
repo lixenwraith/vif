@@ -106,7 +106,7 @@ Four limits follow, and §4 is sorted against them:
    before cached sections took their deflate to the stores that moved (§4), its
    simulation 52 ms.
 3. **The live lock is held by O(E) work:** captures (100 ms a second at td), an
-   install's comparison and write, and each projected tick.
+   install's comparison and write, and each tick run while it projected (§4).
 4. **A browser guest has one thread** for simulation, inflate, its own captures and
    indexes, and installs.
 
@@ -161,9 +161,11 @@ round rate is its fastest peer's:
    does, once a convergence floor, its pages answering the indexes between. A relay
    cannot author one, so it answers `MsgStateUnserved`, as it does for a tick it
    does not retain, and asks its own source for a whole world in its next answer,
-   which reaches the receiver through it. A panic as a body is resolved or a capture
-   staged is that correction's refusal too, its staging world thrown away; a commit
-   has no such net, since it settles the live world's predictions and then writes it.
+   which reaches the receiver through it. A panic over what a peer sent is that input's
+   refusal too, counted as its other refusals are: a request as it is read or its repair
+   built, a repair as it is read or spliced, a body as it is resolved, a capture as it is
+   staged or projected, its staging world thrown away. The live world's write has no such
+   net.
 
 The environment is a declared system-state carrier. A capture therefore includes
 each wind field's force, normalized direction, form and remaining duration, and the
@@ -197,7 +199,7 @@ guest whose reset is still on its way, so the chunk header carries the run, the
 assembly orders transfers by run, then tick, then the term they were made under, since
 a held tick is described again by the next host, then a whole world after a difference,
 whose baseline a receiver may not hold, `Apply` keeps such a body at the head of its
-inbox until the reset enters it, the index of a held game's first tick waits for it as
+inbox until the reset enters it, the index of a held game waits for it as
 one ahead of the clock does (§2.1), and the barrier keeps the epochs and syncs for it, and
 ends the run itself on the authority's word where no reset comes (multi-player §3.2).
 
@@ -324,8 +326,8 @@ td keyframe that one deflate took 72.7 ms encodes in 2.2 while its stores hold a
 8.6 a tick later, at the same bytes within 0.4%, and a session's first in 150
 against 158 (`BenchmarkKeyframeEncodeTD`, `BenchmarkKeyframeEncodeTDMoving`,
 `BenchmarkKeyframeEncodeTDCold`). An install that projects nothing held the live lock
-7–10 / 40–70 ms, 8 at td once it compared in place (§4), and each projected tick adds
-up to a simulation tick. Sealing, indexing and encoding run outside the lock, but on
+7–10 / 40–70 ms, 8 at td once it compared in place, and a projection runs off it but for
+the ticks that ran meanwhile (§4). Sealing, indexing and encoding run outside the lock, but on
 the one thread a browser guest has.
 
 Per simulated second the host costs 20·T_sim + R·(capture + seal + index) plus the
@@ -351,7 +353,7 @@ What that means for scaling:
   is 69% of the tower host's egress at 16 players, the manifests' page hashes most
   of the rest; at td whole bodies come close.
 - **The live lock is held by the O(E) capture and comparison** before any projection,
-  so shrinking them comes before moving projection out of the lock.
+  so shrinking them came before moving projection out of the lock.
 
 ### 3.2 Scenarios
 
@@ -533,8 +535,9 @@ client rather than the link.
 
 `VIF_DIVERGENCE=1 go test ./internal/app -run TestADivergenceOverAShapedLinkNamesItsRows -v`
 fights a host and a guest for 1,200 ticks over an in-process mesh link shaped both
-ways (`VIF_DIVERGENCE_SHAPE=latency,jitter,every,loss`, in ticks and frames: rare
-`3,3,97,0`, the default, field-like `2,2,3,100`, sparse `3,3,251,0`, heavy `4,3,41,50`),
+ways, over each of four shapes or the one `VIF_DIVERGENCE_SHAPE=latency,jitter,every,loss`
+names, in ticks and frames (rare `3,3,97,0`, field-like `2,2,3,100`, sparse `3,3,251,0`,
+heavy `4,3,41,50`; `divergenceShapes`),
 paces the guest from its real trim and step, raises a storm at one simulation tick
 on both ends, and prints what the link cost (late commits, late copies, pages and
 cells repaired, keyframes, the lead held and the highest held) with every repair
@@ -544,9 +547,31 @@ is chaotic, so pages repaired move with any change of timing and the late counts
 are the robust measure. Pacing's dynamics were also modeled apart, by integrating
 `paceDecision` against periodic spikes.
 
+Each shape's late counts are held to a bound, and beside a slow host, below, a guest
+stays in a correction's reach at every rate down to half. What bounds a fight is read over
+nine, seven as the inputs' seed, the harness's own, and one to eight in a scratch build:
+the most late commits and late copies any read, and the bounds (commits, then copies):
+
+```
+shape      most of nine   bound
+fieldlike  2   1          2   8
+rare       4  17          4  24
+sparse     6  14          6  24
+heavy      2   8          2  15
+```
+
+A late copy is one crossing, so an epoch a spike holds past its tick counts the whole
+volley its author fired in it, seven in the harness's own fights: the copies' bound stands
+a volley past the most read, and epochs that landed late are the steadier count. The
+harness's own fights read 10, 6 and 3 late copies (rare, sparse, heavy) before the step
+took three ticks and 16, 7 and 8 after. That is another fight and no price of the step's:
+over the other eight, late copies summed to 77, 81 and 21 before and 86, 64 and 25 after,
+the epochs that held them to 39, 39 and 5 against 41, 31 and 6, late commits stood on
+every shape, and with a two-tick step in today's tree the eight read the same.
+
 A change is read against main's binary: `git worktree add` main, build
-`go test -c ./internal/app` in each tree, run the four shapes on both from their
-package directories, a second or so each, and diff the two outputs whole, the link's
+`go test -c ./internal/app` in each tree, run the harness on both from their
+package directories, some five seconds, and diff the two outputs whole, the link's
 B/s aside: the transitions logged with their ticks show a simulation that moved
 while every count stood, as a storm going active two ticks later did. The counts read
 the compared surface, which leaves out every D-13 cell, so an owner sync a receiver
@@ -788,6 +813,18 @@ fieldlike  pg 40   kf 4   lc 1  lcp 1   lead 8 (9)    the same
 rare       pg 5    kf 5   lc 1  lcp 19  lead 10 (13)  pg 0  kf 5  lc 1  lcp 16  lead 11 (13)
 sparse     pg 5    kf 1   lc 4  lcp 7   lead 9 (10)   the same
 heavy      pg 109  kf 13  lc 1  lcp 8   lead 13 (15)  the same
+```
+
+**A seat's first tick.** The harness starts its guest beside its host, so where a join
+leaves one is read on a bot seated beside the bot that holds it, the two on one machine:
+late copies (`network.barrier_late`) over the first 3 s of eight joins, then late copies
+and the lead 18 s in over four more. Before, a seat's first tick followed its catch-up at
+once; after, half an interval on.
+
+```
+        late copies in 3 s         ahead of its host  after 18 s: late   lead
+before  11 13 0 20 1 5 8 0         91% of samples     1 0 3 0            1 1 2 2
+after   0 in each                  42%                0 in each          1 in each
 ```
 
 ### 3.6 Phase 2 in measurements
@@ -1168,9 +1205,26 @@ The approaches are in three batches, and §5 orders them.
 - Measured before it (§3.7): the deepest td install held the lock 48 ms with no tick
   projected, 11 of them the staging world's capture and 36 the live capture, the
   comparison and the write; a projected tick adds a simulation tick, 2.6 ms at td.
-- Left: the projection, which the lock still holds, a simulation tick per tick behind,
-  as [Project a correction outside the live lock](todo.md#project-a-correction-outside-the-live-lock)
-  sets out, under everything multi-player §3.3 requires.
+- In since: the projection runs off the lock between two holds of it, the second
+  simulating only what the live world ran meanwhile (multi-player §3.3). In a browser,
+  whose one thread runs both, it yields after each tick.
+- Measured around that, two players in process on four cores, 40 installs a row with a live
+  tick due at a random instant of each, the median over the most, in ms:
+
+  ```
+                              longest hold of the lock   what the live tick waited
+                              before      after          before      after
+  td, 0 behind                1.9 / 3.4   1.8 / 2.6      0.7 / 2.0   0.8 / 2.1
+  td, 16 behind               3.2 / 6.4   1.9 / 5.2      1.6 / 3.9   0.3 / 4.6
+  td, 64 quasars, 0 behind    2.0 / 2.2   1.9 / 2.2      0.8 / 2.0   0.8 / 2.0
+  td, 64 quasars, 16 behind   7.3 / 9.1   2.2 / 3.1      3.5 / 8.6   0.0 / 2.2
+  tower, 0 behind             0.5 / 1.0   0.5 / 0.9      0.2 / 0.5   0.2 / 0.5
+  tower, 16 behind            2.3 / 2.9   0.6 / 1.3      1.1 / 2.5   0.0 / 0.8
+  ```
+
+  An install 16 ticks behind holds the lock as one 0 behind does, and costs in all what it
+  did, up to a tenth more behind the quasars. A td tick is 0.1 ms on this machine as two
+  play it, not the 2.6 above, so what the lock was spared here is 1 to 5 ms.
 
 ### A columnar keyframe codec
 
@@ -1274,7 +1328,4 @@ Phase 2 is landed in this order, each iteration one task, branch and PR, re-runn
 7. The columnar keyframe codec (batch 3): protocol 28 and capture schema 25
    (§3.7, §4), after batch 2's fold of unguarded chains (protocol 27).
 8. Retained indexes by reference (batch 3): no version moves (§3.7, §4).
-
-What is left waits in the todo:
-[a correction projected outside the live lock](todo.md#project-a-correction-outside-the-live-lock),
-with its measurement before and after in §3.
+9. A correction projected outside the live lock: no version moves (§4).

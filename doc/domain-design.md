@@ -456,7 +456,9 @@ authoritative move the prediction did not produce clears the queue and snaps, an
 the own placements already in flight are then consumed without touching a newer
 prediction. A sweep that outruns the ring sheds its oldest cells the same way, and
 an own placement an install discards as already applied is consumed there. Replay
-reconstructs prediction from the `EventCursorPredicted` note each placement journals.
+reconstructs prediction from the `EventCursorPredicted` note each placement journals,
+and consumes what an install did by the count its record carries
+(`JournalCapture.Settled`).
 
 `World.PushInputPress` is the same pairing for a scenario's input hook: a journaled
 local echo lights and sounds the pressed button on this instance at once, and the

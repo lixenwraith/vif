@@ -918,13 +918,12 @@ A step allocates nothing of its own; a machine's allocations are its hooks'
 events.
 
 Sessions: a change to a machine's species changes a shared system's state, so it
-runs the divergence harness over its four shapes (`3,3,97,0`, `2,2,3,100`,
-`3,3,251,0`, `4,3,41,50`) before and after
+runs the divergence harness, which fights over its four shapes, before and after
 ([netcode design §3.5](netcode-design.md#35-the-divergence-harness)) and reads the
 late counts, which are robust, over pages repaired, which are chaotic:
 
 ```
-VIF_DIVERGENCE=1 VIF_DIVERGENCE_SHAPE=<shape> go test ./internal/app -run TestADivergenceOverAShapedLinkNamesItsRows -v
+VIF_DIVERGENCE=1 go test ./internal/app -run TestADivergenceOverAShapedLinkNamesItsRows -v
 ```
 
 A timing change that moves the storm's three-body orbit plays a seed as another

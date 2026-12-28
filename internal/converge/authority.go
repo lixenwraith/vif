@@ -471,52 +471,56 @@ func (u *Authority) driveSilence() {
 }
 
 // stallWatch is where a guest's authority stood at the last epoch of its, the link that
-// one is heard on, and the probes that link had answered by then.
+// one is heard on, and what that link had read by then: the probes answered, and the tick
+// of the relay there, zero on the authority's own.
 type stallWatch struct {
 	silenceWatch
-	holder  link.PeerID
-	on      uint32
-	answers int
+	holder    link.PeerID
+	on        uint32
+	answers   int
+	relayTick uint64
 }
 
 // watchStall closes the link this guest hears its authority on once its floor stands
 // breached and none of that one's epochs came for as long as a silent link is given, while
-// the link answered probes: a port answers off the tick and an echo overtakes no epoch, so
-// its loop stalled, where one only slow, or behind a full link, still sends some. One a
-// relay carries waits a silence window past its floor, for that relay's word to come first.
+// the link answered probes: an echo leaves off the tick and overtakes no epoch, so a loop
+// stalled, where one only slow still sends some. A relay's own tick stood still too: one
+// that ticks is sound, and its word on its way up, or its link's end, is waited for.
 func (u *Authority) watchStall(breached bool) {
 	port, ok := u.inst.Transport().(engine.LinkMeasuringPort)
 	holder := u.Holder()
 	if !ok || holder == 0 || u.inst.Seated() {
 		return // a seat shares its holder's fate, and stands still beside one that pauses
 	}
-	at, peers, rate := u.inst.Position(), port.Peers(), u.inst.Rate()
-	on, bound := uint32(holder), parameter.NetworkLinkDeadAfter
+	at, peers, on := u.inst.Position(), port.Peers(), uint32(holder)
 	if !slices.Contains(peers, on) {
-		// The relay judges as its own floor breaches, which a low speed puts past any window
-		floor := (parameter.SnapshotFloorKeyframeTicks + parameter.SnapshotFloorGraceTicks) * u.inst.TickInterval()
-		bound = parameter.NetworkSilenceWindow + rate.Wall(floor)
 		if i := slices.IndexFunc(peers, u.inst.WayUp); i >= 0 {
 			on = peers[i]
 		}
 	}
+	far := port.LinkMetric(on)
 	now := stallWatch{
-		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: rate},
-		holder:       holder, on: on, answers: port.LinkMetric(on).Samples,
+		silenceWatch: silenceWatch{heard: u.inst.Heard(uint32(holder)), run: at.Run, tick: at.Tick, rate: u.inst.Rate()},
+		holder:       holder, on: on, answers: far.Samples,
+	}
+	if on != uint32(holder) {
+		now.relayTick = far.Tick
 	}
 	w := u.stall
 	silent, quiet := w.silentAt(now.silenceWatch, u.inst.TickInterval())
-	if !quiet || w.holder != now.holder || w.on != now.on || now.answers < w.answers {
+	if !quiet || w.holder != now.holder || w.on != now.on || w.relayTick != now.relayTick || now.answers < w.answers {
 		u.stall = now
 		return
 	}
 	answered := time.Duration(now.answers-w.answers) * parameter.NetworkProbeInterval
-	if !breached || silent < bound || answered < parameter.NetworkProbeLostAfter || !u.inst.DropParticipant(on) {
+	if !breached || silent < parameter.NetworkLinkDeadAfter || answered < parameter.NetworkProbeLostAfter ||
+		!u.inst.DropParticipant(on) {
 		return
 	}
 	u.stall = stallWatch{}
 	u.log.Warn("session", "msg", "link closed, its authority's epochs having stopped", "peer", on,
-		"authority", uint64(holder), "ticks", now.tick-w.tick, "speed", now.rate.String(), "window", bound.String())
+		"authority", uint64(holder), "ticks", now.tick-w.tick, "speed", now.rate.String(),
+		"window", parameter.NetworkLinkDeadAfter.String())
 }
 
 // Open records the term and membership this instance enters a session under. It
@@ -1260,9 +1264,10 @@ func (u *Authority) trySucceed(now time.Time) {
 }
 
 // giveUp ends a walk no record answered, or a path no participant restored: this
-// instance's turn never came or it had nothing retained to author from, or the
-// session pinned its authority. What is left is the local continuation, said
-// plainly: this instance continues its own game from the last authoritative state.
+// instance's turn never came or it had nothing retained to author from, or the session
+// pinned its authority. What is left is the local continuation, said plainly: its own game
+// from the last authoritative state. A run that stays the fork closes the links of those
+// behind it, who wait on it while it ticks (watchStall).
 func (u *Authority) giveUp(why string) {
 	// Read before the state is cleared: the run goes on with the roster it held when
 	// its authority went.
@@ -1287,6 +1292,12 @@ func (u *Authority) giveUp(why string) {
 	u.inst.SetStatusMessage(
 		"Host connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
 	u.inst.Forked(roster, local)
+	if u.inst.Redials() {
+		return // its loop takes it out of the session, and its links go with the port
+	}
+	for _, id := range u.inst.Downstream() {
+		u.inst.DropParticipant(id)
+	}
 }
 
 // adopt installs a handoff record: the term, the authority, and the membership

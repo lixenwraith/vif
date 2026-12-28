@@ -52,6 +52,8 @@ type stub struct {
 
 	installed []snapshot.SharedCapture
 	adopted   []snapshot.CaptureHeader
+	told      []snapshot.CaptureHeader // what its authority's headers said of the clock and the run
+	parted    bool                     // that they are of a run this one saw end
 	handoffs  []adopted
 	departed  [][]network.RosterEntry
 	returned  [][]network.RosterEntry
@@ -252,17 +254,19 @@ func (s *stub) Redial(lost link.PeerID) bool {
 	return redial
 }
 
-// CaptureShared is the stub's world under the term and authority its run holds, as a
-// run's capture is stamped.
+// CaptureShared is the stub's world under the term and authority its run holds and the
+// hold standing on it, as a run's capture is stamped.
 func (s *stub) CaptureShared() (snapshot.SharedCapture, error) {
 	term, host := s.u.Term(), uint32(s.u.Holder())
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if world := s.world; term > world.Header.Term {
+	world := s.world
+	if world.Header.Held = s.held; term > world.Header.Term {
 		world.Header.Term, world.Header.Authority = term, host
-		return seal(world), nil
+	} else if !s.held {
+		return s.world, nil
 	}
-	return s.world, nil
+	return seal(world), nil
 }
 
 func (s *stub) CaptureSharedLocked() (snapshot.SharedCapture, error) {
@@ -314,6 +318,14 @@ func (s *stub) AdoptAuthority(h snapshot.CaptureHeader) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.adopted = append(s.adopted, h)
+}
+
+// HearAuthority records what a header said and answers as the criterion has it.
+func (s *stub) HearAuthority(h snapshot.CaptureHeader) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.told = append(s.told, h)
+	return s.parted
 }
 
 func (s *stub) CommitLate(id uint32) uint64 {
@@ -569,7 +581,7 @@ func capture(tick uint64, spread int) snapshot.SharedCapture {
 		Header: snapshot.CaptureHeader{
 			Schema: snapshot.Schema, Run: 1, Tick: tick, Seed: 0x5EEDBEEF, Session: 1,
 			Term: network.FirstTerm, Authority: 1, TickInterval: 50 * time.Millisecond,
-			MapWidth: 120, MapHeight: 40,
+			MapWidth: 120, MapHeight: 40, Rate: engine.ScaleNormal,
 		},
 		World: engine.SharedWorldState{NextEntity: uint64(captureRows) + 1},
 	}

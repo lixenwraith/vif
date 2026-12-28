@@ -1,6 +1,7 @@
 package system
 
 import (
+	"cmp"
 	"math"
 	"reflect"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/pkg/linkpace"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -1551,6 +1554,8 @@ func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 		}
 	}
 	cross()
+	s.flushCrossings(port, 100, true)
+	s.ownCommitted.admit(s.scheduled[0].produced, parameter.NetworkSequenceWindow)
 	s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
 	cross()
 	s.CrossingApplied(2)
@@ -1563,6 +1568,266 @@ func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 	back.scheduled = append(back.scheduled, barrierArtifact{frame: event.WireFrame{Event: event.EventGoldJumpRequest, Seq: 1}, source: 2})
 	if back.ForgetSuperseded(); len(back.scheduled) != 0 || back.appliedCrossSeq != 0 {
 		t.Fatalf("a run superseding another holds %d of its crossings and stands at its sequence %d, want neither", len(back.scheduled), back.appliedCrossSeq)
+	}
+}
+
+// returning is one way a run comes back round a crossing it makes: apart ticks from its
+// departure to its arrival, latency ticks each way to its authority.
+type returning struct {
+	at             uint64 // the tick the run crosses in
+	settled        bool   // once that tick's roster changes have applied, not as it opens
+	apart, latency uint64
+	first          int  // which opens a tick first where neither waits: the authority, or the run
+	replaces       bool // the run took the place back from another, which had crossed 57
+	cut            bool // it hears its arrival and nothing of its departure
+	older          bool // a capture read ahead of the return is installed behind the crossing
+}
+
+// comesBack plays r, the departure due at tick 105, and returns how often the crossing
+// applied at the authority and on the run, how often a projection of what the authority
+// then holds is fed it again, there or on a third run, and the run's barrier.
+func comesBack(t *testing.T, r returning) (applied [2]int, fed int, run *NetworkSystem) {
+	t.Helper()
+	const start, crossed, old = 100, 104, 57
+	type frame struct {
+		at   uint64
+		to   int
+		body []byte
+	}
+	var wire []frame
+	ports := [2]*linkedPort{{peers: []uint32{2}}, {peers: []uint32{1}}}
+	var sides [2]*NetworkSystem
+	for i := range sides {
+		s := sessionSystem(t, uint32(i+1), start, ports[i])
+		spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+		s.world.RunSafe(func() {
+			s.world.RebindCursorRoster(s.world.CaptureCursorControl())
+			s.world.Supersede(r.replaces && i == 1)
+		})
+		if r.replaces {
+			for n := range uint64(old) {
+				s.seqs[2].admit(n+1, parameter.NetworkSequenceWindow)
+			}
+			s.noteAppliedFrom(2, old)
+		}
+		sides[i] = s
+	}
+	authority, run := sides[0], sides[1]
+	authority.world.Resources.Network.BarrierDelayTicks = parameter.NetworkBarrierMinDelayTicks
+	run.world.Resources.Network.BarrierDelayTicks = max(3, 2*r.latency+1)
+	for i, s := range sides {
+		s.AdoptSnapshot(start, 1, s.AppliedCrossingFences())
+		s.refreshLink(ports[i])
+	}
+	before := authority.AppliedCrossingFences()
+	cross := func() { run.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer}) }
+	open := func(i int, tick, now uint64) {
+		s := sides[i]
+		wire = slices.DeleteFunc(wire, func(f frame) bool {
+			if f.to != i || f.at > now {
+				return false
+			}
+			s.scheduleCrossings(uint32(2-i), f.body)
+			return true
+		})
+		s.applyDue(tick)
+		due := slices.Clone(s.world.Resources.Event.Queue.Consume())
+		if i == 1 && tick == r.at && !r.settled {
+			cross()
+		}
+		change := func(at uint64, ev event.EventType, payload any) {
+			if i == 0 && tick == at {
+				s.schedule(event.GameEvent{Type: ev, Origin: event.OriginSession, Domain: core.DomainPlayer, Payload: payload})
+			}
+		}
+		change(crossed, event.EventParticipantDeparted, &event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+		change(crossed+r.apart, event.EventParticipantJoined, &event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
+		for _, ev := range due {
+			if s.HandleEvent(ev); ev.Type == event.EventGoldJumpRequest {
+				applied[i]++
+			}
+			s.CrossingApplied(ev.CrossingSeq)
+		}
+		if i == 1 && tick == r.at && r.settled {
+			if cross(); r.older {
+				s.AdoptSnapshot(crossed, 1, before)
+			}
+		}
+		s.world.Resources.Event.Queue.Consume()
+		s.world.Resources.Game.State.SetGameTicks(tick)
+		s.world.Resources.Event.Queue.RebaseStamp(0, tick)
+		s.flushCrossings(ports[i], tick, true)
+		if !r.cut || i == 1 || tick < crossed || tick >= crossed+r.apart {
+			for _, f := range ports[i].sent {
+				wire = append(wire, frame{at: now + r.latency, to: 1 - i, body: f.body})
+			}
+		}
+		ports[i].sent = nil
+	}
+	for now := uint64(start + 1); now <= crossed+r.apart+40; now++ {
+		for _, i := range [2]int{r.first, 1 - r.first} {
+			if tick := now - uint64(i)*r.latency; tick > start { // the run paced to hear each epoch on its tick
+				open(i, tick, now)
+			}
+		}
+	}
+	fences := authority.AppliedCrossingFences()
+	own, _, _ := run.LocalReplaySuffix(fences.Seq(2))
+	elsewhere, _, _, _ := authority.RetainedAfter(authority.localTick(), fences, 0) // as any third run retains it
+	return applied, len(own) + len(elsewhere), run
+}
+
+// TestACrossingAroundAReturnAppliesOnce: every instance forgets an identity's sequence as
+// its departure applies and as its arrival does, with crossings of the returning run's in
+// flight. Whenever it makes one, it applies on that run as often as at its authority, once
+// from its return on, and none is fed again to a projection of a later capture.
+func TestACrossingAroundAReturnAppliesOnce(t *testing.T) {
+	t.Parallel()
+	const departs = 105
+	check := func(r returning) {
+		applied, fed, run := comesBack(t, r)
+		back := departs + r.apart
+		due := r.at > departs && !r.replaces || r.at > back || r.at == back && r.settled
+		if applied[0] != applied[1] || applied[0] > 1 || due && applied[0] != 1 || fed != 0 {
+			t.Errorf("%+v: applied %d time(s) at the authority and %d on the run, and fed %d time(s) again; want once in each at most, once from its return on, and none",
+				r, applied[0], applied[1], fed)
+		}
+		if run.appliedCrossSeq != run.crossSeq {
+			t.Errorf("%+v: the run's own fence stands at %d of %d", r, run.appliedCrossSeq, run.crossSeq)
+		}
+	}
+	for _, apart := range []uint64{0, 4} {
+		for _, latency := range []uint64{0, 3} {
+			for at := uint64(departs - 4); at <= departs+apart+3; at++ {
+				for i := range 8 {
+					r := returning{at: at, settled: i&1 != 0, apart: apart, latency: latency, first: i >> 1 & 1, replaces: i&4 != 0}
+					if check(r); apart > 0 && !r.replaces && at == departs-4 {
+						r.cut = true // what it crossed had applied by then
+						check(r)
+					}
+				}
+			}
+		}
+	}
+	check(returning{at: departs, settled: true, replaces: true, older: true})
+}
+
+// TestAWorldPastAnArrivalLetsGoOfWhatItHolds: a world installed at or past a participant's
+// arrival holds what that one had crossed and names no fence for it, so nothing retained of
+// it is fed to the next projection, on its own run or another, whether the arrival's frames
+// came ahead of the world or behind it.
+func TestAWorldPastAnArrivalLetsGoOfWhatItHolds(t *testing.T) {
+	t.Parallel()
+	for _, local := range []uint32{2, 3} {
+		for _, late := range []bool{false, true} {
+			port := &linkedPort{peers: []uint32{1}}
+			s := sessionSystem(t, local, 99, port)
+			spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+			s.refreshLink(port)
+			if local == 2 {
+				s.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer})
+			} else {
+				s.scheduleCrossings(1, committedOf(t, 2, 100, 102, event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer}))
+			}
+			s.applyDue(103)
+			for _, ev := range s.world.Resources.Event.Queue.Consume() {
+				s.CrossingApplied(ev.CrossingSeq)
+			}
+			s.world.Resources.Game.State.SetGameTicks(103)
+			s.flushCrossings(port, 103, true)
+			arrival := committedOf(t, 1, 120, 121, event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+				Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5}})
+			if !late {
+				s.scheduleCrossings(1, arrival)
+			}
+			s.world.Resources.Game.State.SetGameTicks(130)
+			s.lostSeq = uint64(3 - local) // its own oldest aged out while it was away
+			if s.AdoptSnapshot(130, 1, nil); late {
+				s.scheduleCrossings(1, arrival)
+			}
+			own, _, whole := s.LocalReplaySuffix(0)
+			others, _, _, _ := s.RetainedAfter(130, nil, 0)
+			if len(own)+len(others) != 0 || !whole {
+				t.Errorf("participant %d, the arrival's frames late %t: %d own crossings and %d of others' are fed again, its suffix usable %t; want none of either, and a usable one",
+					local, late, len(own), len(others), whole)
+			}
+		}
+	}
+}
+
+// committedOf is one crossing of source's as its authority committed it for apply.
+func committedOf(t *testing.T, source uint32, produced, apply uint64, ev event.GameEvent) []byte {
+	t.Helper()
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Committed: true,
+		Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, ev, 1), ApplyTick: apply}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// TestACrossingHeldForAReturnGoesOutAsMadeLater: a returning run's crossing waits for its
+// authority to close the tick its place changes at, in no epoch meanwhile, and stands as made
+// in the epoch it goes out in: the empty one it was made in, come back committed, answers for
+// it neither to the next host nor to another departure. A run that hosts waits for nobody.
+func TestACrossingHeldForAReturnGoesOutAsMadeLater(t *testing.T) {
+	t.Parallel()
+	port := &linkedPort{peers: []uint32{1, 3}}
+	var s *NetworkSystem
+	flush := func(tick uint64) []uint64 {
+		port.sent = nil
+		s.world.Resources.Game.State.SetGameTicks(tick)
+		s.flushCrossings(port, tick, true)
+		return sentSeqs(t, port)
+	}
+	held := func() { // crossed in epoch 101, which goes out empty and comes back so, and applied here
+		port.peers = []uint32{1, 3}
+		s = sessionSystem(t, 2, 100, port)
+		s.refreshLink(port)
+		flush(100)
+		s.placeAt = 103
+		s.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer})
+		if sent := flush(101); len(sent) != 0 {
+			t.Fatalf("a crossing left in epoch 101, ahead of the authority's 103: %v", sent)
+		}
+		empty, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 2, ProducedTick: 101, Committed: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.scheduleCrossings(1, empty)
+	}
+
+	held()
+	s.world.Resources.Network.Authority.Store(2)
+	if sent := flush(102); !slices.Equal(sent, []uint64{1}) {
+		t.Errorf("a run that hosts sent %v, want what it held", sent)
+	}
+
+	held()
+	s.authorityTick = 103
+	if sent := flush(102); !slices.Equal(sent, []uint64{1}) {
+		t.Errorf("once its authority closed that tick the run sent %v, want what it held", sent)
+	}
+	s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+	if len(s.scheduled) != 1 {
+		t.Error("another departure dropped a crossing its authority has yet to commit")
+	}
+	port.peers = []uint32{3}
+	s.world.Resources.Network.Authority.Store(3)
+	s.ResendUncommitted()
+	if sent := flush(103); !slices.Equal(sent, []uint64{1}) {
+		t.Errorf("the next host was sent %v, want the crossing the lost one never returned", sent)
+	}
+
+	held()
+	s.applyDue(110)
+	s.retainApplied([]barrierArtifact{{frame: event.WireFrame{Event: event.EventDrainDefeated, Seq: 9}, applyTick: 110, source: 2}})
+	s.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
+	if fed, _, _ := s.LocalReplaySuffix(0); len(fed) != 1 {
+		t.Errorf("a crossing applied here and still unsent, which no capture holds, is fed %d times, want once", len(fed))
+	}
+	if fed, _, _, _ := s.RetainedAfter(109, nil, 0); len(fed) != 1 {
+		t.Errorf("a barrier-bound artifact, which a capture holds by its tick alone, is fed to one read before it %d times, want once", len(fed))
 	}
 }
 
@@ -2367,8 +2632,9 @@ func TestALinkLetGoIsNoWayUp(t *testing.T) {
 
 // TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt: a held session stands at one tick
 // with crossings still due after it, which a joiner given that world never heard.
-// They go to it as the committed epochs they went out in; an own crossing not yet
-// sent goes out in its own epoch, and a void one applies nothing.
+// They go to it as the committed epochs they went out in, what a relay past that tick
+// has applied since among them; an own crossing not yet sent goes out in its own epoch,
+// and a void one applies nothing.
 func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -2418,6 +2684,35 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 		return a.source == b.source && a.produced == b.produced && slices.Equal(a.applies, b.applies)
 	}) {
 		t.Fatalf("a joiner at tick 100 is sent %+v, want %+v", got, want)
+	}
+
+	// A relay a tick past its host as the hold reached it has some of that applied already
+	relay := sessionSystem(t, 2, 98, &linkedPort{peers: []uint32{1, 3}})
+	relay.Flush(98)
+	if !relay.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer}) {
+		t.Fatal("the barrier did not take the relay's own crossing") // of epoch 99, for the tick its lead gives it
+	}
+	at := uint64(99 + parameter.NetworkBarrierDelayTicks)
+	relay.scheduleCrossings(1, rawBatch(t, 1, 99, at-1, at, at+1))
+	for next := uint64(99); next <= at; next++ {
+		relay.Receive(next)
+		relay.world.Resources.Game.State.SetGameTicks(next)
+		relay.Flush(next)
+	}
+	sent := map[uint32][]uint64{}
+	for _, b := range relay.PendingAfter(at - 1) {
+		if b.ProducedTick != 99 {
+			t.Fatalf("participant %d's crossing goes out in epoch %d, want the one it came in, 99", b.Source, b.ProducedTick)
+		}
+		for _, f := range b.Frames {
+			sent[b.Source] = append(sent[b.Source], f.ApplyTick)
+		}
+	}
+	if !slices.Equal(sent[1], []uint64{at, at + 1}) || !slices.Equal(sent[2], []uint64{at}) {
+		t.Fatalf("a relay a tick past the held %d sends a joiner %v, want its host's for %d and %d and its own for %d", at-1, sent, at, at+1, at)
+	}
+	if !relay.AuthorityStandsAt(at-1) || relay.AuthorityStandsAt(98) {
+		t.Fatalf("the relay reads its host, its last epoch 99, as standing at %d %t and at 98 %t", at-1, relay.AuthorityStandsAt(at-1), relay.AuthorityStandsAt(98))
 	}
 }
 
@@ -2482,6 +2777,192 @@ func TestAnInstallLeavesWhatNoCaptureHoldsToApply(t *testing.T) {
 	guest.AdoptSnapshot(102, 1, nil)
 	if got := scheduled(); !slices.Equal(got, kept[1:]) {
 		t.Fatalf("a world installed past a hold its host ran on from leaves %v scheduled, want %v", got, kept[1:])
+	}
+}
+
+// clockCrossing is a hold, or the rate a payload names, as the authority crosses it for at.
+func clockCrossing(t *testing.T, seq, at uint64, rate engine.TimeScale) event.ScheduledWireFrame {
+	t.Helper()
+	ev := event.GameEvent{Type: event.EventGameHold, Domain: core.DomainPlayer}
+	if rate.Valid() {
+		ev.Type, ev.Payload = event.EventGameSpeed, &event.GameSpeedPayload{Num: rate.Num, Den: rate.Den}
+	}
+	f, msg := event.NewWireFrame(ev)
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	f.Seq = seq
+	return event.ScheduledWireFrame{Frame: f, ApplyTick: at}
+}
+
+// TestAHeaderSaysTheClockToWhoeverLostItAlone: what its authority's header says of the hold
+// and the rate goes back on a guest's barrier at the header's tick, as the crossing it lost,
+// a hold landing at once where the guest is past it. One that says what the guest knows, by
+// its clock, its schedule or its authority's epochs, or is older than that, puts nothing
+// there; nor does any on a viewer, or on the authority itself.
+func TestAHeaderSaysTheClockToWhoeverLostItAlone(t *testing.T) {
+	t.Parallel()
+	normal, twice := engine.ScaleNormal, engine.TimeScale{Num: 2, Den: 1}
+	epoch := func(produced uint64, frames ...event.ScheduledWireFrame) func(*NetworkSystem, *engine.TimeControl) {
+		return func(s *NetworkSystem, _ *engine.TimeControl) {
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, ProducedTick: produced, Committed: true, Frames: frames})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.scheduleCrossings(1, body)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		local uint32
+		given func(*NetworkSystem, *engine.TimeControl)
+		h     snapshot.CaptureHeader
+		lands bool   // at once, on the guest at tick 100
+		at    uint64 // the tick a crossing waits for, zero for none
+	}{
+		{name: "a hold it stands past", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: normal}, lands: true},
+		{name: "a hold it has yet to reach", h: snapshot.CaptureHeader{Tick: 103, Held: true, Rate: normal}, at: 103},
+		{name: "a rate", h: snapshot.CaptureHeader{Tick: 98, Rate: twice}, at: 98},
+		{name: "a rate with an earlier one crossed", h: snapshot.CaptureHeader{Tick: 100, Rate: twice},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) { s.rateAt = 99 }, at: 100},
+		{name: "a rate with a later one to come", h: snapshot.CaptureHeader{Tick: 98, Rate: twice},
+			given: epoch(97, clockCrossing(t, 1, 102, engine.ScaleLadder[0])), at: 98},
+
+		{name: "its own clock", h: snapshot.CaptureHeader{Tick: 98, Rate: normal}},
+		{name: "a hold it stands in", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: normal},
+			given: func(_ *NetworkSystem, c *engine.TimeControl) { c.SetHeld(true) }},
+		{name: "a hold in its schedule", h: snapshot.CaptureHeader{Tick: 103, Held: true, Rate: normal},
+			given: epoch(97, clockCrossing(t, 1, 103, engine.TimeScale{})), at: 103},
+		{name: "a hold its authority ran past", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: normal}, given: epoch(99)},
+		{name: "one it ran past ahead of the guest", h: snapshot.CaptureHeader{Tick: 103, Held: true, Rate: normal}, given: epoch(104)},
+		{name: "a rate in its schedule", h: snapshot.CaptureHeader{Tick: 103, Rate: twice},
+			given: epoch(97, clockCrossing(t, 1, 102, twice)), at: 102},
+		{name: "a rate it changed from since", h: snapshot.CaptureHeader{Tick: 98, Rate: twice},
+			given: func(s *NetworkSystem, c *engine.TimeControl) {
+				epoch(97, clockCrossing(t, 1, 99, normal))(s, c)
+				s.applyDue(100)
+			}},
+		{name: "a rate of a new game", h: snapshot.CaptureHeader{Run: 1, Tick: 4, Rate: twice},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) {
+				s.rateAt = 99
+				entersNext(s)
+			}, at: 4},
+		{name: "a hold a new game ran past before it was entered here", h: snapshot.CaptureHeader{Run: 1, Tick: 4, Held: true, Rate: normal},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) {
+				body, err := event.EncodeWireBatch(event.WireBatch{Run: 1, Term: 1, Source: 1, ProducedTick: 5, Committed: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.scheduleCrossings(1, body)
+				entersNext(s)
+			}},
+		{name: "a hold and a rate past its horizon", h: snapshot.CaptureHeader{Tick: 101 + parameter.NetworkApplyWindowTicks, Held: true, Rate: twice}},
+		{name: "a hold and a rate to a viewer", h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: twice},
+			given: func(s *NetworkSystem, _ *engine.TimeControl) { s.world.Watch() }},
+		{name: "a hold and a rate to the authority", local: 1, h: snapshot.CaptureHeader{Tick: 98, Held: true, Rate: twice}},
+	} {
+		s := sessionSystem(t, cmp.Or(tc.local, 2), 100, &linkedPort{peers: []uint32{1, 2}})
+		clock := engine.NewTimeControl(engine.NewManualClock(), status.NewRegistry())
+		if tc.given != nil {
+			tc.given(s, clock)
+		}
+		s.world.Resources.Event.Queue.Consume()
+		had := scheduledCount(s)
+		landed, parted := s.HearAuthority(tc.h, clock)
+		events := s.world.Resources.Event.Queue.Consume()
+		if landed != tc.lands || parted || (len(events) == 1 && events[0].Type == event.EventGameHold && events[0].Origin == event.OriginNetwork) != tc.lands {
+			t.Errorf("%s: landed %t with %d event(s), want a hold %t", tc.name, landed, len(events), tc.lands)
+		}
+		waits := uint64(0)
+		for _, a := range s.scheduled {
+			if waits == 0 || a.applyTick < waits {
+				waits = a.applyTick
+			}
+		}
+		if waits != tc.at {
+			t.Errorf("%s: of %d scheduled, %d before, the first applies at %d, want %d", tc.name, len(s.scheduled), had, waits, tc.at)
+		}
+		scheduled := scheduledCount(s)
+		if landed, _ := s.HearAuthority(tc.h, clock); landed && !tc.lands || scheduledCount(s) != scheduled {
+			t.Errorf("%s: said again it landed %t and left %d scheduled, want none and %d", tc.name, landed, scheduledCount(s), scheduled)
+		}
+	}
+}
+
+// entersNext resets s into the next game, as a reset's settle and Init do.
+func entersNext(s *NetworkSystem) {
+	s.world.Resources.Event.Queue.NextRun()
+	s.world.Resources.Game.State.SetGameTicks(0)
+	s.Init()
+}
+
+// TestAHeaderOfALaterGameEndsThisOne: a header that names a later game is its authority's
+// word that this one ended, as that game's first epoch is, and the only one where that game
+// waits for its host's start: the guest ends each game on the way to it by a reset of its
+// own, and the last of those waits too. A held guest goes on for it, and one that leaves
+// the session first ends no game of its own by it.
+func TestAHeaderOfALaterGameEndsThisOne(t *testing.T) {
+	t.Parallel()
+	guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	clock := engine.NewTimeControl(engine.NewManualClock(), status.NewRegistry())
+	resumed := 0
+	guest.world.Resources.Network.OnAuthorityAhead = func() { resumed++ }
+	queue := guest.world.Resources.Event.Queue
+	if landed, parted := guest.HearAuthority(snapshot.CaptureHeader{Run: 2, Held: true, Start: true, Rate: engine.ScaleNormal}, clock); landed || parted || resumed != 1 || scheduledCount(guest) != 0 {
+		t.Fatalf("a later game's header landed %t, parted %t, resumed %d time(s) and left %d scheduled, want the resume alone", landed, parted, resumed, scheduledCount(guest))
+	}
+	var waits []bool
+	for run, next := uint64(0), uint64(101); len(waits) < 2 && next < 120; next++ {
+		guest.Receive(next)
+		for _, ev := range queue.Consume() {
+			p, ok := ev.Payload.(*event.GameResetPayload)
+			if !ok {
+				continue
+			}
+			waits = append(waits, p.Wait)
+			run, next = queue.NextRun(), 0
+			guest.world.Resources.Game.State.SetGameTicks(0)
+			guest.Init()
+		}
+		if run == 2 && guest.aheadAt != 0 {
+			t.Fatal("the guest in its authority's game has a later one to go on to")
+		}
+	}
+	if !slices.Equal(waits, []bool{false, true}) {
+		t.Fatalf("the resets a guest two games behind made wait %v, want the last alone", waits)
+	}
+
+	left := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	left.HearAuthority(snapshot.CaptureHeader{Run: 2, Held: true, Start: true, Rate: engine.ScaleNormal}, clock)
+	left.LeaveSession()
+	if entersNext(left); left.aheadAt != 0 {
+		t.Fatal("a run that left the session goes on from its own next game by that one's word")
+	}
+}
+
+// TestAnAuthorityThatPlaysOnInAGameEndedHereIsParted: a reset ends a game everywhere at one
+// tick, so an authority's header past where a guest saw that game end, by the commit bound,
+// says the two parted; one short of it is on its way to the reset. Of a game the guest never
+// saw end, as one it joined after, the first header stands for that tick.
+func TestAnAuthorityThatPlaysOnInAGameEndedHereIsParted(t *testing.T) {
+	t.Parallel()
+	const bound = parameter.NetworkCommitLateTicks
+	clock := engine.NewTimeControl(engine.NewManualClock(), status.NewRegistry())
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	s.Flush(100) // its epoch open is the next tick's
+	s.world.Resources.Event.Queue.NextRun()
+	s.world.Resources.Game.State.SetGameTicks(0)
+	s.Init()
+	hears := func(run, tick uint64) bool {
+		_, parted := s.HearAuthority(snapshot.CaptureHeader{Run: run, Tick: tick, Rate: engine.ScaleNormal}, clock)
+		return parted
+	}
+	if hears(0, 60) || hears(0, 101+bound) || !hears(0, 102+bound) || hears(1, 500) {
+		t.Fatal("an authority is parted from a run by the bound past where that run saw their game end, and there alone")
+	}
+	s.world.Resources.Event.Queue.RebaseStamp(5, 300) // as a join's world does
+	if hears(4, 700) || hears(4, 700+bound) || !hears(4, 701+bound) {
+		t.Fatal("an authority in a game a run never saw end is parted from it once it plays on by the bound")
 	}
 }
 

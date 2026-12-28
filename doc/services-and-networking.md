@@ -20,13 +20,12 @@ type Service interface {
 }
 ```
 
-| Phase | Contract |
-|---|---|
-| Registration | Single-threaded composition; names must be unique. |
-| `Init` | Acquire/configure resources but do not start background goroutines. |
-| Resource binding | Optional `Contribute(*engine.Resource)` exposes a typed capability after every service initialized. |
-| `Start` | Begin goroutines/process work after the whole application is assembled. |
-| `Stop` | Idempotently stop work and release both Init- and Start-acquired resources. |
+- Registration: Single-threaded composition; names must be unique.
+- `Init`: Acquire/configure resources but do not start background goroutines.
+- Resource binding: Optional `Contribute(*engine.Resource)` exposes a typed capability
+  after every service initialized.
+- `Start`: Begin goroutines/process work after the whole application is assembled.
+- `Stop`: Idempotently stop work and release both Init- and Start-acquired resources.
 
 The separation prevents a service goroutine from observing a half-constructed
 world. `Hub.StartAll` runs before the scheduler, input, and render loops; reverse
@@ -62,23 +61,42 @@ an arbitrary order.
 
 ## 3. Current service inventory
 
-| Service | `Init` | `Start` | Resource contribution |
-|---|---|---|---|
-| `file` | No-op; the service is built over the ordered configuration roots. | No-op. | `FileResource.Provider`, a generic categorized open capability. |
-| presentation | The host's (`window`, `browser`, `android`), else `terminal`, which constructs the terminal, enters raw/alternate-screen state and detects or forces the color mode. | The terminal starts its blocking poll loop. | Exposed directly to app/render/input as `app.Presentation` rather than as an ECS resource. |
-| `content` | Resolve, load, sanitize, and freeze corpus/cursor. | No-op. | `ContentResource.Provider`. |
-| `audio` | Build engine/config and load optional documents. | Freeze/register sounds, probe backend, start mixer/supervisor. | `AudioResource.Engine` when available. |
-| `network` | If enabled, build transport/handlers. | Listen or connect. | `NetworkResource.Port`; absent under `RoleNone`. |
+- `file`
+  - `Init`: No-op; the service is built over the ordered configuration roots.
+  - `Start`: No-op.
+  - Contributes: `FileResource.Provider`, a generic categorized open capability.
+- presentation
+  - `Init`: The host's (`window`, `browser`, `android`), else `terminal`, which
+    constructs the terminal, enters raw/alternate-screen state and detects or forces the
+    color mode.
+  - `Start`: The terminal starts its blocking poll loop.
+  - Contributes: Exposed directly to app/render/input as `app.Presentation` rather than
+    as an ECS resource.
+- `content`
+  - `Init`: Resolve, load, sanitize, and freeze corpus/cursor.
+  - `Start`: No-op.
+  - Contributes: `ContentResource.Provider`.
+- `audio`
+  - `Init`: Build engine/config and load optional documents.
+  - `Start`: Freeze/register sounds, probe backend, start mixer/supervisor.
+  - Contributes: `AudioResource.Engine` when available.
+- `network`
+  - `Init`: If enabled, build transport/handlers.
+  - `Start`: Listen or connect.
+  - Contributes: `NetworkResource.Port`; absent under `RoleNone`.
 
 Assembly is mode-dependent:
 
-| App mode | Registered services |
-|---|---|
-| `ModePlay` | file, presentation, content, audio, and network; `RoleNone` unless `-join` makes it `RolePeer`. `-host` and `:host` open a port of their own once the clock runs (§6) |
-| `ModeHeadless` | file and content for ordinary harnesses; a script or bot run (`app.RunScript`, `app.RunBot`, a holder's bot seat) additionally registers `RoleHost`/`RolePeer` network when given an address |
-| `ModeReplay` | file, presentation, content, and audio |
-| `ModeScript` | file, presentation, content, audio, and the same `RoleHost`/`RolePeer` network a headless script registers |
-| `ModeServer` | file, content, and `RoleHost` network; no presentation and no audio |
+- `ModePlay`: file, presentation, content, audio, and network; `RoleNone` unless `-join`
+  makes it `RolePeer`. `-host` and `:host` open a port of their own once the clock runs
+  (§6)
+- `ModeHeadless`: file and content for ordinary harnesses; a script or bot run
+  (`app.RunScript`, `app.RunBot`, a holder's bot seat) additionally registers
+  `RoleHost`/`RolePeer` network when given an address
+- `ModeReplay`: file, presentation, content, and audio
+- `ModeScript`: file, presentation, content, audio, and the same `RoleHost`/`RolePeer`
+  network a headless script registers
+- `ModeServer`: file, content, and `RoleHost` network; no presentation and no audio
 
 The predicates in `internal/app/internal/config` are authoritative for presentation and
 audio capabilities, then build capabilities constrain them further. A
@@ -149,20 +167,72 @@ clock runs, the path `:host` takes. A script or bot run can register an active
 service without a terminal; ordinary `NewHeadless` deliberately rejects address
 flags so no caller can bypass the start/ready gate. The entry points:
 
-| Entry point | Behavior |
-|---|---|
-| `-host <bind-address>` | Bind before the terminal starts, so a port the run cannot have ends it with the reason on stderr, as a `-join` that cannot dial does; then play at once and serve the listener when the clock starts, exactly as `:host` does. A rebuilt run that cannot reopen its door plays on solo. |
-| `-join <addr>` | Dial and receive the anchor before App construction, adopt host identity, then take the world and the roster from the start gate. |
-| `-spectate <addr> [slot]`, `:spectate <target> [slot]` | The targets `-join` takes, dialed to watch: the run takes no place in the session, and looks from the player on `slot`, else the first playing. The command dials while this run plays on and replaces the run, its bots and its journal once the session answers, so a refusal leaves the game as it was; while spectating, `:spectate <slot>` follows another player ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
-| `-spectators <n>` | How many spectators a session this run hosts feeds at once, 0 to 1024; 8 unless set, 0 takes none. |
-| `-spectate-domain shared\|player`, `:domain [shared\|player]` | What a session this run hosts shows its spectators: `shared`, the default, the world its players share; `player`, with it the player domain of each cursor this run's own process plays, the host's and its bots'. A guest's is never shown, and the door a router routes is fed the shared domain whatever the host's. The flag stands for its run; the command and the menu's row are saved in `[play] spectate_domain` ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). |
-| `-name <name>` | With `-host` or `-serve`, the name this session answers to, so one address can serve several. A host that sets one refuses a dial that names nothing, so it is taken with a front door that routes on the name or not at all. |
-| `:host <doors> [host\|migrate] [public\|private]` | Open a run that is **already playing**, at one or more doors, under the authority policy named. The port is bound before anything is written, so one the run cannot have leaves it solo; then the session's port is created, attached and started, unless the run's bots already opened one; the world latches as shared (D-14) and the barrier takes ownership of this instance's crossings from that tick; last the port serves the listener, and a router it names publishes the game's door, listed as the word says ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A successor serves it beside the port its session reaches it at, or takes that port when the address names it, and hosts from then on. A run that hosts already, or is in any other session it joined, refuses it by its [session role](multi-player.md#1-vocabulary-and-boundaries). |
-| `-place <slot\|new>` | With `-join`, the place the join comes back to in its session: the slot of one this user left there, or `new`, a new identity's, which gives up each place kept there. Unnamed, the first that waits; the start gate asks where several do, or where one was kept at another host, which the door dialed here is shown only once its slot is named. |
-| `:join <target>` | The targets `-join` takes. Dials while this run plays on and replaces the run only once the host has admitted it, so a refusal leaves the game as it was. The next run is built from the live seats, play settings and journal; the dial carries only its handshake and resolved scenario. A run that hosts, or is in a joined session that still has others in it, refuses it by its session role. |
-| `:leave` | Takes a host or a guest out of its session into one of its own, as the same participant under the next term, the world as it stands ([Multiplayer §5.5](multi-player.md#55-leaving-a-session)). The command only asks: the run's loop serves it outside the world lock, since closing the port it leaves waits for handshakes that take that lock, and refuses a dial at the old door meanwhile. Its bots leave first, their places kept as Wraiths in the session left, and are seated again once that door is shut. A solo run, one whose session holds only its own bots, and a server refuse it by its session role. |
-| `:lan [on\|off]` | Sets whether the run announces the session it hosts to its local network, and alone reports the sessions found there: a beacon and a probe on one UDP socket, open only while the run announces or looks ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)). |
-| `:session` | One line: hosting or joined, by the role held now, and the address (a successor hosts at the one it declared until `:host` names one), participant identity, cursor slot, peer links, tick, map latch, authority policy, spectators fed and the player domain where the host shows it; then the authority summary, the reachable chain, every relay door the chain names and whether this instance listens; then, with a peer linked, the slowest link and the cadence's operating point. A spectator's names the session watched, its tick, its player count and the slot followed, and says when it looks in that player's domain. |
+- `-host <bind-address>`: Bind before the terminal starts, so a port the run cannot have
+  ends it with the reason on stderr, as a `-join` that cannot dial does; then play at
+  once and serve the listener when the clock starts, exactly as `:host` does. A rebuilt
+  run that cannot reopen its door plays on solo.
+- `-join <addr>`: Dial and receive the anchor before App construction, adopt host
+  identity, then take the world and the roster from the start gate.
+- `-spectate <addr> [slot]`, `:spectate <target> [slot]`: The targets `-join` takes,
+  dialed to watch: the run takes no place in the session, and looks from the player on
+  `slot`, else the first playing. The command dials while this run plays on and replaces
+  the run, its bots and its journal once the session answers, so a refusal leaves the
+  game as it was; while spectating, `:spectate <slot>` follows another player
+  ([Multiplayer §5.8](multi-player.md#58-watching-a-session)).
+- `-spectators <n>`: How many spectators a session this run hosts feeds at once, 0 to
+  1024; 8 unless set, 0 takes none.
+- `-spectate-domain shared|player`, `:domain [shared|player]`: What a session this run
+  hosts shows its spectators: `shared`, the default, the world its players share;
+  `player`, with it the player domain of each cursor this run's own process plays, the
+  host's and its bots'. A guest's is never shown, and the door a router routes is fed
+  the shared domain whatever the host's. The flag stands for its run; the command and
+  the menu's row are saved in `[play] spectate_domain`
+  ([Multiplayer §5.8](multi-player.md#58-watching-a-session)).
+- `-name <name>`: With `-host` or `-serve`, the name this session answers to, so one
+  address can serve several. A host that sets one refuses a dial that names nothing, so
+  it is taken with a front door that routes on the name or not at all.
+- `:host <doors> [host|migrate] [public|private]`: Open a run that is **already
+  playing**, at one or more doors, under the authority policy named. The port is bound
+  before anything is written, so one the run cannot have leaves it solo; then the
+  session's port is created, attached and started, unless the run's bots already opened
+  one; the world latches as shared (D-14) and the barrier takes ownership of this
+  instance's crossings from that tick; last the port serves the listener, and a router
+  it names publishes the game's door, listed as the word says
+  ([Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)). A successor
+  serves it beside the port its session reaches it at, or takes that port when the
+  address names it, and hosts from then on. A run that hosts already, or is in any other
+  session it joined, refuses it by its
+  [session role](multi-player.md#1-vocabulary-and-boundaries).
+- `-place <slot|new>`: With `-join`, the place the join comes back to in its session:
+  the slot of one this user left there, or `new`, a new identity's, which gives up each
+  place kept there. Unnamed, the first that waits; the start gate asks where several do,
+  or where one was kept at another host, which the door dialed here is shown only once
+  its slot is named.
+- `:join <target>`: The targets `-join` takes. Dials while this run plays on and
+  replaces the run only once the host has admitted it, so a refusal leaves the game as
+  it was. The next run is built from the live seats, play settings and journal; the dial
+  carries only its handshake and resolved scenario. A run that hosts, or is in a joined
+  session that still has others in it, refuses it by its session role.
+- `:leave`: Takes a host or a guest out of its session into one of its own, as the same
+  participant under the next term, the world as it stands
+  ([Multiplayer §5.5](multi-player.md#55-leaving-a-session)). The command only asks: the
+  run's loop serves it outside the world lock, since closing the port it leaves waits
+  for handshakes that take that lock, and refuses a dial at the old door meanwhile. Its
+  bots leave first, their places kept as Wraiths in the session left, and are seated
+  again once that door is shut. A solo run, one whose session holds only its own bots,
+  and a server refuse it by its session role.
+- `:lan [on|off]`: Sets whether the run announces the session it hosts to its local
+  network, and alone reports the sessions found there: a beacon and a probe on one UDP
+  socket, open only while the run announces or looks
+  ([Multiplayer §5.7](multi-player.md#57-games-on-the-local-network)).
+- `:session`: One line: hosting or joined, by the role held now, and the address (a
+  successor hosts at the one it declared until `:host` names one), participant identity,
+  cursor slot, peer links, tick, map latch, authority policy, spectators fed and the
+  player domain where the host shows it; then the authority summary, the reachable
+  chain, every relay door the chain names and whether this instance listens; then, with
+  a peer linked, the slowest link and the cadence's operating point. A spectator's names
+  the session watched, its tick, its player count and the slot followed, and says when
+  it looks in that player's domain.
 
 Every address a flag or command takes is one grammar, `network.ParseEndpoint`:
 `[tcp://|vif://|vifs://]host:port[/name]`, the name routing to one of several
@@ -241,12 +311,28 @@ state, peer count and connected state.
 
 ## 7. Transport roles and lifecycle
 
-| Role | Behavior |
-|---|---|
-| `RoleNone` | Disabled/no-op. |
-| `RoleHost` | Listener with `HostAcceptor`: admits the dialing address against a per-host budget, asks the dialer to prove its keys and previews the session, then, at the dialer's seat, allocates a participant identity and slot, or the place a key takes back, and offers the anchor. Each handshake runs on a goroutine of its own, bounded by `Config.MaxHandshakes` and an address's share of them; `Config.OnAdmit` then runs the mid-run gate, which `Membership.midRunGate` serializes. A dial that only watches runs `WatchAcceptor` (`Config.AcceptWatch`) at the same doors and never becomes a peer. |
-| `RolePeer` | The dialed (or preconnected) stream to the coordinator, or to the holder a guest's bot joins through, admitted after the join and start gates. With `AcceptPeer` set it also listens, on a port the caller bound or `ListenAddress`, for the participants the succession chain sends to it, and runs `AcceptSession` there for a join, which the opening frame tells from a peer link and the app admits once this participant hosts; `DialPeer` opens a link to one of them. A bind that fails leaves it a leaf rather than failing the run. |
-| `RoleRelay` | A *session* role rather than a transport mode: a participant with others behind it — its bots, people who joined at its `-relay` address — which carries their raw artifacts up, the authority's artifacts down to them and retains what it forwards so it can answer their selective requests. The transport starts it exactly as `RolePeer`, because what makes it a relay is what it does with the artifacts, not how the stream was established. `network.SessionRole(authoring, behind)` is what the protocol reads. |
+- `RoleNone`: Disabled/no-op.
+- `RoleHost`: Listener with `HostAcceptor`: admits the dialing address against a
+  per-host budget, asks the dialer to prove its keys and previews the session, then, at
+  the dialer's seat, allocates a participant identity and slot, or the place a key takes
+  back, and offers the anchor. Each handshake runs on a goroutine of its own, bounded by
+  `Config.MaxHandshakes` and an address's share of them; `Config.OnAdmit` then runs the
+  mid-run gate, which `Membership.midRunGate` serializes. A dial that only watches runs
+  `WatchAcceptor` (`Config.AcceptWatch`) at the same doors and never becomes a peer.
+- `RolePeer`: The dialed (or preconnected) stream to the coordinator, or to the holder a
+  guest's bot joins through, admitted after the join and start gates. With `AcceptPeer`
+  set it also listens, on a port the caller bound or `ListenAddress`, for the
+  participants the succession chain sends to it, and runs `AcceptSession` there for a
+  join, which the opening frame tells from a peer link and the app admits once this
+  participant hosts; `DialPeer` opens a link to one of them. A bind that fails leaves it
+  a leaf rather than failing the run.
+- `RoleRelay`: A *session* role rather than a transport mode: a participant with others
+  behind it — its bots, people who joined at its `-relay` address — which carries their
+  raw artifacts up, the authority's artifacts down to them and retains what it forwards
+  so it can answer their selective requests. The transport starts it exactly as
+  `RolePeer`, because what makes it a relay is what it does with the artifacts, not how
+  the stream was established. `network.SessionRole(authoring, behind)` is what the
+  protocol reads.
 
 ```mermaid
 flowchart TD
@@ -367,10 +453,14 @@ comparison — an older client, a modified one — is not admitted on its word.
 
 The identity has two halves, because they become knowable at different moments:
 
-| Half | Fields | Checked |
-|---|---|---|
-| Build | `protocol`, `simulation`, `capture_schema`, `journal_schema` | By the dialer against the preview, before it constructs a world, and against the offer at its seat; and again by the coordinator. |
-| Session | `tick_ns`, `seed`, `session`, `scenario_digest` | By the coordinator only. A dialer has no world yet, so it has none of these; it adopts the host's tick from the offer as it adopts the seed. |
+- Build half
+  - Fields: `protocol`, `simulation`, `capture_schema`, `journal_schema`
+  - Checked: by the dialer against the preview, before it constructs a world, and
+    against the offer at its seat; and again by the coordinator.
+- Session half
+  - Fields: `tick_ns`, `seed`, `session`, `scenario_digest`
+  - Checked: by the coordinator only. A dialer has no world yet, so it has none of
+    these; it adopts the host's tick from the offer as it adopts the seed.
 
 `scenario_digest` is the SHA-256 of the scenario's canonical form and the only
 scenario field compared: two roots may install the same scenario under different
@@ -486,14 +576,15 @@ polling, for networks deliberately closed to everything else.
 
 Every message begins with a fixed 12-byte big-endian header:
 
-| Byte range | Width | Field |
-|---|---:|---|
-| 0 | 1 | message type |
-| 1 | 1 | flags |
-| 2–5 | 4 | sender sequence |
-| 6–9 | 4 | latest received sequence/ack |
-| 10–11 | 2 | payload length |
-| 12 onward | 0–65,535 | payload |
+```
+bytes      width     field
+0          1         message type
+1          1         flags
+2–5        4         sender sequence
+6–9        4         latest received sequence/ack
+10–11      2         payload length
+12+        0–65,535  payload
+```
 
 `Encode` completes short writes and `Decode` uses `io.ReadFull` for header and
 payload, so a partial stream read never reaches the game. Per-peer send assigns
@@ -656,11 +747,12 @@ goroutine and swallows an echo there, `MeshPort` does the same inside `Drain`, s
 what the measurement describes is the wire rather than how often an instance runs
 a tick — and no timing value has to enter the world for the cadence to exist.
 
-| Frame | Bytes | Layout |
-|---|---:|---|
-| probe | 4 | `[Seq:4]` |
-| echo | 45 | the probe's 4 bytes untouched, then `[InBytes:8]`, a 25-byte `LinkReport` and `[Answered:8]` |
-| `LinkReport` | 25 | `[Tick:8][LagTicks:4][Magnitude:4][CursorX:4][CursorY:4][Flags:1]` |
+```
+frame       bytes  layout
+probe           4  [Seq:4]
+echo           45  the probe's 4 bytes untouched, [InBytes:8][LinkReport:25][Answered:8]
+LinkReport     25  [Tick:8][LagTicks:4][Magnitude:4][CursorX:4][CursorY:4][Flags:1]
+```
 
 The prober keeps when each of its last 64 probes left (`linkMeter`, `probesInFlight`),
 by the sequence they carry, so the round trip is read on the clock that started it,
@@ -682,10 +774,10 @@ alone: jitter and another stream's queue inflate a trip as readily, and a cadenc
 priced on that read its own thin stream as a slow link and thinned it further
 ([netcode §3.5](netcode-design.md#35-the-divergence-harness)); a sender's own
 bound holds frames on a long link that carries them. The `LinkReport`
-is the only game state that travels here, it is opaque to the transport, and every
-field in it is a scheduling hint: a host may publish to that participant sooner
-because of one, and a wrong or stale one costs a correction sent early and nothing
-else.
+is the only game state that travels here, and it is opaque to the transport. A host may
+publish to that participant sooner because of it, and a guest reads off its tick whether
+its relay's loop stands still ([Multiplayer §5.4](multi-player.md#54-wraiths)); a wrong or
+stale one costs a correction sent early or a link kept.
 
 A probe arriving during a join handshake is answered by the gate rather than
 refused. A host admits a participant before it reads the world for it (D-22), so
@@ -721,8 +813,8 @@ records carry, one picture's rows are 37 MiB and a map's walled a cell at a time
 repair past the ceiling is answered with the whole world.
 
 What a capture carries beside its rows is held, as it is read, to what one is taken
-from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, and its
-crossing fences to their normal form, one an identity; its streams to the Shared
+from: its header's map to one the grid holds, its tick to `SnapshotTickMax`, its
+crossing fences to their normal form, one an identity, and its rate to one a run plays at; its streams to the Shared
 domain; its status cells to the keys `SharedKey` admits, once each, with the machine's
 state inside its count. An index's header, and what a repair carries, are held alike.
 Its rows are held as it is staged, before one is written: each names an entity the
@@ -741,15 +833,16 @@ bounded by `snapshotReserve` and the buffer grows with the bytes that actually
 arrive, so what a peer can make a receiver hold is what that peer sends. Each chunk
 carries a 37-byte header before its payload:
 
-| Byte range | Width | Field |
-|---|---:|---|
-| 0–7 | 8 | the run this capture describes, zero on a join's own stream |
-| 8–15 | 8 | the tick this capture describes |
-| 16–19 | 4 | chunk index |
-| 20–23 | 4 | chunk count |
-| 24–27 | 4 | total body length |
-| 28 | 1 | 1 for a whole world, 0 for a difference or a repair, which name a baseline |
-| 29–36 | 8 | the authority term it was made under, zero on a join's own stream |
+```
+bytes  width  field
+0–7        8  the run this capture describes, zero on a join's own stream
+8–15       8  the tick this capture describes
+16–19      4  chunk index
+20–23      4  chunk count
+24–27      4  total body length
+28         1  1 for a whole world, 0 for a difference or a repair, which name a baseline
+29–36      8  the authority term it was made under, zero on a join's own stream
+```
 
 `SnapshotAssembly` refuses a skipped predecessor, a frame that changes the
 transfer's shape, a body that overruns its declared length and a frame shorter than
@@ -843,10 +936,15 @@ alone. A correction's body does the same on the link its last chunk came on, and
 repair, which answers a request made under the held term, names no link and moves
 nothing.
 
-| Message | Payload | Sent by |
-|---|---|---|
-| `MsgAuthorityReport` (0x2C) | term, sender, the participant lost, the link it follows its host through, and what its player brings back to a place whose arrival the lost host never flushed | every survivor, flooded once: a notice at the lost term, a membership report at the term it joined |
-| `MsgAuthorityHandoff` (0x2E) | term, authority, predecessor, the roster, the anchor, the succession chain without the predecessor, and the newest tick the host retains | the candidate whose turn came, before it publishes anything |
+- `MsgAuthorityReport` (0x2C)
+  - Payload: term, sender, the participant lost, the link it follows its host through,
+    and what its player brings back to a place whose arrival the lost host never flushed
+  - Sent by: every survivor, flooded once: a notice at the lost term, a membership
+    report at the term it joined
+- `MsgAuthorityHandoff` (0x2E)
+  - Payload: term, authority, predecessor, the roster, the anchor, the succession chain
+    without the predecessor, and the newest tick the host retains
+  - Sent by: the candidate whose turn came, before it publishes anything
 
 Both are flooded and deduplicated by content rather than by a hop count: a report
 says one thing once, kept only for a term the session can be at, from the lost one to
@@ -1334,10 +1432,17 @@ It exists because a dedicated host has no screen: what a person reads from a sta
 bar an orchestrator has to read over a socket, and the periodic session summary is
 inside a process nothing can reach.
 
-| Path | Code | Body |
-|---|---|---|
-| `/health` | 200 while the run is live; 503 when the scheduler is running, unpaused, and the tick has not moved in `parameter.ProbeStallInterval` | plain text: `live`, `ready` and a `reason` when either is false on one line, then a `key=value` line each, in key order, for `address`, `bots` (how many of the guests are bots), `build` (this binary, as a refusal of another build names it), `capacity`, `clock`, `expires_in` when a countdown is running, `guests`, `map` (`WxH`, from the first tick on), `phase` and `tick` |
-| `/metrics` | always 200 | the status registry in the Prometheus text format |
+- `/health`
+  - Code: 200 while the run is live; 503 when the scheduler is running, unpaused, and
+    the tick has not moved in `parameter.ProbeStallInterval`
+  - Body: plain text: `live`, `ready` and a `reason` when either is false on one line,
+    then a `key=value` line each, in key order, for `address`, `bots` (how many of the
+    guests are bots), `build` (this binary, as a refusal of another build names it),
+    `capacity`, `clock`, `expires_in` when a countdown is running, `guests`, `map`
+    (`WxH`, from the first tick on), `phase` and `tick`
+- `/metrics`
+  - Code: always 200
+  - Body: the status registry in the Prometheus text format
 
 There is one health path rather than a liveness one and a readiness one. An
 allocated session is one pod behind one endpoint the router hands out directly,
@@ -1386,21 +1491,28 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
 
 ## 14. Source map
 
-| Concern | Primary source |
-|---|---|
-| Service contract/hub | `internal/service/interface.go`, `hub.go` |
-| Mode-to-service policy | `internal/app/internal/config`, `internal/app/app.go` |
-| File adapter | `internal/service/adapter_file.go` |
-| Terminal adapter | `internal/service/adapter_terminal.go` |
-| Content/audio adapters | `internal/service/adapter_content.go`, `adapter_audio.go` |
-| Network adapter | `internal/service/adapter_network.go` |
-| Link layer: framing, transport, port, probe, mesh, chunking, addresses | `pkg/network` |
-| Finding sessions on the local network | `pkg/network/discovery.go`; `internal/app/internal/membership/nearby.go` |
-| Session layer: handshakes, kinds, authority term and chain, identity, admission | `internal/network` |
-| WebSocket transport | `pkg/websocket`, `pkg/network/websocket_other.go`, `websocket_wasm.go`; the router's route in `tool/vif-router/ws_proxy.go` |
-| Tick-owned ECS wire bridge | `internal/system/network.go` |
-| Authority, succession, reach and corrections | `internal/converge` |
-| Startup session assembly | `internal/app/internal/membership/session.go`; `internal/app/membership.go`, `app.go`, `loop.go`, `network_socket.go`, `network_wasm.go` |
-| Session commands, mid-run gate and a joiner's install | `internal/app/internal/membership/host.go`, `join.go` |
-| An audience's feed, its hub and a viewer's port; the watch dial; a host's audience and a viewer's run; the router's | `pkg/network/feed.go`; `internal/network/session.go` (`WatchAcceptor`, `ServeWatch`); `internal/app/internal/membership/watch.go`; `tool/vif-router/audience.go` |
-| Supervised run's endpoint | `internal/probe`, `internal/app/probe.go` |
+- Service contract/hub: `internal/service/interface.go`, `hub.go`
+- Mode-to-service policy: `internal/app/internal/config`, `internal/app/app.go`
+- File adapter: `internal/service/adapter_file.go`
+- Terminal adapter: `internal/service/adapter_terminal.go`
+- Content/audio adapters: `internal/service/adapter_content.go`, `adapter_audio.go`
+- Network adapter: `internal/service/adapter_network.go`
+- Link layer (framing, transport, port, probe, mesh, chunking, addresses): `pkg/network`
+- Finding sessions on the local network: `pkg/network/discovery.go`;
+  `internal/app/internal/membership/nearby.go`
+- Session layer (handshakes, kinds, authority term and chain, identity, admission):
+  `internal/network`
+- WebSocket transport: `pkg/websocket`, `pkg/network/websocket_other.go`,
+  `websocket_wasm.go`; the router's route in `tool/vif-router/ws_proxy.go`
+- Tick-owned ECS wire bridge: `internal/system/network.go`
+- Authority, succession, reach and corrections: `internal/converge`
+- Startup session assembly: `internal/app/internal/membership/session.go`;
+  `internal/app/membership.go`, `app.go`, `loop.go`, `network_socket.go`,
+  `network_wasm.go`
+- Session commands, mid-run gate and a joiner's install:
+  `internal/app/internal/membership/host.go`, `join.go`
+- An audience's feed, its hub and a viewer's port, the watch dial, a host's audience and
+  a viewer's run, the router's: `pkg/network/feed.go`; `internal/network/session.go`
+  (`WatchAcceptor`, `ServeWatch`); `internal/app/internal/membership/watch.go`;
+  `tool/vif-router/audience.go`
+- Supervised run's endpoint: `internal/probe`, `internal/app/probe.go`

@@ -77,6 +77,12 @@ type Instance interface {
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
 
+	// HearAuthority takes what a header of the authority's, off a way up and under the term
+	// held, says of its run and its clock: the hold, the rate and the run's end cross once
+	// and are in no body, so a run that lost one hears it here, and one with every crossing in
+	// hand nothing. It reports an authority that plays on in a run this one saw end.
+	HearAuthority(snapshot.CaptureHeader) (parted bool)
+
 	// InstallCapture projects a capture proved by its integrity hash or the authority's root
 	// to this instance's tick, writes it and reports the drift, or refuses it with nothing
 	// here moved, one its clock outran meanwhile as snapshot.ErrOutrun. AdoptAuthority takes

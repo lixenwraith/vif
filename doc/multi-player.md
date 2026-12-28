@@ -204,7 +204,7 @@ An install classifies queued and later-arriving frames as follows:
 | Ordinary frame, any source | `frame.Seq <= Header.Crossings.Seq(source)` |
 | Ordinary frame whose source the header does not name | never — nothing is claimed about it |
 | Barrier-bound frame, any source | `frame.ApplyTick <= Header.Tick` |
-| A hold, a rate or a reset | never — no capture holds one; a hold with `frame.ApplyTick <= Header.Tick` that its host has produced past has ended, and goes (§3.6) |
+| A hold, a rate or a reset | never — no capture's body holds one; a hold with `frame.ApplyTick <= Header.Tick` that its host has produced past has ended, and goes (§3.6) |
 
 The sequence rule is the whole rule for ordinary frames — the tick never decides
 one — and the tick rule is the rule for barrier-bound ones: they apply at one
@@ -215,7 +215,7 @@ tick (§3.3; `NetworkSystem.AdoptSnapshot`, `capturedBy`): a frame that reached 
 guest past its apply tick, with the capture read before it, stays on the barrier
 and applies at the guest's next tick, and what the guest applied after the
 capture's tick stays retained for every older capture still to come. What no
-capture holds is never judged held (`snapshotContainsLocked`): the hold and the
+capture's body holds is never judged held (`snapshotContainsLocked`): the hold and the
 rate, which are the clock's (§3.6), and the reset, which ends the run every capture
 of it was read in. A new crossing whose effect no capture carries joins those
 cases, or a guest a correction carries to its tick loses it for good.
@@ -265,6 +265,24 @@ applies nothing else, and a new path to a reset is checked against that. A held 
 takes that epoch as its resume: a new game its host starts from a hold sends a guest
 standing a tick past that hold no later epoch of the old one.
 
+A hold, a rate and a run's end each cross once, so every capture's header says them again
+for whoever lost that frame: whether a hold stands, whether it waits for its host's start,
+and the rate (`CaptureHeader.Held`, `Start`, `Rate`). A guest hears its authority's, off its
+way up and under the term held, whatever becomes of the index or the body behind it
+(`Corrections.hear`), and only where it is news (`NetworkSystem.HearAuthority`): a hold where
+none stands or is scheduled and that authority has produced nothing past the header's tick;
+a rate other than the one played, with none crossed since. It goes back on the barrier as
+the authority's own crossing at the header's tick, so it applies, lands late and is
+journaled as one does. A viewer's clock comes on its feed, and it hears nothing here.
+
+A header of a later run says this one has ended as the first epoch of that one does, which a
+game waiting for its host's press never sends: the guest ends its run as above, and waits in
+the next where the header says it waits (`GameResetPayload.Wait`). One of an earlier run,
+more than `NetworkCommitLateTicks` past the tick this instance saw that run end at, is a
+successor's that took the term before the reset reached it. A run only counts up, so the
+guest closes its link to that authority, as it does a stalled one's (§3.5), and its run
+redials into its place there.
+
 ### 3.3 Projection
 
 A correction may describe a host tick behind the guest's present, and a world is
@@ -287,19 +305,33 @@ artifacts due after the capture's tick, each at its own apply tick. Fences, not
 ticks, choose membership; the tick a crossing was due at only bounds its age. The
 live barrier is the one source: it retains each artifact until a capture read at
 or past it is installed, and the staging world's barrier, which outlives an
-install, schedules nothing of its own, so each projection applies an artifact
-once. A crossing still pending on the live barrier is not fed — the barrier
+install, schedules nothing of its own and drops what a refused projection left there as
+the next begins, so each projection applies an artifact once. A crossing still pending on the live barrier is not fed — the barrier
 applies it at its tick, or its next once that has passed, and an install leaves
-the barrier and the D-18 queue alone. Retention is bounded by ticks, and each
+the barrier and the D-18 queue alone, but for what a world ahead of the clock holds
+already, whose own placements it settles and records for a replay
+(`PlayerResource.SettleHeld`). Retention is bounded by ticks, and each
 source's by records and bytes, so one that crosses far faster than the rest drops
 its own; if the local suffix has a hole, none of this instance's own crossings are
 fed and the replay is reported skipped, rather than guessing at a partial history;
 the others' and the barrier-bound ones still are.
 
-The whole commit — projection and write — runs under the live world lock, so no
-live tick can land between the tick the projection reached and the write. The write
-compares the staging world's stores against the live ones where they stand and
-moves the cells that differ; neither world is captured for it.
+A commit simulates off the live world lock (`StagedInstall.Commit`). One hold of it makes
+the staging world the predictor and feeds it; the ticks it is behind run with the lock
+free, live ticks beside them; and a second hold takes the owner-authored values and the
+lead anew, feeds what applied since the first, simulates the ticks the live world ran
+meanwhile, lands what is still past due and writes. So no live tick can land between the
+tick the projection reached and the write. A projection of no ticks takes one hold.
+
+The second feed leaves out what the first took: a retained artifact by the place it was
+retained at, an own crossing by its sequence. A hole met by the first keeps this instance's
+own crossings out of both. An arrival that applies between the two lets go of what is
+retained of its identity, so what that one crossed since the first feed waits for the next
+capture, which holds it.
+
+The write compares the staging world's stores against the live ones where they stand and
+moves the cells that differ; neither world is captured for it. A projection that panics
+refuses its capture with nothing of the live world moved, and the staging world goes.
 
 The staging world's `Config` is written out field by field (`App.newStagingApp`),
 and a field left out takes its default, so it names what decides the simulation and
@@ -310,9 +342,9 @@ the live world does not (`TestAStagingWorldPlaysItsRunsTick`).
 A projection goes no further than `SnapshotProjectTicks` (80), and retention keeps
 all that one as long may lack, `SnapshotReplayTicks` (100) of crossings, the first of
 which may have been committed `NetworkCommitLateTicks` past the tick it was due at. A
-capture further behind the clock is refused ahead of its staging, and again under the
-live lock, since the clock went on meanwhile; so is one whose game a reset ended
-there. Nothing of the live world has moved by then. A guest whose host stood still is
+capture further behind the clock is refused ahead of its staging, and again in each hold
+of the live lock, since the clock goes on between them; so is one whose game a reset
+ended by then. Nothing of the live world has moved by then. A guest whose host stood still is
 that far past everything it is sent: it installs nothing and answers no index while
 its pacing stands the gap out (§3.5), since nothing it asked for could be installed,
 and the first index inside the span it answers with the need of a whole world. Its
@@ -347,8 +379,9 @@ The bridge is therefore phased. A Shared-domain `EventSpeciesKilled` raised whil
 `World.PredictsShared` — a live session in which somebody else authors — is stamped
 `event.PhasePredicted` and its payload entered in a ledger keyed by the dying
 entity. Recording is idempotent, so a re-derivation after a rollback adds nothing.
-An install settles the ledger against the authority's world as installed, before
-the projection re-derives over it, and leaves alone a death the capture predates.
+An install reads the ledger's answers off the authority's world as installed, before
+the projection re-derives over it, settles the ledger by them once the projection
+stands, and leaves alone a death the capture predates.
 An entity the authority does not have is proved dead and raised once as
 `EventSpeciesKillConfirmed`, and one the authority still holds a convergence floor
 later is dropped as the misprediction it was. So is one past the authority's shared
@@ -439,13 +472,21 @@ lateness the window closes at times the ticks the guest took over an epoch (`sta
 read off the earliest arrivals at either end, which no spike moves. Epochs read in the
 `NetworkPaceServedTicks` before a step is served are not sampled, since they measure the
 lateness it answers, and a correction that puts the clock on ends what is left of the
-stand. Wall pacing only: the simulation step is fixed, so a trim shows as the world
-running a few percent fast or slow while it settles. In the band every committed crossing reaches
-the guest before its tick. `NetworkAheadTicks` lets a guest run ahead: each tick
+stand. A driven guest takes both as a played one does, headless (`drive`) or watched
+(`player.advance`), draining its link at each tick it stands out. Wall pacing only: the
+simulation step is fixed, so a trim shows as the world running a few percent fast or
+slow while it settles. In the band every committed crossing reaches the guest before its
+tick. `NetworkAheadTicks` lets a guest run ahead: each tick
 shortens its own lead by one and lands everyone else's crossings on it up to a tick
 late, repaired by its own corrections alone. It is zero: measured at 150 ms, a tick
 ahead saved at most one tick of lead and tripled the corrections that moved a
 placement on the guest that ran it.
+
+A join catches up as its host's newest tick closes, and a headless guest opens its next
+half an interval on (`drive`). At once, it would stand a tick ahead of its host at the
+late edge of the band, where its pace rests, an authority's crossing reaching it with
+what the join took as its whole margin; a whole interval on, its own epochs would race
+its host's tick and cost it a tick of lead ([readings](netcode-design.md#35-the-divergence-harness)).
 
 While authoring, the authority evicts a participant whose epochs, over
 `-slow-window`, reached it late at least `-slow-late` times a second of game time
@@ -495,7 +536,9 @@ A host whose loop stalls sends nothing while its port still answers probes. A gu
 floor stands breached, and that took none of its authority's epochs for
 `NetworkLinkDeadAfter`, wall time over its own ticks at the rate played, while the link
 answered, closes that link (`Authority.watchStall`), and what follows is a silent link's
-loss (§5.1). A host only slow is kept, since its epochs still come, however long the floor
+loss (§5.1). Behind a relay it closes the relay's link by the same wait, and only where the
+relay's own tick, which its echoes carry, stood still as long: one that ticks judges its
+way up itself (§5.4). A host only slow is kept, since its epochs still come, however long the floor
 stands breached.
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
@@ -515,12 +558,13 @@ before the first lands asks nothing more. A held participant still drains its
 links and answers the link probe off the tick, so a hold times nobody out, and the
 host sends the held tick's round once, whatever its schedule said
 (`Corrections.publishRound`), so every link proves the held world, and once more to a
-survivor that joins its term under the hold (`Corrections.owesRound`). That round
-carries no clock, so an install leaves a hold or a rate scheduled at or before its
-tick to apply (§3.2). A hold whose tick a guest
-has reached lands between two ticks, settled at once (`landLateHold`): one whose
-crossing came late where it found the guest, one the held round carried the guest
-to at the held tick, each before that round's proof is kept. A guest that ran
+survivor that joins its term under the hold (`Corrections.owesRound`). That round's
+header says the hold, to a guest that lost the crossing (§3.2); no body carries the
+clock, so an install leaves a hold or a rate scheduled at or before its tick to apply.
+A hold whose tick a guest has reached lands between two ticks, settled at once
+(`landLateHold`): one whose crossing came late, or was lost, where it found the guest,
+one the held round carried the guest to at the held tick, each before that round's proof
+is kept. A guest that ran
 further stands that far past its host and resumes on the host's first epoch past
 its own tick. A hold its host has produced past has ended, and goes.
 
@@ -549,14 +593,17 @@ scenario's own reset carries no `Wait`.
 
 A joiner admitted to a held session lands held. Its gate captures the held tick
 itself, since a held session never reaches the playout lead past it, and sends
-after the world the crossings still scheduled past that tick
+after the world what crossed to apply past that tick
 (`NetworkSystem.PendingAfter`), which a capture there does not contain; the
 offer's `Held` holds the joiner at the world it installed. A relay's gate does the
 same with the world it proved at the held tick (`Corrections.ProvedWorld`), kept
-while the hold stands for a join that arrives after the proof. A hold that lands
-while a gate waits for its lead ends the wait at the held tick (`KeyframeAt`,
-`ProvedWorld`), and one that ends while the held world is read starts the gate over,
-running (`Membership.gateJoiner`). A journal records the hold with the world the
+while the hold stands for a join that arrives after the proof. A hold that reached the
+relay late found it past that tick, and the proof serves all the same, since its header
+says the world stood held (`Corrections.serves`), with what the relay has applied since.
+A hold that lands while a gate waits for its lead ends the wait at the held tick
+(`KeyframeAt`, `ProvedWorld`), and one that ends while the held world is read starts the
+gate over, running, until its join's deadline (`Membership.gateJoiner`): a relay past the
+held tick reads as held until its host is past it too. A journal records the hold with the world the
 join installed (`JournalCapture.Held`, `Start`), so a replay holds there as the run
 did, and the resume the run recorded ends it there. A joiner admitted while
 its host's new game waits for the host's press is held as a start
@@ -995,8 +1042,9 @@ it holds the people it relayed, with every other player's place kept as a Wraith
 where the session migrates, and where it does not none but theirs, who come back to
 it. A run
 with no loop to take it there, a script's or a bot's,
-stays the fork, with `network.fork` and a persistent `Host lost` badge; it refuses
-a higher term met later, because partition merging is not implemented.
+stays the fork, with `network.fork` and a persistent `Host lost` badge, and closes the
+links of those behind it (`Authority.giveUp`), who would wait on it while it ticks; it
+refuses a higher term met later, because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 
@@ -1278,10 +1326,12 @@ not heard through it: it goes on alone as its walk ends, and its key takes the p
 back. Over a link of its own to the authority it has its place back at once: a departure
 closes its participant's link as it applies, so an epoch off one opened since is of a run
 that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
-The person watches its relay by the same window past its floor's own wall time: one that
-takes none of its authority's epochs that long over a link that answers closes that
-relay's link and looks for another path (`Authority.watchStall`), its relay's own word on
-a host that stalled coming first at any speed.
+The person watches its relay as a guest watches its host (§3.5): with its floor breached,
+one whose authority's epochs stopped closes that relay's link once the relay's own tick
+stood still for `NetworkLinkDeadAfter` too, and looks for another path
+(`Authority.watchStall`). A relay that ticks is sound, so only the guest next to a stalled
+one leaves it, and those further behind wait on their own relay: for its notice, for the
+path it finds, or for its link to close.
 
 **Coming back.** Each place is held under a **participant key**: an Ed25519 pair the
 participant's process makes for it (`PlaceKeeper`, `network.Key`) and whose public
@@ -1436,26 +1486,36 @@ nothing and closes no link, that dial's among them (`rosterBehind`,
 in the slot, a Wraith or one no departure turned, and is that participant back
 (`addParticipant`, `CursorSystem.spawnOne`).
 
-The run that comes back lands on a world whose cursor in its place is the last
-run's, live, and **supersedes** that run (`SessionState.Superseding`): until its
-own arrival applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and
-applies what its identity crossed as a peer's, since every instance forgets that
-sequence only as the departure applies. The wait ends as its arrival dispatches
-(`World.TakePlace`), at a world installed at or past the tick the arrival applies
-at (`NetworkSystem.settleArrival`), or as the run leaves or forks, which takes the
-cursor in its place (`takeOwnPlaceLocked`). A run whose authority goes first follows
-the next host as any survivor does, taking no term itself: a held host flushed nothing,
-so no successor's group holds its arrival, and the membership report it makes carries
-what its player brought back (`AuthorityReport.Back`). Its host answers that with the
-departure of the run before it, which has everyone forget that run's sequence and its
-seats wait, and the arrival behind it (`Membership.CrossReturn`). The session note carries the wait (`SessionStatePayload.Superseding`), so a
-replay binds the cursor where the run did. Session state a replay must follow
-changes only through that note (`World.LatchSession`, `Supersede`): a flag an
-install or a link event flips with no note binds the replay's cursor at another
-tick, while a change a dispatch makes needs none, since the replay dispatches too
-(`World.TakePlace`). Its bots are seated once the hold ends, their retries lasting
-it (`playSeat`): a relay that joined under a hold has proved no world to gate them
-with.
+The run that comes back lands on a world whose cursor in its place is the last run's,
+live, and **supersedes** that run (`SessionState.Superseding`): until its own arrival
+applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and applies what its
+identity crossed as a peer's, since every instance forgets that sequence only as the
+departure applies. Its own crossings number on from that run's, so a capture read before
+its arrival counts none of them. The wait ends as its arrival dispatches
+(`World.TakePlace`), at a world installed at or past the tick the arrival applies at
+(`NetworkSystem.settleArrival`), which drops what that run crossed as its departure
+would, or as the run leaves or forks, which takes the cursor in its place
+(`takeOwnPlaceLocked`). A run whose authority goes first follows the next host as any
+survivor does, taking no term itself: a held host flushed nothing, so no successor's
+group holds its arrival, and the membership report it makes carries what its player
+brought back (`AuthorityReport.Back`). Its host answers that with the departure of the
+run before it, which has everyone forget that run's sequence and its seats wait, and the
+arrival behind it (`Membership.CrossReturn`). The session note carries the wait
+(`SessionStatePayload.Superseding`), so a replay binds the cursor where the run did.
+Session state a replay must follow changes only through that note (`World.LatchSession`,
+`Supersede`): a flag an install or a link event flips with no note binds the replay's
+cursor at another tick, while a change a dispatch makes needs none, since the replay
+dispatches too (`World.TakePlace`). Its bots are seated once the hold ends, their
+retries lasting it (`playSeat`): a relay that joined under a hold has proved no world to
+gate them with.
+
+A crossing made around a return, that of a run that plays on or of one that supersedes
+another, applies on the run as often as at its authority, and once from the return on. The
+run sends none until its authority has closed the tick its place last changes at
+(`flushCrossings`), whose departure would have it forgotten there, and its own departure
+drops only what that one has returned committed. As the arrival applies, or a world past it
+is installed, every instance starts that identity's fence over, so each lets go of what it
+retains of it (`unretainLocked`), or a projection of a later capture would apply it again.
 
 ### 5.5 Leaving a session
 
@@ -2223,7 +2283,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     latch before building it, and `Cross` takes nothing until `barrierActive` is set.
     A spawn request naming a participant joins a reset's roster while one waits
     (`PlayerResource.JoinRestore`) and spawns nothing, so a unit test that leaves a
-    restore pending rebuilds through the boot's request, one with no `PeerID`.
+    restore pending rebuilds through the boot's request, one with no `PeerID`. Its
+    production epoch opens at 1 whatever tick it was built at, so flush the tick before
+    first where a test names the epoch a crossing went out in.
 - **Ticks and waits.**
   - An authority's lead is 1 once its first tick closes: a test of what lands inside a
     lead reads `network.barrier_delay_ticks`, and a guest in step with its host over a
@@ -2243,6 +2305,12 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
   - A joiner's `LocalSlot` stays `NoPlayerSlot` until its arrival crosses on its own
     world, which takes the joiner's own ticks: a test waiting on it ticks the joiner
     (`arrival` in `host_test.go`).
+  - Two barriers a unit test hands each other's epochs before the next tick have no
+    link between them: what a departure, an arrival or a handoff drops in flight shows
+    only over latencies, each side opening the tick first (`comesBack`).
+  - A guest reads its world for an index as the tick that index, or the one before it,
+    named closes (`Corrections.TickClosed`). So a cell a test moves to be repaired moves
+    before that tick, and one it moves for a correction to leave alone, after.
   - A host a test does not tick parks a mid-run gate in its lead, and gates run
     one at a time (`midRunGate`): a raw dial's reply holds the gate
     (`dialSession`, `Complete`), a second joiner's waits behind it, and what the
@@ -2260,9 +2328,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     re-base it mid-comparison. Run `settleCorrections`, which stops the host's
     publication and drains what it sent, before `alignTicks` and `assertSharedParity`,
     and close no host publication while a hold's end or a new game is still to land.
-  - A seat stands a tick ahead of its holder nine samples in ten from its join on
-    ([todo](todo.md#land-a-joining-seat-inside-its-pace-band)), so its holder's
-    crossings reach it late under load. A hold lands where the seat stands (§3.6), its
+  - A seat opens each tick half an interval before its holder does (§3.5), so it reads a
+    tick past it two samples in five, and its holder's crossings can still reach it late
+    under load. A hold lands where the seat stands (§3.6), its
     holder's tick unless it ran a whole tick further: a socket test asserts each
     stands still, the guest at or past its host's tick. A mesh test makes a crossing
     late by ticking the guest before the host flushes it
@@ -2270,9 +2338,7 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     arrive while a link's `LossEvery` is 1 (`MeshPort.SetShape`), so one set round the
     host tick that flushes an epoch loses that epoch
     (`TestAGuestFollowsItsHostIntoTheNextGame`).
-  - A replay test levels its guest with its host before it plays, or an install that
-    carries it forward leaves the replay's `predicted` depth behind the run's. A
-    journal's digests stand too far apart to catch a transition taken a lead early (a
+  - A journal's digests stand too far apart to catch a transition taken a lead early (a
     replay made to grant a recorded ask in place reproduced every one): compare the
     surface tick for tick (`replayMatches`, whose `edit` names the root of a scenario
     that is not embedded).

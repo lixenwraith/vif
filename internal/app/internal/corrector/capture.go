@@ -174,6 +174,7 @@ func (c *Corrector) CaptureLightLocked() (snapshot.SharedCapture, error) {
 	reg := c.world.Resources.Status
 	cfg := c.world.Resources.Config
 	term, holder := c.run.AuthorityStamp()
+	clock := c.run.Clock()
 	crossings := cap.Header.Crossings
 	cap.Header = snapshot.CaptureHeader{
 		Term:           term,
@@ -194,6 +195,9 @@ func (c *Corrector) CaptureLightLocked() (snapshot.SharedCapture, error) {
 		MapWidth:       cfg.MapWidth,
 		MapHeight:      cfg.MapHeight,
 		Crossings:      crossings,
+		Held:           clock.Held() && !clock.Holds(engine.HoldFreeze), // which each run takes and ends for itself
+		Start:          clock.Holds(engine.HoldStart),
+		Rate:           engine.ScaleStep(clock.Scale(), 0), // real time for one off the ladder, which no crossing sets
 	}
 	return cap, nil
 }
@@ -251,20 +255,14 @@ func (c *Corrector) InstallShared(cap snapshot.SharedCapture) error {
 	if err := c.installShared(cap, true); err != nil {
 		return err
 	}
-	c.confirmPredictions(cap.Header.Tick, c.world)
+	c.world.RunSafe(func() { c.confirmPredictionsLocked(cap.Header.Tick) })
 	return nil
 }
 
-// confirmPredictions settles the prediction ledger against the authority's world
-// as installed in authority, which is this world after a direct install and the
-// staging world before a projection re-derives this instance's own predictions.
-func (c *Corrector) confirmPredictions(tick uint64, authority *engine.World) {
-	c.world.RunSafe(func() { c.confirmPredictionsLocked(tick, authority) })
-}
-
-// confirmPredictionsLocked is confirmPredictions under the caller's lock.
-func (c *Corrector) confirmPredictionsLocked(tick uint64, authority *engine.World) {
-	c.world.ConfirmPredictedDeaths(tick, authority)
+// confirmPredictionsLocked settles the prediction ledger against this world, which is the
+// authority's at tick. Caller MUST hold updateMutex.
+func (c *Corrector) confirmPredictionsLocked(tick uint64) {
+	c.world.ConfirmPredictedDeaths(tick, c.world)()
 }
 
 // installShared writes a capture whose identity has already been established, by
@@ -397,15 +395,17 @@ func (c *Corrector) adoptClockLocked(h snapshot.CaptureHeader) {
 
 // adoptSnapshotBarrierLocked tells the crossing barrier which capture its world now
 // holds: the tick it was read at, the boundary for barrier-bound artifacts, and each
-// source's applied crossing fence. Caller MUST hold updateMutex.
-func (c *Corrector) adoptSnapshotBarrierLocked(header snapshot.CaptureHeader) {
+// source's applied crossing fence. It reports the own placements in flight that world
+// held, which the barrier settled. Caller MUST hold updateMutex.
+func (c *Corrector) adoptSnapshotBarrierLocked(header snapshot.CaptureHeader) (settled uint64) {
 	for _, sys := range c.world.Systems() {
 		if b, ok := sys.(interface {
-			AdoptSnapshot(uint64, uint32, link.CrossingFences)
+			AdoptSnapshot(uint64, uint32, link.CrossingFences) uint64
 		}); ok {
-			b.AdoptSnapshot(header.Tick, header.Authority, header.Crossings)
+			settled += b.AdoptSnapshot(header.Tick, header.Authority, header.Crossings)
 		}
 	}
+	return settled
 }
 
 // SharedStateSaversLocked indexes this world's declared carriers by name.

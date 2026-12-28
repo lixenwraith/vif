@@ -69,7 +69,8 @@ Tests · Locks · Docs · Git and branches.
   calls `asset.AudioBank`, or the bank links into every build.
 - Three agents building and testing at once exhaust a 16 GB machine, which
   restarts the session and every agent with it: give each `-p 2` and one go
-  command at a time, and run no fuzz target beside them.
+  command at a time, and run no fuzz target beside them. Whatever builds or runs
+  `internal/app`'s test binary goes under one lock file they share (`flock`).
 - Agents whose files share a Go package each take a worktree of their own (`git
   worktree add --detach`): one's half-written file stops every other's build and
   tests. Each commits an item there by path, which the parent takes with `git

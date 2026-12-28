@@ -19,7 +19,7 @@ func TestADeathTheAuthorityNeverIssuedIsDropped(t *testing.T) {
 
 	w.recordPrediction(event.EventSpeciesKilled, &event.SpeciesKilledPayload{Entity: died})
 	w.recordPrediction(event.EventSpeciesKilled, &event.SpeciesKilledPayload{Entity: phantom})
-	w.ConfirmPredictedDeaths(0, authority)
+	w.ConfirmPredictedDeaths(0, authority)()
 
 	var confirmed []core.Entity
 	for _, ev := range w.Resources.Event.Queue.Consume() {

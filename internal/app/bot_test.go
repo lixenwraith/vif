@@ -736,6 +736,38 @@ func TestADrivenGuestDrainsItsLinkWhileItWaits(t *testing.T) {
 	}, "a guest its host passed to go on")
 }
 
+// firstStep is a driven stream that ends at its first step, whose time it keeps.
+type firstStep struct{ at *time.Time }
+
+func (s firstStep) Step() (bool, error) { *s.at = time.Now(); return false, nil }
+func (s firstStep) progress() string    { return "" }
+
+// TestAJoinersFirstTickStandsApartFromItsHosts: a driven guest catches up as its host's
+// newest tick closes, and opens its own next half an interval on, so its host's epochs
+// have that long to reach it before the tick they are due at, and its own to reach its host.
+func TestAJoinersFirstTickStandsApartFromItsHosts(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	tickUntilCursor(t, host)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	stopTicks := tickInBackground(host)
+	t.Cleanup(func() { stopTicks(); host.Close() })
+	cfg := Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Embedded: true},
+		Membership: Membership{JoinAddress: host.HostAddr()}}
+	var caughtUp, first time.Time
+	if _, err := drive(runConfig{Config: cfg}, "script", "first", nil, nil, func(*App) (pacedSource, error) {
+		caughtUp = time.Now()
+		return firstStep{&first}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if wait := first.Sub(caughtUp); wait < parameter.GameUpdateInterval*2/5 {
+		t.Errorf("a joiner's first tick opened %s after it caught up with its host, want half an interval", wait)
+	}
+}
+
 // driveBot plays graph on the run cfg describes, as vif -bot does, on its own
 // goroutine and paced, and returns the run once the driver is on it, with its stop.
 func driveBot(t *testing.T, cfg Config, graph string, hold func() bool) (*App, func()) {

@@ -259,6 +259,26 @@ func TestHashesAreDomainSeparated(t *testing.T) {
 	}
 }
 
+// TestNoComparisonReadsTheClock: a guest may stand under another hold or rate than its
+// authority's while their worlds are equal, so neither the root its world is proved by nor
+// what an install finds in place reads what the header says of them.
+func TestNoComparisonReadsTheClock(t *testing.T) {
+	theirs := SharedCapture{Header: runHeader(), World: filledWorld(t, 3, 5)}
+	mine := theirs
+	mine.Header.Held, mine.Header.Start, mine.Header.Rate = false, false, engine.ScaleNormal
+	a, err := BuildManifest(theirs, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := BuildManifest(mine, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Root() != b.Root() || !HoldsBesideWorld(mine, theirs) {
+		t.Fatalf("one world under two clocks has the roots %x and %x, and is held in place %t", a.Root(), b.Root(), HoldsBesideWorld(mine, theirs))
+	}
+}
+
 // TestPagesStayBounded pins the partition: a section's page count is a function of
 // its row count, capped by the protocol rather than by the world.
 func TestPagesStayBounded(t *testing.T) {

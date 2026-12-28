@@ -545,11 +545,11 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 	}
 }
 
-// TestAWorldInstalledPastItsArrivalEndsASupersession: a world installed at or past
-// the tick the run's own arrival applies at holds that arrival, so the cursor is
-// the run's to drive from the install, or from the arrival's late frames. A world
-// short of it leaves it, and so does an arrival its identity's departure follows,
-// another's, one no authority crossed, one off the way up, or one of the game before.
+// TestAWorldInstalledPastItsArrivalEndsASupersession: a world installed at or past the tick
+// the run's own arrival applies at holds it, so the cursor is the run's to drive from there,
+// or from the arrival's late frames, and what the run it replaced crossed applies no more. A
+// world short of it leaves it, and so does an arrival its departure follows, another's, one
+// no authority crossed, one off the way up, or one of the game before.
 func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 	for name, tc := range map[string]struct {
 		changes   []rosterChange
@@ -583,7 +583,13 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		held, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 7, ProducedTick: 1, Committed: true,
+			Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, event.GameEvent{Type: event.EventGoldJumpRequest}, 1), ApplyTick: 4}}})
+		if err != nil {
+			t.Fatal(err)
+		}
 		w, net := returnedWorld(t)
+		net.scheduleCrossings(1, held)
 		if !tc.late {
 			net.scheduleCrossings(cmp.Or(tc.on, 1), body)
 		}
@@ -596,6 +602,9 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 		}
 		if got := drives(w); got != tc.want || w.Session().Superseding == tc.want {
 			t.Fatalf("%s: the run drives its cursor %v, superseding %v; want it driven %v", name, got, w.Session().Superseding, tc.want)
+		}
+		if tc.want && slices.ContainsFunc(net.scheduled, func(a barrierArtifact) bool { return a.source == 7 }) {
+			t.Fatalf("%s: a crossing of the run it replaced is still to apply on the world that holds it", name)
 		}
 	}
 }

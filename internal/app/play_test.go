@@ -462,6 +462,50 @@ func TestAWatchedBotsPauseKeyHoldsTheSessionItHosts(t *testing.T) {
 	}
 }
 
+// TestAWatchedGuestStandsOutWhatItsPaceOwes: a bot or a script under -watch paces against
+// its host as a headless one does: it runs none of the ticks a step owes, taking what its
+// link brings at each, and its frames' time buys fewer or more ticks as the trim says.
+func TestAWatchedGuestStandsOutWhatItsPaceOwes(t *testing.T) {
+	t.Parallel()
+	script, err := journal.ParseScript([]byte("schema = 1\nticks = 400\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps := meshSession(t, fixtureSeed, 2, [][2]int{{1, 2}})
+	host, guest := apps[0], apps[1]
+	tickAll(apps)
+	guest.Tick(60) // ahead, as its host's stall leaves it
+	d, err := journal.NewScriptDriver(scriptTarget{a: guest}, script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &player{a: guest, src: scriptSource{d}, driven: true, interval: parameter.GameUpdateInterval, scale: engine.ScaleNormal}
+	pace := guest.World().Resources.Network
+	pace.PaceStep.Add(50)
+	p.advance(parameter.GameUpdateInterval) // the tick that reads the step
+	at, heard := tickOf(guest), statOf(guest, "snapshot.manifests_received")
+	for i := range 50 {
+		host.Tick(1)
+		_ = host.corrections.PublishDue()
+		if p.advance(parameter.GameUpdateInterval); tickOf(guest) != at {
+			t.Fatalf("a guest owing 50 ticks ran one after standing %d out", i)
+		}
+	}
+	if statOf(guest, "snapshot.manifests_received") == heard {
+		t.Error("a guest standing its step out took nothing its host sent")
+	}
+
+	for trim, want := range map[int32]int{0: 60, 200: 50, -200: 75} {
+		pace.Pace.Store(trim)
+		p.advance(parameter.GameUpdateInterval) // the tick that reads the trim
+		p.budget, at = 0, tickOf(guest)
+		p.advance(60 * parameter.GameUpdateInterval)
+		if ran := int(tickOf(guest) - at); ran < want-1 || ran > want {
+			t.Errorf("60 intervals bought a guest trimmed %d permille %d ticks, want %d", trim, ran, want)
+		}
+	}
+}
+
 // TestAPresentedRunOpensWithWhatTheStartChanged: a replay, script or bot on the
 // screen opens its bar with the start's notice, such as a file brought up to date,
 // as a played run does; the stream's own line waits while the notice is up.

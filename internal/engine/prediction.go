@@ -48,23 +48,32 @@ func (w *World) recordPrediction(et event.EventType, payload any) {
 	w.predictionMu.Unlock()
 }
 
-// ConfirmPredictedDeaths settles the ledger against the authority's world at
-// authorityTick: an entity it does not have is proved dead, one it still holds a
-// convergence floor later is the misprediction it was, and one its allocator never
-// reached existed only here — the install re-issues that id, so the entry is dropped.
-// The world asked is the authority's as installed, never a projection of it.
-func (w *World) ConfirmPredictedDeaths(authorityTick uint64, authority *World) {
-	w.settle(func(d predictedDeath) (release, drop bool) {
-		switch {
-		case d.tick > authorityTick:
-			return false, false // the capture predates the death; it claims nothing
-		case !authority.Issued(d.payload.Entity):
-			return false, true
-		case !authority.Components.Combat.HasEntity(d.payload.Entity):
-			return true, false
+// ConfirmPredictedDeaths reads the ledger's answers off the authority's world at
+// authorityTick, as installed and never as projected, and returns the call that settles it
+// by them: an entity that world lacks is proved dead, one it holds a convergence floor later
+// is the misprediction it was, and one its allocator never reached existed only here — the
+// install re-issues that id, so the entry is dropped.
+func (w *World) ConfirmPredictedDeaths(authorityTick uint64, authority *World) (settle func()) {
+	w.predictionMu.Lock()
+	defer w.predictionMu.Unlock()
+	dead := make(map[core.Entity]bool, len(w.predicted)) // proved true, dropped false
+	for _, d := range w.predicted {
+		switch e := d.payload.Entity; {
+		case d.tick > authorityTick: // the capture predates the death; it claims nothing
+		case !authority.Issued(e):
+			dead[e] = false
+		case !authority.Components.Combat.HasEntity(e):
+			dead[e] = true
+		case authorityTick-d.tick > parameter.SnapshotFloorKeyframeTicks:
+			dead[e] = false
 		}
-		return false, authorityTick-d.tick > parameter.SnapshotFloorKeyframeTicks
-	})
+	}
+	return func() {
+		w.settle(func(d predictedDeath) (release, drop bool) {
+			proved, answered := dead[d.payload.Entity]
+			return proved, answered && !proved
+		})
+	}
 }
 
 // SettlePredictedDeaths pays what the ledger's bound evicted, and releases

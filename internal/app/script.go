@@ -448,6 +448,7 @@ func drive(cfg runConfig, kind, name string, signals <-chan os.Signal, hold func
 		a.Close()
 	}()
 
+	joined := time.Now() // [wall] pacing only
 	src, err := build(a)
 	if err != nil {
 		return false, err
@@ -462,6 +463,15 @@ func drive(cfg runConfig, kind, name string, signals <-chan os.Signal, hold func
 	// pacing immediately spends. An explicit -speed max is honored either way.
 	autoPace := cfg.TimeScaleSpec == ""
 	nextTick := time.Now() // [wall] pacing only
+	if cfg.Membership.JoinAddress != "" {
+		// Caught up as its host's newest tick closed, it opens its next half an interval on:
+		// its host's epochs then reach it, and its own its host, as far from a tick's open
+		// as they can, whatever either loop is late by.
+		nextTick = joined.Add(a.ctx.TimeCtl.Scale().Wall(a.ctx.World.TickInterval()) / 2)
+		if !membership.WaitScriptTick(signals, time.Until(nextTick)) {
+			return false, nil
+		}
+	}
 	for {
 		select {
 		case <-signals:

@@ -111,7 +111,8 @@ type Corrections struct {
 	heldProved bool // a repair, whose index is answered: its install meets the floor
 
 	// lastProved is the whole world this instance proved the authority's last, kept
-	// while a hold stands for a join arriving once the held tick has been proved.
+	// while a hold stands, no tick closing, for a join arriving once the held tick has
+	// been proved.
 	lastProved snapshot.SharedCapture
 	haveProved bool
 
@@ -1114,9 +1115,9 @@ func keepNewest[T any](q []T, n int) []T {
 	return append(q[:0], q[len(q)-n:]...)
 }
 
-// StartCorrector runs the guest's apply loop. A tick runs entirely inside one
-// acquisition of the update mutex, so a commit that takes it is between two ticks
-// by construction — which is why this can be its own goroutine.
+// StartCorrector runs the guest's apply loop. A tick runs entirely inside one acquisition
+// of the update mutex, and so does a commit's write, which is then between two ticks by
+// construction — which is why this can be its own goroutine.
 func (c *Corrections) StartCorrector() {
 	c.correctOnce.Do(func() { core.Go(c.correct) })
 }
@@ -1215,6 +1216,9 @@ func (c *Corrections) applyBodies() {
 		}
 		if err != nil {
 			c.tel.Refused.Add(1)
+			if errors.Is(err, errPanicked) {
+				c.wantAnother()
+			}
 			if c.log.On("converge", vlog.LevelDebug) {
 				c.log.Debug("converge", "msg", "correction refused", "error", err.Error())
 			}
@@ -1285,20 +1289,47 @@ func (c *Corrections) drainTransport() { c.inst.DrainOffTick() }
 // it is on its way, so the body waits rather than being refused.
 var errRunAhead = errors.New("correction describes the run after this one")
 
+// errPanicked marks what a peer sent that panicked its reader rather than failing a check.
+var errPanicked = errors.New("panicked its reader")
+
+// refusePanic is deferred over one read of a peer's bytes, from being 0 where they no longer
+// say whose: a panic in it is that input's refusal, said with its stack and left in err as
+// the reader's own error would be.
+func (c *Corrections) refusePanic(what string, from uint32, err *error) {
+	if p := recover(); p != nil {
+		c.log.Error("converge", "msg", what+" panicked its reader", "peer", from,
+			"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		*err = fmt.Errorf("%s %w: %v", what, errPanicked, p)
+	}
+}
+
+// hear takes what a header says of its authority's run and clock, whatever becomes of the
+// index or the body it came with: that authority's word where its term is held and it came
+// on the way up. One that plays on in a run this one saw end was handed the term behind it,
+// and a run only counts up, so its link goes as a stalled one's does (watchStall), for this
+// run to redial into its place; a seat's stays, its holder's to answer for.
+func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
+	u := c.authority
+	if u.awaitsNone() || h.Term != u.Term() || !c.inst.WayUp(from) || !c.inst.HearAuthority(h) || c.inst.Seated() {
+		return
+	}
+	on, holder := from, u.Holder()
+	if u.linked(holder) {
+		on = uint32(holder)
+	}
+	if c.inst.DropParticipant(on) {
+		c.log.Warn("session", "msg", "link closed, its authority playing an earlier game", "peer", on,
+			"authority", uint64(holder), "authority_run", h.Run, "run", c.inst.Position().Run)
+	}
+}
+
 // resolve turns one correction body into a whole capture proved by its own integrity
 // hash, reconstructing a delta against the baseline this instance holds, so a corrupt
 // keyframe or a delta applied to the wrong baseline is refused rather than installed as a
 // world nobody has. One that panics what reads it is refused too, with nothing written
-// here yet, and a whole world asked for.
+// here yet.
 func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			c.log.Error("converge", "msg", "correction body panicked its reader", "peer", r.from,
-				"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
-			c.wantAnother()
-			cap, err = snapshot.SharedCapture{}, fmt.Errorf("correction body panicked its reader: %v", p)
-		}
-	}()
+	defer c.refusePanic("correction body", r.from, &err)
 	kind, full, delta, err := snapshot.DecodeCorrection(r.body)
 	if err != nil {
 		return snapshot.SharedCapture{}, err
@@ -1319,6 +1350,7 @@ func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error
 	if r.from != 0 && !c.inst.WayUp(r.from) {
 		return snapshot.SharedCapture{}, errors.New("correction came on a link that is not the way up")
 	}
+	c.hear(header, r.from)
 	if at := c.followRun(); header.Run != at.Run {
 		if header.Run == at.Run+1 {
 			return snapshot.SharedCapture{}, errRunAhead
@@ -1604,14 +1636,21 @@ func (c *Corrections) ProvedWorld(run, minTick uint64, deadline time.Time) ([]by
 	return nil, 0, fmt.Errorf("no world proved the authority's past tick %d in time", minTick)
 }
 
-// lastProvedLocked is the whole world this instance proved last, if it is at or past
-// tick: what a join is handed once a held session's tick has been proved, the proof
-// having come before the join. Caller MUST hold installedMu.
+// lastProvedLocked is the whole world this instance proved last, if it serves a join at
+// tick: what one is handed once a held session's tick has been proved, the proof having
+// come before the join. Caller MUST hold installedMu.
 func (c *Corrections) lastProvedLocked(tick uint64) (snapshot.SharedCapture, bool) {
-	if !c.haveProved || c.lastProved.Header.Tick < tick {
+	if !c.haveProved || !c.serves(c.lastProved, tick) {
 		return snapshot.SharedCapture{}, false
 	}
 	return c.lastProved, true
+}
+
+// serves reports a proved world a join may be handed for tick: one at or past it, or under
+// a hold here one that says it stood held, however far past the hold's tick this instance
+// ran before it heard of it: the session reaches no further.
+func (c *Corrections) serves(cap snapshot.SharedCapture, tick uint64) bool {
+	return cap.Header.Tick >= tick || cap.Header.Held && c.inst.Held()
 }
 
 // encodeProved reseals a proved world over this instance's cursor cells and encodes it.
@@ -1637,7 +1676,7 @@ func (c *Corrections) offerProved(cap snapshot.SharedCapture) {
 // hold installedMu.
 func (c *Corrections) offerProvedLocked(cap snapshot.SharedCapture) {
 	c.proving = slices.DeleteFunc(c.proving, func(w provedWait) bool {
-		if cap.Header.Tick < w.tick {
+		if !c.serves(cap, w.tick) {
 			return false
 		}
 		w.ch <- cap

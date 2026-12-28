@@ -308,7 +308,7 @@ func TestTheReportReachesTheProbingPeer(t *testing.T) {
 	mesh := NewMesh(testConfig())
 	mesh.Link(1, 2)
 	host, guest := mesh.Node(1), mesh.Node(2)
-	guest.SetLinkReport(LinkReport{LagTicks: 5, Magnitude: 12, CursorX: 30, CursorY: 9, HasCursor: true})
+	guest.SetLinkReport(LinkReport{Tick: 500, LagTicks: 5, Magnitude: 12, CursorX: 30, CursorY: 9, HasCursor: true})
 
 	buf := make([]Inbound, 16)
 	for range 20 {
@@ -316,8 +316,8 @@ func TestTheReportReachesTheProbingPeer(t *testing.T) {
 		guest.Drain(buf)
 	}
 	m := host.LinkMetric(2)
-	if m.LagTicks != 5 || m.Magnitude != 12 {
-		t.Fatalf("the host read lag %d magnitude %d from the guest", m.LagTicks, m.Magnitude)
+	if m.Tick != 500 || m.LagTicks != 5 || m.Magnitude != 12 {
+		t.Fatalf("the host read tick %d lag %d magnitude %d from the guest", m.Tick, m.LagTicks, m.Magnitude)
 	}
 	if !m.Interest.Valid || m.Interest.X != 30 || m.Interest.Y != 9 {
 		t.Fatalf("the host read interest %+v", m.Interest)

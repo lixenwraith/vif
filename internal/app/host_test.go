@@ -360,6 +360,129 @@ func TestAJoinThroughARelayLandsInAHeldSessionHeld(t *testing.T) {
 	}
 }
 
+// relayPastItsHold is a host and a relay whose hold reached the relay a tick past the one the
+// host holds at, that tick proved there, with no loop ticking either and the relay's address.
+func relayPastItsHold(t *testing.T) (host, relay *App, relayAddr string, at event.Stamp) {
+	t.Helper()
+	host = mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	t.Cleanup(host.Close)
+	tickUntilCursor(t, host)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	stopHost := tickInBackground(host)
+	defer stopHost()
+	relayAddr = freeAddress(t)
+	relay, _ = mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight,
+		func(c *Config) { c.Membership.RelayAddress = relayAddr })
+	stopHost()
+	waitForRosterPair(t, host, relay)
+	waitListening(t, relayAddr)
+	alignTicks(t, host, relay)
+
+	const beside = 2 * parameter.NetworkBarrierDelayTicks
+	for i := range beside + 2 + int(statOf(host, "network.barrier_delay_ticks")) {
+		inject(t, relay, intentMotion(input.MotionLeft, 1)) // one is due at every tick, the one past the hold too
+		if i < beside {
+			host.Tick(1)
+		}
+		relay.Tick(1)
+	}
+	mode.ExecuteCommand(host.Context(), "pause")
+	host.Settle()
+	waitUntil(t, func() bool {
+		host.Tick(1)
+		relay.ApplyPendingCorrections() // which takes no tick
+		return host.ctx.TimeCtl.Held() && relay.ctx.TimeCtl.Held()
+	}, "the session held")
+	at = host.Position()
+	if got := relay.Position().Tick; got != at.Tick+1 {
+		t.Fatalf("the hold found the relay at tick %d and stands at %d, want it a tick past", got, at.Tick)
+	}
+	if err := host.corrections.PublishDue(); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		host.Tick(1)
+		relay.Tick(1)
+		_, tick, err := relay.corrections.ProvedWorld(at.Run, at.Tick, time.Now())
+		return err == nil && tick == at.Tick
+	}, "the relay proving the held tick")
+	return host, relay, relayAddr, at
+}
+
+// TestAJoinThroughARelayPastTheHeldTickLandsAtIt: a hold that reaches a relay late finds it
+// a tick past its host. The join it takes lands at the held tick all the same, where the
+// session stands, and hears what the relay has applied past it: once the host goes on the
+// relay's own move applies there as at the host, no correction having come.
+func TestAJoinThroughARelayPastTheHeldTickLandsAtIt(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host, relay, relayAddr, at := relayPastItsHold(t)
+	stopHost := tickInBackground(host)
+	defer stopHost()
+	stopRelay := tickInBackground(relay)
+	defer stopRelay()
+	person, _ := mustSocketJoiner(t, relayAddr, fixtureSeed, BotWidth, BotHeight)
+	stopHost()
+	stopRelay()
+	if got := person.Position(); !person.ctx.TimeCtl.Held() || got.Tick != at.Tick || host.Position().Tick != at.Tick {
+		t.Fatalf("the joiner holds %v at tick %d and the host stands at %d, want both held at %d",
+			person.ctx.TimeCtl.Held(), got.Tick, host.Position().Tick, at.Tick)
+	}
+
+	mode.ExecuteCommand(host.Context(), "pause off")
+	host.Settle()
+	moved := cursorOf(t, host, relay.membership.LocalParticipant())
+	stood := cursorPosition(host, moved)
+	host.Tick(1)
+	waitUntil(t, func() bool {
+		relay.ApplyPendingCorrections() // which passes the host's epoch down
+		person.Tick(1)
+		return person.Position().Tick > at.Tick
+	}, "the joiner resumed")
+	alignTicks(t, host, person)
+	if h, p := cursorPosition(host, moved), cursorPosition(person, moved); h == stood || p != h {
+		t.Fatalf("the relay's cursor went from %v to %v on the host and %v on the joiner, want its move on both", stood, h, p)
+	}
+}
+
+// TestAJoinWaitsForARelayToHearItsHostWentOn: a relay past the held tick reads as held until
+// its host is past it too, and has no world for a join of a session that went on meanwhile.
+// The join waits for the relay's next proof on its one dial.
+func TestAJoinWaitsForARelayToHearItsHostWentOn(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host, relay, relayAddr, at := relayPastItsHold(t)
+	mode.ExecuteCommand(host.Context(), "pause off")
+	host.Settle()
+	host.Tick(1)
+	relay.ApplyPendingCorrections()
+	if host.Position().Tick != at.Tick+1 || !relay.ctx.TimeCtl.Held() {
+		t.Fatalf("the host stands at %+v and its relay holds %v, want one gone on and the other held", host.Position(), relay.ctx.TimeCtl.Held())
+	}
+	type joined struct {
+		a   *App
+		err error
+	}
+	done := make(chan joined, 1)
+	go func() {
+		rc := runConfig{Config: Config{Mode: ModeHeadless, Width: BotWidth, Height: BotHeight, Membership: Membership{JoinAddress: relayAddr}}}
+		rc.wiring.scriptedSession = true
+		a, err := newScriptApp(rc, joinDeadline(socketWait))
+		done <- joined{a, err}
+	}()
+	for end := time.Now().Add(time.Second); len(done) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) { // [wall] for the dial to reach the gate
+		host.ApplyPendingCorrections()
+		relay.ApplyPendingCorrections()
+	}
+	defer tickInBackground(host)()
+	defer tickInBackground(relay)()
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("a join as the relay's host went on: %v", got.err)
+	}
+	got.a.Close()
+}
+
 // TestAReconnectIsTheSameJoin asserts there is no fourth join mechanism: a dropped
 // participant leaves a Wraith in its slot, and what comes back is an ordinary dial,
 // which the full session admits once that Wraith gives up its place. The join runs
@@ -1501,16 +1624,18 @@ func TestAHoldStopsEveryParticipantAtOneTick(t *testing.T) {
 }
 
 // TestAHoldComeLateLandsWhereItsGuestStands: a guest a tick ahead of its host takes
-// the hold as its crossing lands, and one the held round carries to the hold takes
-// it there, so neither runs a tick more and each keeps that round's proof.
+// the hold as its crossing lands, or as the held round says it where that was lost, and
+// one the held round carries to the hold takes it there, so none runs a tick more and
+// each keeps that round's proof.
 func TestAHoldComeLateLandsWhereItsGuestStands(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name  string
-		ahead bool
+		name        string
+		ahead, lost bool
 	}{
-		{"at the hold's tick before its host", true},
-		{"behind the hold by more than a correction waits for", false},
+		{"at the hold's tick before its host", true, false},
+		{"there with the hold's crossing lost", true, true},
+		{"behind the hold by more than a correction waits for", false, false},
 	} {
 		apps := meshSession(t, 0xA1A8, 2, [][2]int{{1, 2}})
 		localCursors(t, apps)
@@ -1525,6 +1650,11 @@ func TestAHoldComeLateLandsWhereItsGuestStands(t *testing.T) {
 		}
 		mode.ExecuteCommand(host.Context(), "pause")
 		host.Settle()
+		if tt.lost {
+			transportOf(t, guest).SetShape(link.LinkShape{LossEvery: 1})
+			host.Tick(1)
+			transportOf(t, guest).SetShape(link.LinkShape{})
+		}
 		for range parameter.NetworkBarrierMaxDelayTicks + 2 {
 			host.Tick(1)
 		}
@@ -1594,6 +1724,107 @@ func TestAGuestFollowsItsHostIntoTheNextGame(t *testing.T) {
 		alignTicks(t, host, guest) // the guest's game began a tick or two after its host's
 		want := deliverCorrection(t, host, []*App{guest}, func() { tickAll(apps) })
 		assertCorrected(t, want, guest, "the guest that followed its host's new game")
+	}
+}
+
+// TestAGuestThatLostWhatCrossedOnceHearsItFromItsHostsHeader: a hold, a rate and a game's
+// end cross once and are in no world, so the guest whose link loses that epoch takes them
+// from its host's next index or body: it stands held till its host goes on, plays at the
+// rate, and waits in the game that waits for its host's press, in that game's own world.
+func TestAGuestThatLostWhatCrossedOnceHearsItFromItsHostsHeader(t *testing.T) {
+	t.Parallel()
+	waits := func(host, guest *App) bool {
+		h, g := host.Position(), guest.Position()
+		return guest.ctx.TimeCtl.Holds(engine.HoldStart) && g.Run == h.Run && g.Tick == h.Tick
+	}
+	frozen := mustHeadless(t, 0xA1AD, 80, 24)
+	defer frozen.Close()
+	if frozen.ctx.HoldAs(engine.HoldFreeze); mustCaptureShared(t, frozen).Header.Held {
+		t.Error("a header says a hold a run takes for itself while its host changes")
+	}
+	for _, tc := range []struct {
+		name   string
+		does   []string // what the host does, a line at a time, its guest hearing none of it
+		stands func(host, guest *App) bool
+	}{
+		{"a hold", []string{"pause"}, func(host, guest *App) bool {
+			return host.ctx.TimeCtl.Held() && guest.ctx.TimeCtl.Held()
+		}},
+		{"a rate", []string{"speed 2"}, func(host, guest *App) bool {
+			return host.ctx.TimeCtl.Scale() == engine.TimeScale{Num: 2, Den: 1} && guest.ctx.TimeCtl.Scale() == host.ctx.TimeCtl.Scale()
+		}},
+		{"a waiting game", []string{"wait on", "n"}, waits},
+		{"a waiting game, from a hold", []string{"pause", "wait on", "n"}, waits},
+	} {
+		apps := meshSession(t, 0xA1AD, 2, [][2]int{{1, 2}})
+		localCursors(t, apps)
+		host, guest := apps[0], apps[1]
+		step := func(n int) {
+			for range n {
+				host.Tick(1)
+				if err := host.corrections.PublishDue(); err != nil {
+					t.Fatalf("%s: publish: %v", tc.name, err)
+				}
+				guest.Tick(1)
+				guest.ApplyPendingCorrections()
+			}
+		}
+		step(20)
+		transportOf(t, guest).SetShape(link.LinkShape{LossEvery: 1})
+		for i, line := range tc.does {
+			mode.ExecuteCommand(host.Context(), line)
+			host.Settle()
+			host.Tick(1) // the epoch that carries it, which the guest's link loses
+			if i < len(tc.does)-1 {
+				host.Tick(parameter.NetworkBarrierMaxDelayTicks + 2) // and lands before the next
+			}
+		}
+		transportOf(t, guest).SetShape(link.LinkShape{})
+		if tc.stands(host, guest) {
+			t.Fatalf("%s: the guest's link lost nothing", tc.name)
+		}
+		if step(parameter.SnapshotFloorKeyframeTicks); !tc.stands(host, guest) {
+			t.Fatalf("%s: the host holds %v at %+v, %sx, and its guest %v at %+v, %sx", tc.name,
+				host.ctx.TimeCtl.Held(), host.Position(), host.ctx.TimeCtl.Scale(), guest.ctx.TimeCtl.Held(), guest.Position(), guest.ctx.TimeCtl.Scale())
+		}
+		if host.ctx.TimeCtl.Holds(engine.HoldStart) {
+			assertMeshParity(t, apps, 0) // the world that came ahead of the guest's own reset
+			startPress(host)
+		} else if host.ctx.TimeCtl.Held() {
+			mode.ExecuteCommand(host.Context(), "pause off")
+			host.Settle()
+		}
+		if step(parameter.NetworkBarrierDelayTicks); host.ctx.TimeCtl.Held() || guest.ctx.TimeCtl.Held() {
+			t.Fatalf("%s: after its host went on the guest holds %v", tc.name, guest.ctx.TimeCtl.Held())
+		}
+		alignTicks(t, host, guest)
+		want := deliverCorrection(t, host, []*App{guest}, func() { tickAll(apps) })
+		assertCorrected(t, want, guest, "the guest that lost "+tc.name)
+	}
+}
+
+// TestAGuestAGameAheadRedialsIntoItsHostsGame: a host that took the session over before the
+// reset reached it plays on in the game its guest saw end, and a game only counts up: past
+// the ticks a reset may still be on its way the guest's run closes its link and dials back
+// into its own place, in its host's game.
+func TestAGuestAGameAheadRedialsIntoItsHostsGame(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host, guest, _ := guestOfAHost(t, AuthorityMigrate)
+	t.Cleanup(tickInBackground(host))
+	id := guest.membership.LocalParticipant()
+	halfReset(guest, true) // as the host it lost had it, which waits at its first tick
+	t.Cleanup(tickInBackground(guest))
+	var req *restartRequest
+	for deadline := time.Now().Add(socketWait); req == nil && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		req = guest.restart.Load()
+	}
+	if req == nil || req.Dialed == nil {
+		t.Fatalf("a guest a game ahead of its host, at %+v beside %+v, was not dialed back in: %+v", guest.Position(), host.Position(), req)
+	}
+	defer req.Dialed.Abandon(errors.New("the test is over"))
+	if o := req.Dialed.Offer(); uint32(o.Assigned) != id || o.Anchor.Anchor.Run != host.Position().Run {
+		t.Fatalf("the guest was dialed into game %d as participant %d, want its host's %d as %d",
+			o.Anchor.Anchor.Run, o.Assigned, host.Position().Run, id)
 	}
 }
 

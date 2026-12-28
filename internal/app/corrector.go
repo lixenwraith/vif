@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -13,7 +14,8 @@ import (
 // answered by the membership, the scribe and the run's own configuration.
 type correctionRun struct{ a *App }
 
-func (r correctionRun) Position() event.Stamp { return r.a.Position() }
+func (r correctionRun) Position() event.Stamp      { return r.a.Position() }
+func (r correctionRun) Clock() *engine.TimeControl { return r.a.ctx.TimeCtl }
 func (r correctionRun) AuthorityStamp() (network.AuthorityTerm, uint32) {
 	return r.a.membership.AuthorityStamp()
 }
@@ -73,14 +75,13 @@ func (a *App) newStagingApp(cap snapshot.SharedCapture) (*App, error) {
 	} else {
 		cfg.MapWidth, cfg.MapHeight = a.cfg.MapWidth, a.cfg.MapHeight
 	}
-	// CropOnResize is not in the capture: it decides how *this* instance answers a
-	// resize, which a staging world never receives. It is copied from the live
-	// world rather than from the flag so the staging world reports the same context
-	// record, which is what a comparison against it is for.
-	a.world.RunSafe(func() { cfg.CropOnResize = a.world.Resources.Config.CropOnResize })
-	// A live run owns the terminal; the staging world only needs a viewport large
-	// enough to hold the latched map, which is what the live instance already runs.
-	cfg.Width, cfg.Height = a.ctx.Width, a.ctx.Height
+	// CropOnResize is not in the capture: it decides how this instance answers a resize,
+	// which a staging world never receives, and is copied so a comparison reads one context
+	// record. The viewport need only hold the latched map, as the live instance's does.
+	a.world.RunSafe(func() {
+		cfg.CropOnResize = a.world.Resources.Config.CropOnResize
+		cfg.Width, cfg.Height = a.ctx.Width, a.ctx.Height
+	})
 	staging, err := newDriven(runConfig{Config: cfg, wiring: wiring{log: vlog.NewLog("staging"), keys: a.keys}})
 	if err == nil {
 		staging.world.Project()

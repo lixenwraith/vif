@@ -45,12 +45,13 @@ type Corrector struct {
 	stagedFor stagingKey
 }
 
-// Run is what the glue reads of the run beyond its world: where the run stands,
-// whose authority a capture is read under, which session it is in, the journal it
+// Run is what the glue reads of the run beyond its world: where the run stands and by
+// which clock, whose authority a capture is read under, which session it is in, the journal it
 // reports a lost world to, and the second world a capture resolves into, which only
 // the run can build from its own configuration.
 type Run interface {
 	Position() event.Stamp
+	Clock() *engine.TimeControl
 	AuthorityStamp() (network.AuthorityTerm, uint32)
 	SessionAnchorFields(event.JournalAnchor) []AnchorField
 	AssignedParticipant() uint32
@@ -135,8 +136,11 @@ func (c *Corrector) AdoptAuthority(h snapshot.CaptureHeader) {
 		if c.run.Position().Run != h.Run {
 			return
 		}
-		c.adoptSnapshotBarrierLocked(h)
-		c.confirmPredictionsLocked(h.Tick, c.world)
+		if settled := c.adoptSnapshotBarrierLocked(h); settled != 0 { // off a header ahead of the clock
+			at, j := c.run.Position(), c.world.Resources.Event.Queue.Journal()
+			j.Capture(event.JournalCapture{JSeq: j.Mark(), Run: at.Run, Tick: at.Tick, Boundary: at.Boundary, Settled: settled})
+		}
+		c.confirmPredictionsLocked(h.Tick)
 		c.telemetry.InstallTick.Store(int64(h.Tick))
 	})
 }

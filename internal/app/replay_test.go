@@ -903,6 +903,69 @@ func TestASessionJournalsMidRunOnEitherSide(t *testing.T) {
 	replayMatches(t, guestRec, guestWant, guestSurface)
 }
 
+// TestAReplaySettlesThePlacementsItsRunsInstallDid: a guest whose own moves its host
+// applied ahead of its clock settles them as it takes the host's world, written or held
+// already, and its replay, with no barrier to find them on, at the same place: at every
+// tick the two have as many outstanding, and see the local cursor at one cell.
+func TestAReplaySettlesThePlacementsItsRunsInstallDid(t *testing.T) {
+	t.Parallel()
+	for name, take := range map[string]func(*App, snapshot.SharedCapture) error{
+		"written": func(a *App, cap snapshot.SharedCapture) error {
+			staged, err := a.StageShared(cap)
+			if err != nil {
+				return err
+			}
+			return staged.Commit()
+		},
+		"held already": func(a *App, cap snapshot.SharedCapture) error {
+			a.glue.AdoptAuthority(cap.Header)
+			return nil
+		},
+	} {
+		apps := meshSession(t, fixtureSeed, 2, [][2]int{{1, 2}})
+		localCursors(t, apps)
+		host, guest := apps[0], apps[1]
+		rec, want := journal.NewCapture(), map[event.Stamp][]string{}
+		depth := func(a *App) (n int) {
+			a.World().RunSafe(func() { n = a.World().Resources.Player.PredictedDepth() })
+			return n
+		}
+		surface := func(a *App) []string {
+			cell, _ := localCell(a)
+			return append(guestSurface(a), fmt.Sprintf("predicted=%d cell=%v", depth(a), cell))
+		}
+		play := func(ticks int) {
+			for range ticks {
+				tickAll(apps)
+				p := guest.Position()
+				want[event.Stamp{Run: p.Run, Tick: p.Tick}] = surface(guest)
+			}
+		}
+		play(20)
+		guest.cfg.JournalSink = rec
+		if _, err := guest.scribe.OpenJournal(); err != nil {
+			t.Fatalf("open: %v", err)
+		}
+		play(20)
+		// Away and back where it stood, in an epoch the host has as it runs past their tick
+		inject(t, guest, intentMotion(input.MotionRight, 1), intentMotion(input.MotionLeft, 1))
+		guest.Tick(1)
+		host.Tick(2 * parameter.NetworkBarrierMaxDelayTicks)
+		inject(t, guest, intentMotion(input.MotionRight, 1)) // which the host has yet to hear of
+		before := depth(guest)
+		if err := take(guest, mustCaptureShared(t, host)); err != nil {
+			t.Fatalf("a world %s: %v", name, err)
+		}
+		if after := depth(guest); before != 3 || after != 1 {
+			t.Fatalf("a world %s left %d of the guest's %d placements outstanding, want 1 of 3", name, after, before)
+		}
+		play(60)
+		guest.World().RunSafe(func() { _ = guest.scribe.StopJournalLocked(-1) })
+		guest.scribe.ServeJournal()
+		replayMatches(t, rec, want, surface)
+	}
+}
+
 // TestAJournalReplaysAcrossALeave: leaving writes the world as opening a session does
 // and removes those left behind in the settle after it, so the journal of a guest, or
 // of a host whose bot leaves and is seated again, open across its leave replays to

@@ -61,6 +61,7 @@ type captureFields struct {
 	Participant uint32 `json:"participant"`
 	Authority   uint32 `json:"authority"`
 	Barrier     bool   `json:"barrier"`
+	Settled     uint64 `json:"settled"`
 	Body        []byte `json:"body"` // base64, which encoding/json decodes into []byte
 	Opens       bool   `json:"opens"`
 	Mode        uint64 `json:"mode"`
@@ -249,7 +250,7 @@ func decodeCapture(raw json.RawMessage) (event.JournalCapture, error) {
 	}
 	c := event.JournalCapture{
 		JSeq: f.JSeq, CSeq: f.CSeq, Run: f.Run, Tick: f.Tick, Boundary: f.Boundary,
-		Participant: f.Participant, Authority: f.Authority, Barrier: f.Barrier, Body: f.Body,
+		Participant: f.Participant, Authority: f.Authority, Barrier: f.Barrier, Settled: f.Settled, Body: f.Body,
 		Opens: f.Opens, Mode: core.GameMode(f.Mode), Held: f.Held, Start: f.Start, Slot: uint8(f.Slot), Own: f.Own,
 	}
 	if f.Off != "" {

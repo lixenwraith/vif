@@ -1504,21 +1504,6 @@ the entry until the next list, and its list has a candidate more than the others
 that identity is seated again with no port. Closes with the holder's last list sent to
 whoever comes behind a relay or links to the holder.
 
-### Judge a stalled relay by its own tick
-
-- Priority: P3
-- Status: backlog
-- Affected files: `pkg/network/probe.go` (`LinkReport.Tick`), `pkg/linkpace` (`Sample`,
-  `Metrics`), `internal/converge/authority.go` (`watchStall`)
-- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
-
-A person behind a relay whose loop stalls closes that relay's link a silence window past
-its floor, and so, at the same tick, does everyone further behind it, each its own live
-relay's: no wait orders them, since none knows how deep it stands. Each takes another path
-or walks, a link that was sound cut. A probe's echo carries the far end's tick already:
-kept in the link's metrics, it has a guest close a relay's link only where that relay's
-own tick stood still, and the longer wait can go.
-
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3
@@ -1553,6 +1538,9 @@ behind. What those rules leave:
   nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
   this one, the one above, and one whose relay moved to a later term, which an epoch
   tells of in play and the fuzz sends none of (`FuzzAWalkEndsWithOneHostAGroup`).
+- **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
+  with no way to that host itself, has no door to redial once it closes that relay's link
+  (`Membership.redial`), and goes on alone after its walk.
 
 What would close the first: the first rule below, kept to a hold, the door reading as
 departing a person carried on a link that is (`Carrier`).
@@ -1632,28 +1620,6 @@ door; until then a page's `-host` is refused (`config.ErrBrowserHosting`). Wasm
 runs host work about 3.9x slower than a native core: `fighter` with eight
 participants takes under half the page's thread and `td` does not fit, so the
 authority belongs in a Worker of its own.
-
-### Project a correction outside the live lock
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/corrector/snapshot_stage.go` (`Commit`),
-  `replay_suffix.go` (`feedProjectionLocked`), `internal/system/network.go`
-  (`RetainedAfter`, `LocalReplaySuffix`)
-- Guide: [Netcode design](netcode-design.md#less-work-under-the-live-lock)
-
-The live lock still holds an install's projection: each projected tick adds a
-simulation tick, 2.6 ms at td, so a repair 16 ticks behind holds it past 45 ms.
-Moving it out: project to the live tick off the lock, then under it feed
-what the barrier retained since the first feed, project the ticks the live world
-advanced meanwhile, and write. Any out-of-lock or incremental design must keep
-[Multi-player](multi-player.md) §3.3: fence membership, pending barrier crossings
-not fed, the ledger settled before projection, the journal's place and mark, and no
-live tick between the final projection and the write; the second feed needs a
-retention watermark the barrier does not keep, since `RetainedAfter` and
-`LocalReplaySuffix` select by the capture's tick and fences and would feed the first
-feed's records again. WASM gains scheduling time, not
-parallel CPU.
 
 ### Offer lixen.com games on the start screen
 
@@ -1957,80 +1923,6 @@ press, and god mode multiplies the actions. Compare the two clients'
 `network.sent_epoch_bytes`, `network.sent_sync_bytes` and `network.crossings_sent`
 over one window, and `network.pace_late_ticks` for a client the OS throttles.
 
-### Land a joining seat inside its pace band
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go`
-  (`ResumeJoinedSession`), `internal/app/script.go` (`drive`),
-  `internal/converge/correction.go` (`ProvedWorld`)
-- Guide: [Multi-player §3.5](multi-player.md#35-command-frames-the-commit-and-pacing),
-  [§3.6](multi-player.md#36-holding-a-session)
-
-A join's catch-up runs the joiner to the newest epoch it heard and its first tick
-follows at once, so a seat in its holder's process stands a tick ahead of it nine
-samples in ten, the late edge of its band, where its pace rests: an authority
-crossing reaches it with what the join took as its whole margin. Over 3 s on an
-idle machine `network.barrier_late` read 2 to 12, a correction each. A hold that
-late lands between ticks (§3.6), but a guest that ran a whole tick further stands
-past its host, and a relay there refuses every join for the hold's length
-(`ProvedWorld` waits for a proof at its own tick). What would close it: the
-joiner's first tick waits part of an interval, or the catch-up stops a tick short,
-read over the divergence harness's four shapes and a socket seat's
-`network.barrier_late`; and a held relay serves the proof it holds.
-
-### Pace a watched bot or script as its headless run is
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/play.go` (`player.advance`)
-- Guide: [Multiplayer §3.5](multi-player.md#35-command-frames-the-commit-and-pacing)
-
-A bot or a script under `-watch` that joined a session plays the wall time since its
-last frame and never takes the trim or the step its clock owes its host
-(`Scheduler.TakePace`), so whatever distance a stall leaves between them stands. Closed
-by `advance` taking both as `drive` does, with a test that a watched guest owing 50
-ticks stands them out.
-
-### Settle a replay's placements as its run's install did
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network.go` (`AdoptSnapshot`),
-  `internal/app/replay.go` (`replayTarget.Install`), `internal/engine/resource.go`
-  (`PlayerResource.Reconcile`), `internal/event/journal.go` (`JournalCapture`)
-- Guide: [Multi-player §3.3](multi-player.md#33-projection),
-  [Logging: Written worlds and notes](logging-and-diagnostics.md#written-worlds-and-notes)
-
-A run settles its D-18 queue when a world it installs already contains placements
-it had in flight (`AdoptSnapshot` reconciles one prediction for each own move it
-prunes). No record says so, and a replay has no barrier to prune, so its queue
-keeps them: from that tick its view record's `predicted` depth differs, and with it
-the cell the camera and a shot from the local cursor read. It takes a guest behind
-its host with moves in flight, which a correction then carries forward: a newcomer
-joined under a hold whose host ran 80 ticks before its first tick diverged in 6 of
-6 runs. What would close it: the install's record carries how many placements it
-settled, or the settle is journaled as a note, and `replayTarget.Install`
-reconciles as many; a new field of the record bumps `event.JournalSchema`.
-
-### Let the selective-apply test see an adopted owner-authored cell
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/migration_test.go`
-- Guide: [Domain design D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer)
-
-`TestSelectiveApplyKeepsItsExclusionsAcrossAHandoffAndARelay` lowers the
-follower's energy so a correction adopting it would show, but owner sync hands
-the successor the new value first and the receiver compares its tick-close
-capture, so no correction carries a differing cell: the test stays green with
-every D-13 guard off at once (`applyShard`'s owner check, the encoder's
-exclusion, both owner-authored cursor sets, `RebindCursorRoster`'s restore).
-Change the follower's cell with no tick before the correction and assert the
-successor's mirror differs first, as `TestCorrectionKeepsTheReceiversOwnCursorState`
-does on a direct link, and show under `go test -overlay` that the test then fails
-with each guard off.
-
 ### Compare the first index after a gap at its own tick
 
 - Priority: P3
@@ -2047,16 +1939,33 @@ took four installs. What leaves one has to spare an index ahead of the clock, wh
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
 
-### Pin the netcode rules only examples hold
+### Refuse an index or an unserved notice that panics its reader
 
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/divergence_test.go`
-- Guide: [Multiplayer §9](multi-player.md#9-verification),
-  [Netcode design §3.5](netcode-design.md#35-the-divergence-harness)
+- Priority: P3
+- Status: needs decision
+- Affected files: `internal/converge/selective.go` (`ReceiveSelective`, `answerNewest`,
+  `answerManifest`), `internal/converge/relay.go` (`applyUnserved`)
+- Guide: [Netcode design §2](netcode-design.md#2-the-correction-pipeline)
 
-The divergence harness asserts nothing, so a shape that lands its commits later is
-only read by whoever runs it. Owed: each shape's late commits held to a bound.
+A request, a repair, a body and a capture that panic their reader are refused
+(`Corrections.refusePanic`). An index and an unserved notice, which a guest reads off its
+way up, are decoded with no such net, an index under the world lock as it arrives. Whether
+they take one is the choice: closed by `refusePanic` round each decode and round
+`CompareRequest`, each ending in the refusal it has.
+
+### Start a returned participant's windows over where an install passes its arrival
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/system/network.go` (`passArrivalLocked`, `addParticipant`)
+- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
+
+An arrival that applies clears what its identity's last run left in the epoch and sequence
+windows. A guest carried past another's departure and arrival by one install applies
+neither, so a run come back in a new process, which numbers from one, reads there as
+repeats until it passes the last run's sequence, and only corrections show what it does.
+Closed by clearing the windows as the arrival is passed, those of its crossings already
+scheduled admitted again.
 
 ### Run the fuzz targets and the divergence gate in CI
 
@@ -2066,8 +1975,8 @@ only read by whoever runs it. Owed: each shape's late commits held to a bound.
 
 CI runs each fuzz target's seeds and never `-fuzz`, keeps no corpus, and runs
 neither the divergence harness (`VIF_DIVERGENCE`) nor the netem gate. Owed: a short
-`-fuzz` pass a target on a schedule with its corpus kept, and the harness once it
-asserts ([above](#pin-the-netcode-rules-only-examples-hold)).
+`-fuzz` pass a target on a schedule with its corpus kept, and the harness, which holds
+its late counts to a bound.
 
 ### Move the netcode out of the network system, then split what stays
 
@@ -2095,42 +2004,6 @@ to the system whose `Name` it declares (`declaredName`), so it must first credit
 file by its methods' receiver, or each new file is an unchecked helper that
 `TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
 the file, so they wait for a pause between waves of netcode work.
-
-### Carry what no capture holds to a guest that lost its frame
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network.go` (`leaveRun`, `snapshotContainsLocked`),
-  `internal/snapshot/capture.go` (`CaptureHeader`), `internal/converge/correction.go`
-  (`resolve`)
-- Guide: [Multi-player §3.2](multi-player.md#32-the-capture-boundary),
-  [§3.6](multi-player.md#36-holding-a-session)
-
-A hold, a rate and a run's end are in no capture, so a guest that loses the frame
-carrying one hears of it from nothing else. A run's end it takes from its
-authority's first epoch of the next (`leaveRun`); three cases stay open:
-- a new game that waits for its host's press sends no epoch, so a guest the reset
-  never reached plays the old game on until the press, then starts unheld;
-- a run only counts up, so a guest a run ahead of its authority, a successor having
-  taken the term before the reset reached it, refuses all that authority sends;
-- a lost hold lasts until its host resumes, and a lost rate until the next one.
-
-What would close them: the capture header carries the hold, its kind and the rate
-beside the run, an install adopts them, and a whole world naming another run is
-taken as a join's is; the header's new fields bump `snapshot.Schema` and
-`ProtocolVersion`.
-
-### Lay services-and-networking's tables out for a terminal
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `doc/services-and-networking.md`
-
-Twelve Markdown tables remain (§1, §3 twice, §6, §7, §7.2, §8 three times, §8's
-succession messages, §12, §14), several with paragraph-long cells, which a terminal
-shows as their source. Owed: nested lists where a table does not fit, and §8's three
-byte layouts in fenced blocks with aligned columns, per AGENTS-COMMON.md's Docs
-rules.
 
 ## Session membership
 
@@ -2682,6 +2555,26 @@ fuse composites. A player mechanic would cross the Shared outcome as a bus artif
 naming the composites and the target's landing, barrier-bound since it retires
 Shared entities; a program's request would push the request Shared, as a region's
 does.
+
+### Bound how often a participant lands a pair's swarm
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/system/fuse.go` (`landsFusion`, `spend`),
+  `internal/system/swarm.go`, `internal/event/payload.go` (`SpeciesLandRequestPayload`)
+- Guide: [D-16](domain-design.md#d-16--shared-triggers-elect-one-causal-player),
+  [Multi-player §2](multi-player.md#2-current-contract)
+
+A crossed swarm is taken from any participant that plays, up to its share of a tick
+(`NetworkScheduledPerTick`), where its drains fuse `DrainMaxCount`/2 pairs at once and as
+many again only once new ones have materialized. No Shared state says how many it landed:
+its heat is its own to write and may be gone since the pair fused, a standing swarm names
+no one, and an election is a sweep's. What would close it: the payload names its sender's
+cursor, read as the crossing's `actor`, and the landing's handler adds a pair's share of a
+drain's materialize to that cursor's `TimerCooldown`, which nothing arms on one; a landing
+past what `NetworkApplyHorizonTicks` can gather is refused, by the rule and again by the
+handler, since a tick's crossings are all judged before the first is handled. `spend` then
+knows whose election a landing used. A wire change.
 
 ## Environment
 
