@@ -2751,7 +2751,7 @@ func TestASessionCommandIsGatedByTheRoleARunHolds(t *testing.T) {
 		{"solo", func() *App { return ticking(mustHeadless(t, 0x3101, BotWidth, BotHeight)) },
 			"", "", "in no session", "Solo run"},
 		{"solo with its bots", func() *App { return withBot(ticking(mustHeadless(t, 0x3102, BotWidth, BotHeight))) },
-			"", "", "only its own bots", "Session hosting, "},
+			"", "", "only its own bots", "Session of its own, no door open (:host <addr> opens it), "},
 		{"hosting", func() *App { return host },
 			"already in a session", "already hosting", "", "Session hosting 127.0.0.1:"},
 		{"hosting with its bots", func() *App { return withBot(hosting(ticking(mustHeadless(t, 0x3103, BotWidth, BotHeight)))) },
@@ -3226,6 +3226,9 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	relay.World().RunSafe(func() { joinErr = relay.ctx.SessionCtl.JoinError() })
 	if joinErr == nil || !strings.Contains(joinErr.Error(), "already in a session") {
 		t.Fatalf("with the person it kept on the way back, the relay takes :join %v; want it refused", joinErr)
+	}
+	if line, want := relay.SessionSummary(), "Session of its own with the players it relays, no door open to others (:host <addr> opens it), "; !strings.HasPrefix(line, want) {
+		t.Fatalf(":session on the relay reads %q; want it to open %q", line, want)
 	}
 
 	var req *restartRequest

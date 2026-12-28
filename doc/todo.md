@@ -2309,9 +2309,8 @@ port runs (`openSessionLocked`, after the port starts).
 A fork, a `:leave` and a dropped player go on in a session with no door, which
 shows no badge and keeps the places §5.5 says. What the run says of itself is
 still off:
-- `:session` reads `Session hosting` there, in a browser too, which cannot host,
-  and a run frozen for a redial or a walk reads "continuing locally from the last
-  authoritative state".
+- A run frozen for a redial or a walk reads "continuing locally from the last
+  authoritative state" in `:session`.
 - A relayed person cut off from its relay is told "Host connection lost", though
   its host may be alive, and reads `Net: down` for 10 s and then nothing while it
   redials the relay and walks.

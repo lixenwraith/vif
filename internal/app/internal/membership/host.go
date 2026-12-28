@@ -1544,11 +1544,21 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	// A guest that took the term over hosts at the address it declared, which its
 	// session dials, not the one it dialed. A harness binds no address, so the word
 	// stands alone rather than trailing a blank.
+	role := m.sessionRoleLocked()
 	where, addr := "hosting", cmp.Or(m.cfg.HostAddress, m.reach.DeclaredAddr())
-	if m.sessionRoleLocked().joined() {
+	switch {
+	case role.joined():
 		where, addr = "joined", ""
 		if shown {
 			addr = joinedLink(m.cfg.JoinAddress, m.cfg.SessionName)
+		}
+	case role == roleSeats || role == roleKept:
+		where, addr = "of its own, no door open", ""
+		if role == roleKept {
+			where = "of its own with the players it relays, no door open to others"
+		}
+		if config.SocketNetwork {
+			where += " (:host <addr> opens it)"
 		}
 	}
 	if addr != "" {
@@ -1563,10 +1573,10 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 		where += ", routed" + routed + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
 	}
 	m.tunnelMu.Unlock()
-	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !m.sessionRoleLocked().joined() {
+	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !role.joined() {
 		where += " (certificate " + fp + ")"
 	}
-	if m.cfg.Passphrase != "" && !m.sessionRoleLocked().joined() {
+	if m.cfg.Passphrase != "" && !role.joined() {
 		phrase := "set"
 		if shown {
 			phrase = m.cfg.Passphrase

@@ -1623,9 +1623,9 @@ between, the run's loop serves the leave, so no other command interleaves:
 
 Nothing names the left session afterwards: the join and host addresses, the session
 name and the `-players` a joined session carried are cleared, so a restart neither
-dials back into it nor listens on its address, and `:session` reads `Session
-hosting` with no address. A run already being replaced is not left: what replaces
-it decides where it goes.
+dials back into it nor listens on its address, and `:session` reads `Session of its
+own, no door open`, where the platform hosts with the `:host` that opens it. A run
+already being replaced is not left: what replaces it decides where it goes.
 
 ### 5.6 Relay doors and the router
 
@@ -2233,16 +2233,16 @@ exercise the paths a two-terminal session reaches and nothing else does:
   Wraith kept, with the energy and health it left with. While it waits at the start
   gate it is not yet in a session and has no world, but the wait is still leavable:
   Ctrl-Q, Ctrl-C and a terminal resize are answered there.
-- The host leaves instead. The guest says its host connection was lost and plays
-  on in a session of its own, which is the fork: `:session` reads `Session hosting`
-  under the same participant, the host's cursor is gone and no network badge
-  shows. A host stopped rather than closed (`kill -STOP`) first holds the guest
-  frozen under `Host lost` for its redial. On `-authority migrate` a guest with
-  `[play] takeover` takes the term instead: `:session` names it as the authority,
-  `network.migrations` reads 1, the `Migrating` badge clears, and the host's
-  cursor must wait where it was left as a Wraith rather than play on.
+- The host leaves instead. The guest says its host connection was lost and plays on in
+  a session of its own, which is the fork: `:session` reads `Session of its own, no
+  door open` under the same participant, the host's cursor is gone and no network badge
+  shows. A host stopped rather than closed (`kill -STOP`) first holds the guest frozen
+  under `Host lost` for its redial. On `-authority migrate` a guest with `[play]
+  takeover` takes the term instead: `:session` names it as the authority,
+  `network.migrations` reads 1, the `Migrating` badge clears, and the host's cursor
+  must wait where it was left as a Wraith rather than play on.
 - Either leaves with `:leave` instead and plays on. Its world goes on from where it
-  stood, `:session` reads `Session hosting` with no address under the same
+  stood, `:session` reads `Session of its own, no door open` under the same
   participant, and its bots come back to the places they had. The others see the
   loss above: a guest that left waits on its host's map as a Wraith, and a host that
   left is lost to its guests. `:host` then opens the run's own session to others.

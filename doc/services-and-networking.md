@@ -1381,25 +1381,25 @@ for the deadlock a direct call cannot see. `TestSnapshotChunksRoundTrip` and
 ./bin/vif -join 127.0.0.1:7777
 ```
 
-Both sides should show `2P` with their own slot and a green round trip, display
-two cursors and agree on shared actors, scoring and progression while both
-participants move/type/fire; a healthy run never qualifies the badge with `desync`
-or `loss`. Give the two terminals different sizes and resize one mid-run: the map
-must not move and neither side may fall behind. The host's `:new` resets both
-rosters and a guest's is refused. Quit the guest; the host must show a
-participant-disconnected message and continue at `Net: down`. Quit the host; under
-`-authority migrate` a guest that takes over (`:takeover on` before it joined, or
-`-listen`) shows `Migrating`, takes the term and keeps the host's cursor as a
-Wraith for its wait, and under the default `-authority host` it says its host
-connection was lost and plays on in a session of its own — `:session` reads
-`Session hosting` under the same participant and the next term, the host's cursor
-is gone and no network badge shows. Restarting the host and rejoining with `:join`
-is a *new* session, not a merge.
-`-players <n>` caps the roster a host admits, `-host` or a later `:host` alike, and
-so does the scenario's `max_players`; unset, both are `MaxPlayers`. Bind the host to `:7777` for a LAN, where `:lan on` lets players find it with no address typed. Internet routing
-uses the same TCP path: a tcp door is plaintext and admits any key, so it is for
-trusted peers, and a `wss://` door with `-passphrase` authenticates both ends
-([Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)).
+Both sides should show `2P` with their own slot and a green round trip, display two
+cursors and agree on shared actors, scoring and progression while both participants
+move/type/fire; a healthy run never qualifies the badge with `desync` or `loss`. Give
+the two terminals different sizes and resize one mid-run: the map must not move and
+neither side may fall behind. The host's `:new` resets both rosters and a guest's is
+refused. Quit the guest; the host must show a participant-disconnected message and
+continue at `Net: down`. Quit the host; under `-authority migrate` a guest that takes
+over (`:takeover on` before it joined, or `-listen`) shows `Migrating`, takes the term
+and keeps the host's cursor as a Wraith for its wait, and under the default `-authority
+host` it says its host connection was lost and plays on in a session of its own —
+`:session` reads `Session of its own, no door open` under the same participant and the
+next term, the host's cursor is gone and no network badge shows. Restarting the host
+and rejoining with `:join` is a *new* session, not a merge. `-players <n>` caps the
+roster a host admits, `-host` or a later `:host` alike, and so does the scenario's
+`max_players`; unset, both are `MaxPlayers`. Bind the host to `:7777` for a LAN, where
+`:lan on` lets players find it with no address typed. Internet routing uses the same
+TCP path: a tcp door is plaintext and admits any key, so it is for trusted peers, and a
+`wss://` door with `-passphrase` authenticates both ends ([Auth and session design
+§3.5](auth-session-design.md#35-passphrase-doors)).
 
 Use an unmodified loadout when checking for duplicated presentation. `:god` is an
 intentional stress mode: it sets the invoking cursor's energy to 100 billion,
