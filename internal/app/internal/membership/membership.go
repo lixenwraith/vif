@@ -92,8 +92,8 @@ type Membership struct {
 	dropping []link.PeerID
 
 	// returning is each place a dial took back with its key until its arrival
-	// crosses, the entry as it waited, for a join that fails to give back, and the
-	// record its player brought; no wait runs out on its Wraith meanwhile.
+	// crosses, the entry as it waited, for a join that fails to give back; no wait
+	// runs out on its Wraith meanwhile.
 	returning map[link.PeerID]returnPlace
 
 	// places is what this process comes back to its sessions with, and place the one

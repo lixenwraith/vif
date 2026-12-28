@@ -1553,8 +1553,8 @@ func TestAGuestsBotsComeAlongWhenItLeaves(t *testing.T) {
 		t.Fatalf("after the leave the guest's bot holds %v (entity, participant by slot); want the place it had, %v", got, left)
 	}
 	waitForWraiths(t, host, 2)
-	// Under a key of its own in the session it went on in, so the record it left
-	// the host's with stays there
+	// Under a key of its own in the session it went on in, the one it left under
+	// staying the host's
 	if waits, plays := keyOn(host, again.Slot), keyOn(guest, again.Slot); waits == "" || waits == plays {
 		t.Fatalf("the bot waits on the host under %q and plays on under %q; want a key of its own", waits, plays)
 	}

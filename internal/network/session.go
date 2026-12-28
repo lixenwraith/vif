@@ -892,8 +892,7 @@ type SeatChoice struct {
 }
 
 // maxJoinStep bounds each frame a dial sends past its proofs: a seat naming each key it
-// proved (PlacesKept), a scenario's digest, or its reply, whose record of the place it
-// comes back to is the most of it.
+// proved (PlacesKept), a scenario's digest, or its reply.
 const maxJoinStep = 4096
 
 // payload is the choice as its seat frame carries it, nothing for the zero one.
