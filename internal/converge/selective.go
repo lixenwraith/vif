@@ -851,9 +851,14 @@ func (c *Corrections) answerManifest(body []byte, from uint32, arrived int64) (t
 	if !ok {
 		return 0, false
 	}
+	// A body goes on through a relay unread, an index once that relay has taken it: one of
+	// another authority of the term held came by one that follows it, and is no way up here.
+	if u := c.authority; want.Header.Term == u.Term() && !u.wrote(want.Header) {
+		c.inst.LetGo(from)
+	}
 	// An index of the term held is its authority's word, so it is answered where that
 	// is heard alone, and names no tick that authority is not known to be near.
-	if !c.authority.admit(want.Header.Term, from) || !c.inst.WayUp(from) ||
+	if !c.authority.admitWritten(want.Header, from) || !c.inst.WayUp(from) ||
 		want.Header.Run != c.followRun().Run || want.Header.Tick > c.inst.Horizon() {
 		m.BaselineRefusals.Add(1)
 		return 0, false
@@ -1025,7 +1030,7 @@ func (c *Corrections) applyRepair(body []byte) {
 	m.ShardsRecv.Add(int64(len(set.Shards)))
 
 	// From nobody: it answers a request made under the held term, and only says who served it
-	if !c.authority.admit(set.Header.Term, 0) {
+	if !c.authority.admitWritten(set.Header, 0) {
 		m.ShardsRefused.Add(1)
 		return
 	}

@@ -780,7 +780,8 @@ under beside their run (`WireBatch.Term`), and one of another is refused
 survivor had on its way it sends its next host again (§3.5). A link that brings a later
 term than the run was handed, the way up's epoch or a correction's artifact, is no way
 up any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's
-place ends.
+place ends; nor is one that brings an index another authority of the term held wrote,
+since a relay passes on only one it took itself.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
@@ -915,15 +916,18 @@ frozen) after the loss, whoever counts, since the first may wait out a redial of
 host that one a relay carries, or a run that redials nothing, never makes
 (`Authority.turnsLocked`). A receiver refuses a
 record whose authority is not the candidate for that term on a list it reads for itself,
-so no two hosts whose survivors read one list ever share one: its own chain, and what
+so two hosts that walked one list never share a term: its own chain, and what
 the author's chain alone puts ahead of the author, a departure having dropped it here,
 over the players the record says are here (§5.2). One from an author the receiver holds
-away, which split off before the loss, is refused too (`HandoffRecord.Validate`). That
-is the split-brain rule, and it needs no quorum, which could not serve the smallest
-session anyway: one survivor of a roster of two is not a majority of two. A survivor
-follows the first record that reaches it for the host it followed, and only that host
-from then on, so survivors that reach different candidates play on as different games,
-each keeping the others' places (§5.2).
+away, which split off before the loss, is refused too (`HandoffRecord.Validate`). A term
+names two hosts only where the lost authority's last departure reached one of two
+candidates alone: each survivor then follows the first record it reads, and takes a
+correction from the authority it follows, not from its term's
+(`Authority.admitWritten`). That is the split-brain rule, and it needs no quorum, which
+could not serve the smallest session anyway: one survivor of a roster of two is not a
+majority of two. A survivor follows the first record that reaches it for the host it
+followed, and only that host from then on, so survivors that reach different candidates
+play on as different games, each keeping the others' places (§5.2).
 
 The procedure on each survivor is:
 

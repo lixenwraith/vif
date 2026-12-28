@@ -1513,6 +1513,36 @@ passed over as read. Whoever is behind that survivor opens no walk on its word, 
 candidate there takes no turn, until a record or the relay's own going reaches it. Closes
 with the two read apart, and the walk's tests losing a second host behind a relay.
 
+### Name the host beside the term wherever two may hold one
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/event` (`WireBatch`), `internal/system/network.go`
+  (`otherTerm`, `FollowThrough`), `internal/network/authority.go` (`AuthorityReport`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
+
+A correction names its author and is taken from the authority followed alone
+(`Authority.admitWritten`). A committed copy and an owner sync name the term alone: a run
+that moved to a link of its own reads those of another host of the term off the relay it
+came in by, until an epoch window passes or that relay passes on an index. A membership
+report names the term joined and not the host, so each of the two counts the other's
+members at its resume and its floor. Closes with both naming their host, a wire change;
+the first, short of that, with `FollowThrough(0)` forgetting the relay (read, not run).
+
+### End each wait a survivor stands still on
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/converge/authority.go` (`regain`, `watchStall`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
+
+A survivor that took a record stands until its next host's first epoch past its tick, and
+nothing ends that should the host's ticks stop before it: `watchStall` counts the
+survivor's own. And a host under a hold closes no epoch, so a run that redials nobody, a
+bot's or a script's, takes its turn beside a paused host that dialed it back, where a
+person's redial takes its place back held. Closes with a count on the wall that tells the
+freeze from the host's own hold, and a held index of the term read as that host's word.
+
 ### Hold an offer's and a record's chain to what a published list is held to
 
 - Priority: P3

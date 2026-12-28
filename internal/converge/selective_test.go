@@ -1087,6 +1087,81 @@ func TestACorrectionIsTakenOnTheWayUpInsideTheHorizon(t *testing.T) {
 	}
 }
 
+// TestACorrectionIsItsAuthoritysAlone: an index, a whole world, a difference and a repair of
+// the term held that name another author than the host followed, as another's of one term do
+// past a loss, are refused and counted as a later term's are, neither heard nor taken, and
+// leave what is awaited to its own. An index alone has the relay it came by let go, as a body
+// goes on unread. A fork and a viewer hold to their host, and a run in no session to nobody.
+func TestACorrectionIsItsAuthoritysAlone(t *testing.T) {
+	t.Parallel()
+	const own, other, relay = 1, 3, 4
+	by := func(author uint32) snapshot.SharedCapture {
+		world := capture(2, 5)
+		world.Header.Authority = author
+		return seal(world)
+	}
+	for shape, bring := range map[string]func(*run, snapshot.SharedCapture){
+		"index":       func(r *run, world snapshot.SharedCapture) { bringIndex(t, r, relay, world) },
+		"whole world": func(r *run, world snapshot.SharedCapture) { bringBody(t, r, relay, world) },
+		"difference": func(r *run, world snapshot.SharedCapture) {
+			body, err := snapshot.EncodeCorrectionDelta(snapshot.DiffCapture(r.c.installed, world))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.c.Receive(relay, body)
+			r.c.Apply()
+		},
+	} {
+		for author, want := range map[uint32]bool{own: true, other: false} {
+			_, guest := exchange(t)
+			guest.world.path = relay
+			guest.world.advance(1)
+			installs, told := guest.world.installs(), len(guest.world.told)
+			bring(guest, by(author))
+			took := guest.stat("snapshot.sections_compared") != 0 || guest.world.installs() != installs
+			heard, refused := len(guest.world.told) != told, guest.stat("network.term_refused") != 0
+			if took != want || heard != want || refused == want || guest.world.WayUp(relay) != (want || shape != "index") {
+				t.Errorf("participant %d's %s was taken %t, heard %t and refused %t, its relay the way up %t; want it taken and heard %t",
+					author, shape, took, heard, refused, guest.world.WayUp(relay), want)
+			}
+		}
+	}
+
+	host, guest := exchange(t)
+	diverge(guest, 9)
+	repair, _ := outstandingRepair(t, host, guest, func(set *snapshot.CorrectionShardSet) { set.Header.Authority = other })
+	guest.c.applyRepair(repair)
+	if refused, awaits := guest.stat("network.term_refused"), len(guest.c.selective.awaiting); refused != 1 || awaits != 1 || guest.c.Selective().Keyframe {
+		t.Errorf("another's repair was refused %d times, %d still awaited, a whole world wanted %t; want once, one and none",
+			refused, awaits, guest.c.Selective().Keyframe)
+	}
+
+	for what, of := range map[string]struct {
+		from  uint32
+		given func(*run)
+		any   bool
+	}{
+		"a fork": {relay, func(r *run) { r.u.fork = true }, false},
+		"a viewer": {0, func(r *run) {
+			r.u.Open(network.SessionOffer{Host: own, Term: network.FirstTerm, Roster: roster(4)}, 0)
+		}, false},
+		"a run in no session": {relay, func(r *run) { r.u.term, r.u.holder = 0, 0 }, true},
+	} {
+		for _, author := range []uint32{own, other} {
+			_, r := exchange(t)
+			r.world.path = relay
+			of.given(r)
+			body, err := snapshot.EncodeCapture(by(author))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.c.resolve(received{of.from, body}); (err == nil) != (of.any || author == own) {
+				t.Errorf("%s was handed participant %d's world, refused with %v", what, author, err)
+			}
+		}
+	}
+}
+
 // TestAWholeWorldFollowsTheDifferenceOfItsTick: a peer that answers nothing is sent a
 // difference beside the index, on a baseline it may not hold. The whole world its first
 // answer asks for may be made at that same tick, and is no copy of what it could not read.

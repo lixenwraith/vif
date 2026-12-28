@@ -677,6 +677,26 @@ func (u *Authority) admit(term network.AuthorityTerm, from uint32) bool {
 	return false
 }
 
+// admitWritten is admit for what names its author, the authority held alone: another may hold
+// the same term, where the last departure one lost authority crossed reached one of them.
+func (u *Authority) admitWritten(h snapshot.CaptureHeader, from uint32) bool {
+	if !u.admit(h.Term, from) {
+		return false
+	}
+	if u.Term() == 0 || u.wrote(h) {
+		return true
+	}
+	u.refuse(from, h.Term, "is another authority's of the term held")
+	return false
+}
+
+// wrote reports a header as the word of the authority held, under the term held.
+func (u *Authority) wrote(h snapshot.CaptureHeader) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return h.Term == u.term && h.Authority == uint32(u.holder)
+}
+
 // ask sends from, and nobody else, this instance's own notice, as an artifact of a later
 // term comes down that link: the record of it was lost on its way, or came before the
 // link or off one not heeded, and the far end answers a notice with the one it follows.

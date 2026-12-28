@@ -924,9 +924,10 @@ share one primitive.
 Every authoritative artifact carries the term it was produced under: the session
 offer, the capture header a correction and a keyframe travel in, the manifest, the
 request and the shard set. A receiver ignores an artifact from a term it has left
-(`network.term_stale`), acts on one from the term it holds, and *refuses* one from
-a term it was never handed (`network.term_refused`) — a term is granted by a
-handoff record and never adopted from an artifact, so an unheralded higher term is
+(`network.term_stale`), acts on one from the term it holds, an index, a body or a repair
+only where the authority it follows wrote it (`Authority.admitWritten`), and *refuses*
+another's, or one from a term it was never handed (`network.term_refused`) — a term is
+granted by a handoff record and never adopted from an artifact, so an unheralded higher term is
 a split brain to report rather than a fast successor to follow. Where an index or a
 request brings one, its link is no way up until a record moves the receiver, which asks
 for that record there, once a second, with its own loss notice (`Authority.ask`), if it
