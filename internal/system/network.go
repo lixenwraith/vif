@@ -759,6 +759,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 		// these ahead of the session
 		s.mu.Lock()
 		s.epochs[id], s.rawEpochs[id], s.seqs[id], s.appliedPeerSeq[id] = window{}, window{}, window{}, 0
+		s.unretainLocked(id)
 		s.mu.Unlock()
 	}
 	control := component.ControlRemote
@@ -1144,15 +1145,49 @@ func (s *NetworkSystem) forgetParticipant(participant uint32) {
 	if participant == 0 || int(participant) < 0 || int(participant) >= len(s.appliedPeerSeq) {
 		return
 	}
-	own := !s.superseding() // a run's own departure, its arrival behind it: the run plays on
+	superseding := s.superseding()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	own := participant == s.localSource && !superseding // its arrival behind it: the run plays on
+	if participant == s.localSource && superseding {
+		// On from the run it replaced, whose fence a capture read before now still names
+		s.crossSeq = max(s.crossSeq, s.seqs[participant].newest(), s.snapshotFences.Seq(link.PeerID(participant)))
+		s.appliedCrossSeq = max(s.appliedCrossSeq, s.crossSeq)
+	}
 	s.forgetLocked(func(source uint32) bool { return source == participant }, func(a barrierArtifact) bool {
-		drop := a.source == participant && !barrierBound(a.frame.Event)
-		if drop && own && participant == s.localSource {
+		if a.source != participant || barrierBound(a.frame.Event) {
+			return false
+		}
+		if own {
+			if slices.ContainsFunc(s.crossings, func(f event.ScheduledWireFrame) bool { return f.Frame.Seq == a.frame.Seq }) {
+				return false // still to be sent, so it reaches everyone behind the departure
+			}
 			s.closeAppliedCrossingLocked(a.frame.Seq) // it never dispatches, and its sequence goes on
 		}
-		return drop
+		return true
+	})
+}
+
+// unretainLocked keeps of a participant's ordinary crossings those still to apply alone:
+// every instance starts its fence over as its arrival applies, so a capture read from
+// there on holds what applied and names no fence for it, and a projection would apply it
+// again. Caller holds s.mu.
+func (s *NetworkSystem) unretainLocked(participant uint32) {
+	s.applied = slices.DeleteFunc(s.applied, func(a barrierArtifact) bool {
+		return a.source == participant && !barrierBound(a.frame.Event)
+	})
+	if participant != s.localSource {
+		return
+	}
+	s.suffixBytes = 0
+	s.suffix = slices.DeleteFunc(s.suffix, func(rec localCrossing) bool {
+		if !slices.ContainsFunc(s.scheduled, func(a barrierArtifact) bool {
+			return a.source == participant && a.frame.Seq == rec.frame.Frame.Seq
+		}) {
+			return true
+		}
+		s.suffixBytes += rec.bytes
+		return false
 	})
 }
 
@@ -1264,6 +1299,7 @@ func (s *NetworkSystem) settleArrival() {
 	s.mu.Unlock()
 	if held && s.superseding() {
 		s.world.Log().Info("session", "msg", "place taken with a world past this run's arrival")
+		s.ForgetSuperseded()
 		s.world.Supersede(false)
 	}
 }
@@ -2904,10 +2940,12 @@ func (s *NetworkSystem) publishFeed(p engine.NetworkPort) {
 }
 
 // flushCrossings freezes the epoch under the producer lock, so concurrent crossings
-// belong wholly to one marker. After an install moved the epoch past completedTick,
-// resending a sent epoch would make receivers discard its frames as duplicates, so
-// they wait for the next unsent one.
+// belong wholly to one marker. After an install moved the epoch past completedTick, a
+// sent epoch's frames would be discarded as duplicates, so they wait for the next unsent
+// one; a returning run's wait for its authority to close its arrival's tick, or would be
+// forgotten with what came before.
 func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint64, active bool) {
+	early := active && s.authorityTick < s.arriveAt && !s.isCoordinator()
 	s.mu.Lock()
 	dropped := s.encodeErr
 	s.encodeErr = 0
@@ -2920,7 +2958,11 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 	}
 	epoch := s.productionEpoch
 	pending := s.crossings
-	s.crossings = nil
+	if early {
+		pending = nil
+	} else {
+		s.crossings = nil
+	}
 	s.productionEpoch = max(epoch, completedTick+1)
 	source := s.localSource
 	s.mu.Unlock()

@@ -1551,6 +1551,7 @@ func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 		}
 	}
 	cross()
+	s.flushCrossings(port, 1, true)
 	s.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
 	cross()
 	s.CrossingApplied(2)
@@ -1563,6 +1564,108 @@ func TestARunGivenItsPlaceBackKeepsItsFenceWhole(t *testing.T) {
 	back.scheduled = append(back.scheduled, barrierArtifact{frame: event.WireFrame{Event: event.EventGoldJumpRequest, Seq: 1}, source: 2})
 	if back.ForgetSuperseded(); len(back.scheduled) != 0 || back.appliedCrossSeq != 0 {
 		t.Fatalf("a run superseding another holds %d of its crossings and stands at its sequence %d, want neither", len(back.scheduled), back.appliedCrossSeq)
+	}
+}
+
+// TestACrossingAroundAReturnAppliesOnce: every instance forgets an identity's sequence as
+// its departure applies and as its arrival does, with crossings of the returning run's in
+// flight. Each applies once on that run and once at its authority, whichever of the two
+// reaches the tick first, and none is fed again to the projection of a later capture.
+func TestACrossingAroundAReturnAppliesOnce(t *testing.T) {
+	t.Parallel()
+	const start, crossed, old = 100, 104, 57 // the authority crosses the departure in tick crossed, for the next
+	type way struct {
+		at       uint64 // the tick the run crosses in, its lead 3
+		settled  bool   // once that tick's roster changes have applied, not as it opens
+		apart    uint64 // ticks from the departure to the arrival behind it
+		replaces bool   // the run took the place back from another, which had crossed old
+		older    bool   // a capture read ahead of the return is installed behind that crossing
+	}
+	for name, tc := range map[string]way{
+		"due as it returns":                   {at: crossed - 2},
+		"due as it returns, a while departed": {at: crossed + 2, apart: 4},
+		"made as it returns":                  {at: crossed + 1},
+		"made once back":                      {at: crossed + 1, settled: true},
+		"made once back in another's place":   {at: crossed + 1, settled: true, replaces: true},
+		"made ahead of an older capture":      {at: crossed + 1, settled: true, replaces: true, older: true},
+	} {
+		for first := range 2 { // which of the two opens each tick first: the authority, or the run
+			ports := [2]*linkedPort{{peers: []uint32{2}}, {peers: []uint32{1}}}
+			var sides [2]*NetworkSystem // the authority, and the run it takes back
+			for i := range sides {
+				s := sessionSystem(t, uint32(i+1), start, ports[i])
+				spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+				s.world.RunSafe(func() {
+					s.world.RebindCursorRoster(s.world.CaptureCursorControl())
+					s.world.Supersede(tc.replaces && i == 1)
+				})
+				if tc.replaces {
+					for n := range uint64(old) {
+						s.seqs[2].admit(n+1, parameter.NetworkSequenceWindow)
+					}
+					s.noteAppliedFrom(2, old)
+				}
+				sides[i] = s
+			}
+			authority, run := sides[0], sides[1]
+			authority.world.Resources.Network.BarrierDelayTicks = parameter.NetworkBarrierMinDelayTicks
+			for i, s := range sides {
+				s.AdoptSnapshot(start, 1, s.AppliedCrossingFences())
+				s.refreshLink(ports[i])
+			}
+			before := authority.AppliedCrossingFences()
+			var applied [2]int
+			cross := func() {
+				run.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer})
+			}
+			open := func(i int, tick uint64) {
+				s := sides[i]
+				s.applyDue(tick)
+				due := slices.Clone(s.world.Resources.Event.Queue.Consume())
+				if i == 1 && tick == tc.at && !tc.settled {
+					cross()
+				}
+				if i == 0 && tick == crossed {
+					authority.schedule(event.GameEvent{Type: event.EventParticipantDeparted, Origin: event.OriginSession,
+						Domain: core.DomainPlayer, Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 5}})
+				}
+				if i == 0 && tick == crossed+tc.apart {
+					authority.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession,
+						Domain: core.DomainPlayer, Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5}})
+				}
+				for _, ev := range due {
+					if s.HandleEvent(ev); ev.Type == event.EventGoldJumpRequest {
+						applied[i]++
+					}
+					s.CrossingApplied(ev.CrossingSeq)
+				}
+				if i == 1 && tick == tc.at && tc.settled {
+					if cross(); tc.older {
+						s.AdoptSnapshot(crossed, 1, before)
+					}
+				}
+				s.world.Resources.Event.Queue.Consume()
+				s.world.Resources.Game.State.SetGameTicks(tick)
+				s.flushCrossings(ports[i], tick, true)
+				for _, f := range ports[i].sent { // heard before the other's next tick
+					if to := sides[1-i]; f.to == 0 || f.to == uint32(2-i) {
+						to.scheduleCrossings(uint32(i+1), f.body)
+					}
+				}
+				ports[i].sent = nil
+			}
+			for tick := uint64(start + 1); tick <= tc.at+parameter.NetworkBarrierMaxDelayTicks; tick++ {
+				open(first, tick)
+				open(1-first, tick)
+			}
+			fences := authority.AppliedCrossingFences()
+			fed, _, _ := run.LocalReplaySuffix(fences.Seq(2))
+			elsewhere, _, _ := authority.RetainedAfter(authority.localTick(), fences) // as any third run retains it
+			if applied != [2]int{1, 1} || len(fed)+len(elsewhere) != 0 {
+				t.Errorf("a crossing %s, the run ahead of its authority %t, applied %d time(s) on it and %d there, and is fed %d time(s) to a projection of what that holds, %d on a third run; want 1, 1 and none",
+					name, first == 1, applied[1], applied[0], len(fed), len(elsewhere))
+			}
+		}
 	}
 }
 

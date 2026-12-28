@@ -2618,6 +2618,26 @@ naming the composites and the target's landing, barrier-bound since it retires
 Shared entities; a program's request would push the request Shared, as a region's
 does.
 
+### Bound how often a participant lands a pair's swarm
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/system/fuse.go` (`landsFusion`, `spend`),
+  `internal/system/swarm.go`, `internal/event/payload.go` (`SpeciesLandRequestPayload`)
+- Guide: [D-16](domain-design.md#d-16--shared-triggers-elect-one-causal-player),
+  [Multi-player §2](multi-player.md#2-current-contract)
+
+A crossed swarm is taken from any participant that plays, up to its share of a tick
+(`NetworkScheduledPerTick`), where its drains fuse `DrainMaxCount`/2 pairs at once and as
+many again only once new ones have materialized. No Shared state says how many it landed:
+its heat is its own to write and may be gone since the pair fused, a standing swarm names
+no one, and an election is a sweep's. What would close it: the payload names its sender's
+cursor, read as the crossing's `actor`, and the landing's handler adds a pair's share of a
+drain's materialize to that cursor's `TimerCooldown`, which nothing arms on one; a landing
+past what `NetworkApplyHorizonTicks` can gather is refused, by the rule and again by the
+handler, since a tick's crossings are all judged before the first is handled. `spend` then
+knows whose election a landing used. A wire change.
+
 ## Environment
 
 ### Carry the cursor with the text it is on
