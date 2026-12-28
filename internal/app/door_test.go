@@ -149,6 +149,50 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	}
 }
 
+// TestAForkKeepsItsRoutedDoorForThePersonItRelayed: a relay that forks from a session
+// pinned to its host keeps the door a router publishes for it, and the person it relayed
+// comes back by the link they joined by, into their own place in the relay's session,
+// where that link lets in nobody new.
+func TestAForkKeepsItsRoutedDoorForThePersonItRelayed(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	addr := freeAddress(t)
+	host, leave := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, host, 2)
+	router, hub := routerStandIn(t, "vif://")
+	relay, _ := driveRun(t, "script", runConfig{Config: Config{Membership: Membership{JoinAddress: addr, RelayAddress: "vif://" + router}}}, "default", nil)
+	rid := link.PeerID(relay.membership.LocalParticipant())
+	var door string
+	waitUntil(t, func() (ok bool) { door, ok = host.authority.Chain().Door(rid); return ok }, "the host's chain naming the relay's door")
+	e, _ := link.ParseEndpoint(door)
+	person, _ := driveBot(t, Config{Membership: Membership{JoinAddress: e.Addr, SessionName: e.Name}}, "default", nil)
+	for _, a := range []*App{host, relay, person} {
+		waitForCursors(t, a, 4)
+	}
+	pid := link.PeerID(person.membership.LocalParticipant())
+	for _, a := range []*App{relay, person} {
+		a.World().RunSafe(func() { a.cfg.Mode = ModePlay }) // the mode whose loop takes a fork and a redial on
+	}
+	leave()
+	waitUntil(t, relay.membership.Leaving, "the host's loss reaching the relay's loop")
+	relay.membership.LeaveSession() // as Run's loop does
+	var req *restartRequest
+	waitUntil(t, func() bool { req = person.restart.Load(); return req != nil }, "the person admitted into its relay's session")
+	defer req.Dialed.Abandon(errors.New("the test is over"))
+	if offer := req.Dialed.Offer(); offer.Host != rid || offer.Assigned != pid || !hub.Has(e.Name) {
+		t.Fatalf("the person was admitted as participant %d of host %d, its door still routed %t; want its own place, %d, in its relay's session, %d, by the link it joined by",
+			offer.Assigned, offer.Host, hub.Has(e.Name), pid, rid)
+	}
+	newcomer := network.DebugConfig(link.RolePeer, "")
+	newcomer.Keys, newcomer.SessionName = []network.Key{network.NewKey()}, e.Name
+	pending, _, err := network.PreviewSession(e.Addr, newcomer)
+	if pending != nil {
+		pending.Close()
+	}
+	if network.RetryOf(err) != network.RetryNever {
+		t.Fatalf("a newcomer by that link was answered %v; want it turned away for good", err)
+	}
+}
+
 // TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://,
 // publishes the host's own door through it and binds none, a listing word needing one:
 // the router names the link, shown with a page's, lists the game as its player asked in

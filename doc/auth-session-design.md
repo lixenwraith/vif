@@ -530,16 +530,15 @@ router, is authenticated both ways. The binding is `auth`'s channel binding
 (`WithChannelBinding`), never empty, which `auth` refuses rather than reading as
 unbound.
 
-The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`:
-the salt, the cost and the two keys, never the phrase), which every participant
-proved, so a relay's door and a successor's serve the exchange from it (`OpenDoor`)
-and a newcomer joins there as at the host's; a scenario change hands it to the run
-that reopens the door (`RestartAsk.Door`), and a run's own bots, on a stream inside
-the process, are asked for none, nor for a pass. A gated door with no verifier, a
-relay's in a session that takes the site's ticket (§3.6), admits a pass alone
-(`Coordinator.Gated`). What a participant is trusted
-with, the verifier among it, is
-[the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to audit.
+The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`: the
+salt, the cost and the two keys, never the phrase), which every participant proved, so
+a relay's door and a successor's serve the exchange from it (`OpenDoor`) and a newcomer
+joins there as at the host's; a scenario change hands it to the run that reopens the
+door (`RestartAsk.Door`), and a run's own bots, on a stream inside the process, are
+asked for none, nor for a pass. A gated door with no verifier, a relay's in a session
+that takes the site's ticket (§3.6), admits a pass alone (`Coordinator.Gated`). Whom
+the verifier goes to is [the
+todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to decide.
 
 A machine in the middle that answers for the door receives a proof it can test
 passphrases against offline, at Argon2's cost a guess: a generated code is past
@@ -980,7 +979,7 @@ Each in [the todo list](todo.md), with what it needs from here:
 - [Take the auth readings](todo.md#take-the-auth-readings) (P2): the router at
   10,000 connections (§8), the passphrase KDF on a page and a phone (D10).
 - [Tighten what a relay and a successor are trusted with](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with)
-  (P2): the audit of what admission grants, now that every mechanism is in place.
+  (P2): whom an offer carries the passphrase door's verifier to.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
 - [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)

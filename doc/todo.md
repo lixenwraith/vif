@@ -2015,25 +2015,21 @@ every later door gated until it restarts.
 
 ### Tighten what a relay and a successor are trusted with
 
-- Priority: P2, in a session of its own; every mechanism it audits is in place
-- Status: backlog
-- Affected files: `internal/network`, `internal/app/internal/membership`,
-  `internal/converge`, `tool/vif-router`
-- Guide: [Auth and session design §3.4](auth-session-design.md#34-session-passes),
-  [§3.5](auth-session-design.md#35-passphrase-doors),
+- Priority: P2
+- Status: needs decision
+- Affected files: `internal/network/admission.go` (`DoorVerifier`, `OpenDoor`),
+  `internal/network/session.go` (`SessionOffer.Door`), `internal/app/internal/membership`
+- Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors),
   [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
-The premise: a participant, once admitted, is trusted with the session. A relay
-carries others' crossings and runs the admission exchange for newcomers; a successor
-takes the term, signs the handoff record and issues passes; both hold the passphrase
-door's verifier, with which a participant can test guesses offline at Argon2's cost
-and stand in for the door to others. A host that took over through a router-published
-door cannot publish again through the router, so its session is reached at its own
-port and through relays' doors. The scope: list what each role can do that the
-admission did not grant it, decide which of it needs a check (the authority
-confirming a relay's admission, a successor's record carrying no more than the
-roster lets it, the verifier's reach), which needs a limit, and which is accepted as
-the price of play without a server; then plug the holes found, one PR each.
+A participant's word is held to what the others know of it: a relayed newcomer to a
+session that takes the site's ticket shows a pass, a relay speaks for those it carries,
+and a successor's record, chain and term keys are checked against each survivor's own.
+What is left is the reach of the passphrase door's verifier, which every participant's
+offer carries though a relay and a successor alone serve a door with it. To decide:
+whether it goes only to a run that serves a door or may take the session over, as it
+declares either (`RelayDoor`, its port). In a passphrase session the authority takes its
+relay's word that a newcomer proved the phrase, by decision.
 
 ### Review what a relay hosts once its host is gone
 
@@ -2061,10 +2057,9 @@ What it still leaves:
   those behind it to fork alone, as does one redialing a host gone silent, which
   holds on for the away window while they give it two succession windows; a host
   that stalled rather than went takes its relay back, and the person redials that
-  relay's new run, whose host may still hold the person's place as linked; a person
+  relay's new run, whose host may still hold the person's place as linked; and a person
   whose process restarts as its relay forks proves no place at the fork's door,
-  which names another session than its key was kept for, and is turned away; and a
-  door the router publishes is covered by no test.
+  which names another session than its key was kept for, and is turned away.
 
 ### Derive a door's passphrase off the world lock
 
