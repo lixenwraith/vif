@@ -1120,7 +1120,7 @@ func TestASessionKeepsTheGateItWasOpenedWith(t *testing.T) {
 				stopRun()
 				next, _ := run.cfg.restarted(req)
 				run.Close()
-				next.Mode, next.Membership.RelayAddress = ModeHeadless, "" // driven here, and relays in a session it joins alone
+				next.Mode = ModeHeadless // driven here, as every run in this test is
 				reopened, err := newDriven(next)
 				if err != nil {
 					t.Fatal(err)

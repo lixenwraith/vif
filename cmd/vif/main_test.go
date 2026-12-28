@@ -1119,6 +1119,7 @@ func TestAnAddressNamesItsSchemeAndSession(t *testing.T) {
 	for _, f := range []sessionFlags{{join: "ftp://host.example:21"}, {host: "wss://site.example/vif/ws", cert: "host.pem"}, {host: "host.example"},
 		{host: "https://site.example"}, {host: ":7777,:7778/name"}, {host: ":7777,"},
 		{serve: "wss://:7777"}, {serve: ":7777,wss://:7778"}, {key: "host.pem"}, {host: "ws://:7777/vif/"}, {join: "host.example:7777", listen: "ws://:7778"},
+		{relay: ":7778"}, {host: ":7777", relay: ":7778"},
 		{host: "wss://:7777", cert: "host.pem", selfsign: true}} {
 		if err := f.validateInvocation(); err == nil {
 			t.Errorf("%+v was accepted", f)

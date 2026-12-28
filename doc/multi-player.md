@@ -1642,10 +1642,12 @@ already being replaced is not left: what replaces it decides where it goes.
 
 ### 5.6 Relay doors and the router
 
-A `-relay` door admits people who cannot reach the host, and until here its address
-was handed out of band like the host's: nothing published which participants
-relayed, and a NAT between a person and every relay was not crossed. Two decisions
-close that, and they compose.
+A `-relay` door admits people who cannot reach the host, and until here its address was
+handed out of band like the host's: nothing published which participants relayed, and a
+NAT between a person and every relay was not crossed. Two decisions close that, and
+they compose. A run built again with no session to join, by a scenario change once it
+leads one or left it, or by a `:join` that failed, serves no such door and keeps its
+address for the next session its player joins (`Membership.serveRelay`).
 
 **The chain names doors.** A chain entry carries, beside the port a participant
 declared, its **door**: the address it admits people at, as the world reaches it

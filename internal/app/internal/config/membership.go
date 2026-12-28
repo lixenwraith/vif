@@ -69,7 +69,7 @@ type Membership struct {
 	// RelayAddress is where a joined run admits participants that cannot reach the
 	// host, carrying their artifacts on its own link: an address to bind, or, with the
 	// vif:// or vifs:// scheme kept, a router to publish the door through
-	// (RelayRouter). Empty relays only its bots.
+	// (RelayRouter). Empty relays only its bots; a run in no session keeps it for its next.
 	RelayAddress string
 
 	// Migrate lets a session this run opens move to a guest that allowed it when
