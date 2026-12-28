@@ -306,16 +306,17 @@ ticks, choose membership; the tick a crossing was due at only bounds its age. Th
 live barrier is the one source: it retains each artifact until a capture read at
 or past it is installed, and the staging world's barrier, which outlives an
 install, schedules nothing of its own and drops what a refused projection left there as
-the next begins, so each projection applies an artifact once. A crossing still pending on the live barrier is not fed — the barrier
-applies it at its tick, or its next once that has passed, and an install leaves
-the barrier and the D-18 queue alone, but for what a world ahead of the clock holds
-already or a roster change it is past dropped (§5.4), whose own placements it settles and
-records for a replay (`PlayerResource.SettleHeld`); a change whose frames come behind
-that world leaves its own for the next install to settle. Retention is bounded by ticks, and each
-source's by records and bytes, so one that crosses far faster than the rest drops
-its own; if the local suffix has a hole, none of this instance's own crossings are
-fed and the replay is reported skipped, rather than guessing at a partial history;
-the others' and the barrier-bound ones still are.
+the next begins, so each projection applies an artifact once, and a pair's
+landing of this run's own meets there the bound it met live. A crossing still pending on
+the live barrier is not fed — the barrier applies it at its tick, or its next once that
+has passed, and an install leaves the barrier and the D-18 queue alone, but for what a
+world ahead of the clock holds already or a roster change it is past dropped (§5.4),
+whose own placements it settles and records for a replay (`PlayerResource.SettleHeld`);
+a change whose frames come behind that world leaves its own for the next install to
+settle. Retention is bounded by ticks, and each source's by records and bytes, so one
+that crosses far faster than the rest drops its own; if the local suffix has a hole,
+none of this instance's own crossings are fed and the replay is reported skipped, rather
+than guessing at a partial history; the others' and the barrier-bound ones still are.
 
 A commit simulates off the live world lock (`StagedInstall.Commit`). One hold of it makes
 the staging world the predictor and feeds it; the ticks it is behind run with the lock

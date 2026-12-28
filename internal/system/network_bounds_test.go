@@ -991,6 +991,31 @@ func TestAParticipantLandsNoMorePairsThanItsDrainsFuse(t *testing.T) {
 	}
 }
 
+// TestAProjectionLandsWhatItsRunDid: of one tick's own landings past the room for them, the
+// projection a correction runs, which drives nobody, stands as many as the run it is fed by.
+func TestAProjectionLandsWhatItsRunDid(t *testing.T) {
+	t.Parallel()
+	const n = parameter.NetworkScheduledPerTick
+	stood := func(c *crossedWorld) int64 { return c.world.Resources.Status.Ints.Get("swarm.spawned").Load() }
+	live, projected := newCrossedWorld(t, 2), newCrossedWorld(t, 2)
+	at, was := live.localTick(), stood(live)
+	for range n {
+		live.world.PushCrossing(event.EventSpeciesLandRequest, &event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 20, Y: 12, Cursor: live.world.Resources.Player.Slot(1)})
+	}
+	live.tick(t, parameter.NetworkBarrierDelayTicks+1)
+	frames, sources, origins, _ := live.RetainedAfter(at, nil, 0)
+	projected.world.RunSafe(func() { // as the corrector readies one
+		projected.world.DisownCursors()
+		projected.world.Resources.Network = &engine.NetworkResource{BarrierDelayTicks: 1}
+		projected.world.Resources.Network.Authority.Store(1)
+	})
+	projected.ScheduleReplay(true, frames, sources, origins)
+	projected.tick(t, parameter.NetworkBarrierDelayTicks+1)
+	if on, in := stood(live)-was, stood(projected)-was; len(frames) != n || on == 0 || on == n || in != on {
+		t.Errorf("of a tick's %d landings, %d retained, %d stood on the run and %d in its projection, want some of them and as many", n, len(frames), on, in)
+	}
+}
+
 // TestAnElectionNobodySpendsLapses: an elected landing is taken however long its carrier's
 // instance stood still on a live link, at the fastest rate, a later election's shorter
 // flight beside it. One that never came, its own participant's or one's away, leaves a later

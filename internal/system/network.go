@@ -1895,6 +1895,9 @@ func (s *NetworkSystem) ScheduleReplay(fresh bool, frames []event.ScheduledWireF
 	}
 	for i, f := range frames {
 		a := barrierArtifact{frame: f.Frame, applyTick: f.ApplyTick, source: sources[i], origin: origins[i]}
+		if barrierBound(f.Frame.Event) {
+			a.origin = event.OriginNetwork // or an own one's handler takes it for one nobody crossed (holdsYet)
+		}
 		s.scheduled = append(s.scheduled, a)
 		s.scheduledBytes += frameBytes(f.Frame)
 	}
