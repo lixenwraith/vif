@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ import (
 
 	link "github.com/lixenwraith/vif/pkg/network"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
@@ -601,7 +603,7 @@ func TestAHandshakeThatPanicsHoldsNoIdentity(t *testing.T) {
 
 // TestAStepPastAdmissionIsReadWithinItsBound: what a dial sends once its proofs are
 // taken, to a seat or for a feed, is refused by its header past maxJoinStep, which the
-// reply of a joiner that says all it can, its place's record too, stays within.
+// reply of a joiner that says all it can stays within.
 func TestAStepPastAdmissionIsReadWithinItsBound(t *testing.T) {
 	const nonce = "a-fixed-challenge"
 	offer := testOffer()
@@ -634,8 +636,7 @@ func TestAStepPastAdmissionIsReadWithinItsBound(t *testing.T) {
 		}
 	}
 	whole := sessionReply{Identity: offer.Identity, Width: math.MaxInt32, Height: math.MaxInt32, Holder: math.MaxUint32, Bot: true,
-		Listen: "vifs://" + strings.Repeat("a", 253) + ":65535/" + strings.Repeat("n", MaxSessionName),
-		Record: &event.CursorRecord{Charges: slices.Repeat([]int{math.MaxInt}, 16), Run: math.MaxUint64, Energy: math.MinInt64, Heat: math.MinInt, HitPoints: math.MinInt}}
+		Listen: "vifs://" + strings.Repeat("a", 253) + ":65535/" + strings.Repeat("n", MaxSessionName)}
 	if id, err := join(&scripted{in: bytes.NewReader(frames(MsgSessionRoute, []byte{}, MsgAuthRequest, proofs, MsgJoinSeat, []byte{}, MsgJoinReply, whole))}); err != nil || id != offer.Assigned {
 		t.Fatalf("a joiner that said all it can was admitted as %d, %v; want %d", id, err, offer.Assigned)
 	}
@@ -1689,6 +1690,78 @@ func TestAPassphraseDoorAdmitsTheDialThatShowsIt(t *testing.T) {
 		t.Fatalf("a pass at a gated door: %v", err)
 	}
 	<-seen
+}
+
+// TestARedialProvesWithTheKeysItsJoinDerived: a dial at a door its phrase was proved to
+// proves with the keys kept there, whatever phrase is beside them, forcing no collection,
+// and with none kept is refused by that phrase; a successor's door, of another salt, has
+// the phrase itself derived, once, the host's keys kept beside its own. Cleared, or with
+// no phrase at all, kept keys get nobody in.
+func TestARedialProvesWithTheKeysItsJoinDerived(t *testing.T) {
+	const phrase, another = "correct horse battery", "another horse battery"
+	offer := testOffer()
+	offer.Assigned = 0
+	opened := func() *PassphraseDoor {
+		door, err := NewPassphraseDoor(phrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(door.Close)
+		return door
+	}
+	host, successor := opened(), opened()
+	dial := func(at *PassphraseDoor, shown string, keys *auth.KeyCache) error {
+		near, far := link.Pipe()
+		accept := HostAcceptor(Coordinator{Passphrase: func() *PassphraseDoor { return at },
+			Preview: func(Admission) (SessionOffer, error) { return offer, nil },
+			Assign:  func(Admission) (SessionOffer, error) { return testOffer(), nil }}, 5*time.Second)
+		go func() { _, _ = accept(far); _ = far.Close() }()
+		cfg := DebugConfig(link.RolePeer, "")
+		cfg.Dial = func() (net.Conn, error) { return near, nil }
+		cfg.Passphrase, cfg.PhraseKeys = shown, keys
+		pending, _, err := PreviewSession("holder:0", cfg)
+		if err == nil {
+			_ = pending.Close()
+		}
+		return err
+	}
+	keys, wrong := NewPhraseKeys(), &Refusal{Code: RefusalCredential}
+	for i, step := range []struct {
+		what  string
+		at    *PassphraseDoor
+		shown string
+		keys  *auth.KeyCache
+		want  error
+	}{
+		{"the join", host, phrase, keys, nil},
+		{"a redial handed another phrase", host, another, keys, nil},
+		{"that phrase with no keys kept", host, another, nil, wrong},
+		{"the successor's door, never proved the phrase", successor, another, keys, wrong},
+		{"the first dial there", successor, phrase, keys, nil},
+		{"a redial there", successor, another, keys, nil},
+		{"the host's door again", host, another, keys, nil},
+		{"no phrase, its keys kept", host, "", keys, &Refusal{Code: RefusalSignIn}},
+	} {
+		if err := dial(step.at, step.shown, step.keys); (err == nil) != (step.want == nil) || step.want != nil && !errors.Is(err, step.want) {
+			t.Fatalf("dial %d, %s: %v; want %v", i+1, step.what, err, step.want)
+		}
+	}
+	collected := func(keys *auth.KeyCache) uint32 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if err := dial(host, phrase, keys); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		return after.NumForcedGC - before.NumForcedGC
+	}
+	if kept, derived := collected(keys), collected(nil); kept != 0 || derived == 0 {
+		t.Fatalf("a redial on kept keys forced %d collections and one that derived %d; want none, and some", kept, derived)
+	}
+	keys.Clear()
+	if err := dial(host, another, keys); !errors.Is(err, wrong) {
+		t.Fatalf("a redial past a clear, handed another phrase: %v; want it refused", err)
+	}
 }
 
 // TestADialRefusesADoorsCostPastTwiceItsFloor: a door names the cost of the KDF a

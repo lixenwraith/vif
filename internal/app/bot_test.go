@@ -1553,8 +1553,8 @@ func TestAGuestsBotsComeAlongWhenItLeaves(t *testing.T) {
 		t.Fatalf("after the leave the guest's bot holds %v (entity, participant by slot); want the place it had, %v", got, left)
 	}
 	waitForWraiths(t, host, 2)
-	// Under a key of its own in the session it went on in, so the record it left
-	// the host's with stays there
+	// Under a key of its own in the session it went on in, the one it left under
+	// staying the host's
 	if waits, plays := keyOn(host, again.Slot), keyOn(guest, again.Slot); waits == "" || waits == plays {
 		t.Fatalf("the bot waits on the host under %q and plays on under %q; want a key of its own", waits, plays)
 	}
@@ -1754,7 +1754,7 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	host.membership.CrossDepartures(survivor)
 	waitForWraiths(t, host, 2)
 	// As its late report gives the places back.
-	if !host.membership.CrossReturn(survivor[0].ID, nil) {
+	if !host.membership.CrossReturn(survivor[0].ID, false) {
 		t.Fatal("the late survivor's place is not given back")
 	}
 	waitForWraiths(t, host, 0)
@@ -2237,6 +2237,31 @@ func TestAPersonRedialsItsRelayWhenTheLinkDrops(t *testing.T) {
 	req.Dialed.Abandon(errors.New("the test is over"))
 }
 
+// TestAForkWithNoLoopTakesNobodyBackAtItsDoor: a script's run whose pinned host leaves
+// plays its fork on in no session of its own, so its -relay door turns the person it
+// relayed away for good, whose redial ends on that, rather than have it ask again.
+func TestAForkWithNoLoopTakesNobodyBackAtItsDoor(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	addr, relayAddr := freeAddress(t), freeAddress(t)
+	host, leave := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, host, 2)
+	relay, _ := driveRun(t, "script", runConfig{Config: Config{Membership: Membership{JoinAddress: addr, RelayAddress: relayAddr}}}, "default", nil)
+	waitListening(t, relayAddr)
+	store := &keptPlaces{}
+	person, _ := driveBot(t, Config{Membership: Membership{JoinAddress: relayAddr, PlaceStore: store}}, "default", nil)
+	waitForCursors(t, relay, 4)
+	leave()
+	waitUntil(t, func() bool { return membership.ForkCell(relay.world).Load() }, "the relay forked")
+	waitUntil(t, func() bool { return person.membership.SessionTransport().PeerCount() == 0 }, "the person's link closed")
+	pending, _, err := dialOnce(relayAddr, store.key(t))
+	if pending != nil {
+		_ = pending.Close()
+	}
+	if network.RetryOf(err) != network.RetryNever {
+		t.Fatalf("the person's key at the fork's door was answered %v; want it turned away for good", err)
+	}
+}
+
 // TestARelayDoorAdmitsAsTheHostOnceItsRunHosts: a guest's -relay door, which asks
 // the authority for every join it relays, admits as the host's door does once that
 // guest took the session over, into the term it holds, rather than turning every
@@ -2309,16 +2334,24 @@ func TestADroppedGuestRejoinsThroughARelayingPeer(t *testing.T) {
 }
 
 // TestADroppedGuestRejoinsAtACandidatesDoor: a relay's door is named in the chain
-// every participant holds, completed by the host from the relay's own connection,
-// and a guest whose redial cannot reach its host rejoins at a candidate's door
-// before its port, which, its player not relaying for others, would refuse it.
+// every participant holds, completed by the host from the relay's own connection or
+// the link its router gave it, and a guest whose redial cannot reach its host rejoins
+// there, by the name that link carries, before the candidate's port, which, its player
+// not relaying for others, would refuse it.
 func TestADroppedGuestRejoinsAtACandidatesDoor(t *testing.T) {
+	t.Run("bound", func(t *testing.T) { rejoinAtADoor(t, freeAddress(t)) })
+	t.Run("routed", func(t *testing.T) {
+		router, _ := routerStandIn(t, "vifs://")
+		rejoinAtADoor(t, "vifs://"+router)
+	})
+}
+
+func rejoinAtADoor(t *testing.T, relay string) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	addr := freeAddress(t)
 	host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Migrate: true, Bots: []string{"default"}}}, "default", nil)
 	waitForCursors(t, host, 2)
-	door := freeAddress(t)
-	peer, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: door,
+	peer, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: relay,
 		ListenAddress: freeAddress(t)}}, "default", nil)
 	waitForCursors(t, host, 3)
 	guest, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr}}, "default", nil)
@@ -2326,9 +2359,13 @@ func TestADroppedGuestRejoinsAtACandidatesDoor(t *testing.T) {
 		waitForCursors(t, a, 4)
 	}
 	id, peerID := guest.membership.LocalParticipant(), link.PeerID(peer.membership.LocalParticipant())
+	var door string
 	for _, a := range []*App{host, guest} {
-		waitUntil(t, func() bool { d, ok := a.authority.Chain().Door(peerID); return ok && d == door },
-			fmt.Sprintf("participant %d's chain naming the relay's door", a.membership.LocalParticipant()))
+		waitUntil(t, func() bool {
+			var ok bool
+			door, ok = a.authority.Chain().Door(peerID)
+			return ok && strings.HasPrefix(door, relay)
+		}, fmt.Sprintf("participant %d's chain naming the relay's door", a.membership.LocalParticipant()))
 	}
 	if !strings.Contains(host.SessionSummary(), "relaying at "+door) {
 		t.Fatalf(":session on the host reads %q; want the door named", host.SessionSummary())

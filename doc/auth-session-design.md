@@ -282,49 +282,49 @@ ever opens a link or is shown the acceptor's proof.
 
 ### 3.2 Participant keys
 
-[Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used. A run
-makes a `Key` for each place as it takes it (`PlaceKeeper`, `place.go`) and its dial
-proves a fresh one first, then each place of its kind no run holds that it keeps for
-the session the door's question names (`AuthResponse.Authority`, recorded with the
-place as its pass's is, `place.Session`) at the host it dials (`keptAt`): the one the
-place's run joined by (`place.Link`), or another that session was found at while the
-run was in it (`place.Hosts`), where a site's listing led the dial or at an address
-or door its chain named, one host whatever its case, port and scheme. So no door is
-shown a key another session's roster carries, no host links a player across them, one
-that names a session kept elsewhere is shown no key of it, and a door that names no
-session is shown the fresh key alone. A place kept at another host is its player's to
-show, by `-place` or at the start gate's ask, which dials again to prove it
-(`JoinPlace`, `Membership.PlacesElsewhere`). A run's own redial proves the place it
-let go for it at the same hosts, those its chain names by then among them, whatever
-session the door names (`lend`), since a relay that went on without its host opens a
-session of another name over the roster's keys, and a place given back there takes
-the process's other places of the session it left with it, its bots' (`take`). The
-coordinator records the key on the roster entry (`RosterEntry.Key`), the arrival
-crosses it, so every instance, cursor and capture holds it. A peer link is a
-challenge both ways, each end signing both nonces and both identities in its role, the
-dialer first, its keys read from the session's roster; a report and a handoff record
-carry their author's signature (`Sign`, `Verify`), checked against the roster's key
-for the participant they name. A returning dial proves its key and is seated in the
-place that key holds, whatever gate the door keeps; a relay asks the authority for
-the challenge its door asks (`RelayNonce`) and carries the proofs on, so it can take
-nobody's place; the relays on one link have as many challenges outstanding between
-them as one door holds dials (`relayNoncesKept`), and one more ends the asking relay's
-own oldest there, the link's where it has none, never another link's, its dial told to
-retry in a moment (`errChallengeGone`). The keeper's store is every host's: a page's
-`localStorage`, an entry a place, each tab's own `sessionStorage` where Web Locks are
-not offered, a
+[Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used. A run makes
+a `Key` for each place as it takes it (`PlaceKeeper`, `place.go`) and its dial proves a
+fresh one first, then each place of its kind no run holds that it keeps for the session
+the door's question names (`AuthResponse.Authority`, recorded with the place as its
+pass's is, `place.Session`) at the host it dials (`keptAt`): the one the place's run
+joined by (`place.Link`), or another that session was found at while the run was in it
+(`place.Hosts`), where a site's listing led the dial or at an address or door its chain
+named, one host whatever its case, port and scheme. So no door is shown a key another
+session's roster carries, no host links a player across them, one that names a session
+kept elsewhere is shown no key of it, and a door that names no session is shown the
+fresh key alone. A place kept at another host is its player's to show, by `-place` or
+at the start gate's ask, which dials again to prove it (`JoinPlace`,
+`Membership.PlacesElsewhere`). A run's own redial proves the place it let go for it at
+the same hosts, those its chain names by then among them, whatever session the door
+names (`lend`), since a relay that went on without its host opens a session of another
+name over the roster's keys, and a place given back there takes the process's other
+places of the session it left with it, its bots' (`take`), and stays proved to a door
+that names the session left, as that relay's does (`place.Left`). The coordinator
+records the key on the roster entry (`RosterEntry.Key`), the arrival crosses it, so
+every instance, cursor and capture holds it. A peer link is a challenge both ways, each
+end signing both nonces and both identities in its role, the dialer first, its keys
+read from the session's roster; a report and a handoff record carry their author's
+signature (`Sign`, `Verify`), checked against the roster's key for the participant they
+name. A returning dial proves its key and is seated in the place that key holds,
+whatever gate the door keeps; a relay asks the authority for the challenge its door
+asks (`RelayNonce`) and carries the proofs on, so it can take nobody's place; the
+relays on one link have as many challenges outstanding between them as one door holds
+dials (`relayNoncesKept`), and one more ends the asking relay's own oldest there, the
+link's where it has none, never another link's, its dial told to retry in a moment
+(`errChallengeGone`). The keeper's store is every host's: a page's `localStorage`, an
+entry a place, each tab's own `sessionStorage` where Web Locks are not offered, a
 terminal's or a desktop window's `places/` under the user's state directory, a file a
-place for the user alone (`paths.PlaceDir`), Android's in the app's files, each
-behind `[session] resume_after_restart`, on by default. A process, or a tab, holds
-each place it made or took under its lock (`flock`, `LockFileEx`, a Web Lock of the
-place's name) until it forgets the place or ends, a crash included, so the user's
-other processes neither prove nor write over it, and none rewrites another's. A dial
-proves its process's places first, so a redial comes back to its own, then those no
-process holds, lowest slot first, each held for that dial (`proving`) until its seat
-is taken or it is dropped, so a second run of the user dialing beside it proves none
-of them: of two runs that dropped together, the first back takes the lower slot
-unless its seat names the other, at the start gate's ask or by `-place`, or asks for
-a new place ([Multiplayer §5.4](multi-player.md#54-wraiths)).
+place for the user alone (`paths.PlaceDir`), Android's in the app's files, each behind
+`[session] resume_after_restart`, on by default. A process, or a tab, holds each place
+it made or took under its lock (`flock`, `LockFileEx`, a Web Lock of the place's name)
+until it forgets the place or ends, a crash included, so the user's other processes
+neither prove nor write over it, and none rewrites another's. A dial proves its
+process's places first, so a redial comes back to its own, then those no process holds,
+lowest slot first, each held for that dial (`proving`) until its seat is taken or it is
+dropped, so a second run of the user dialing beside it proves none of them: of two runs
+that dropped together, the first back takes the lower slot unless its seat names the
+other, at the start gate's ask or by `-place`, or asks for a new place ([Multiplayer
+§5.4](multi-player.md#54-wraiths)).
 
 Cost: 32 bytes a roster entry, two round trips a peer link, and a signature of tens
 of microseconds a link, a dial and a succession message, nothing a tick. No new
@@ -424,16 +424,16 @@ the site. A run whose player gave the passphrase for its join runs the exchange 
 time all the same (§3.5).
 
 - **Issued** at every seat: the offer carries it (`SessionOffer.Pass`), signed by the
-  authority with its own participant key (a fleet pod's is the key it makes at
-  start). It names the session, the first authority key its terms hold
-  (`SessionKey`: a session a run opens after another counts its terms on from that
-  one's, so its first terms hold none), so a later session under the same name
-  refuses it, the participant's key, the kind, the account and
-  name when a ticket named one, the term and an expiry (`PassBody`, `PassLifetime`).
-  A redial showing a pass of the current term for the place it takes, still under
-  half its life, takes none in its offer (`Renewable`), nor does a relay's newcomer or
-  bot whose dial showed none where a relay's door takes a pass alone (§3.6), since
-  nobody vouched for it yet; any other seat takes a fresh one.
+  authority with its own participant key (a fleet pod's is the key it makes at start).
+  It names the session, the first authority key its terms hold (`SessionKey`: a session
+  a run opens after another counts its terms on from that one's, so its first terms
+  hold none), so a later session under the same name refuses it, the participant's key,
+  the kind, the account and name when a ticket named one, the term and an expiry
+  (`PassBody`, `PassLifetime`). A redial showing a pass of the current term for the
+  place it takes, still under half its life, takes none in its offer (`Renewable`), nor
+  does a relay's newcomer or bot whose dial showed none where a relay's word is not
+  enough (§3.5, §3.6), since nobody vouched for it yet; any other seat takes a fresh
+  one.
 - **Shown** by the dial the door asks: the door's question names the session's
   first authority key (`AuthResponse.Authority`), not its name, which the router
   rewrites along a published route, and the dial shows the pass it keeps for that
@@ -483,22 +483,36 @@ bytes an entry.
 
 [Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used.
 `-passphrase` and `:host ... passphrase` take a passphrase or make one (D14:
-`GeneratePassphrase`, 16 characters of `crypto/rand`'s text alphabet, 80 bits,
-printed once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The
-host derives one SCRAM credential from it when its first door opens
-(`PassphraseDoor`, `auth.NewCredential` under the fixed name `door`, Argon2id at
-`parameter.DoorArgon*`) and serves its `ScramServer` at every door of its own until
-the run ends (`Membership.ClosePassphraseDoor`), each reading the credential as a
-dial arrives (`Coordinator.Passphrase`), so a phrase typed once the port stands gates
-the door it was typed for; the question names `scram` alone, with `pass`. A dial that
-holds the passphrase opens the exchange in its answer beside its proofs, the
-challenge comes back in the door's second question, the proof in the dial's second
-answer and the door's final in a third question, which the dial verifies before it
-reads the preview; the dial's KDF runs once a join, at the door's cost, no lower than
-its own and no higher than twice it (`dialCost`: 6 passes and 128 MiB at most, as a
-site's sign-in takes), and the memory is returned to the system as each derivation
-ends. One with none is refused `RefusalSignIn`, whose advice names the passphrase:
-the refusal is the prompt, a dial retries with the phrase. A wrong one is refused
+`GeneratePassphrase`, 16 characters of `crypto/rand`'s text alphabet, 80 bits, printed
+once and shown by `:session`), eight bytes at least (`CheckPassphrase`); `:host ...
+passphrase off` forgets it, for the doors and the run's dials alike. The host derives
+one SCRAM credential from it before its first door opens (`PassphraseDoor`,
+`auth.NewCredential` under the fixed name `door`, Argon2id at `parameter.DoorArgon*`),
+under no lock: `:host` binds its address and opens the session, derives, and takes the
+world lock again to serve (`Membership.openGated`), so no tick waits for the KDF (the
+lock held 1 ms where it was 109 to 149, on a 2.1 GHz core), a dial meanwhile waits at
+the bound address, and what would change the session is refused; a session opened with
+no `:host` under a phrase its run holds, a launch's lobby, its own bots' or a fork's,
+derives for its first dial, under neither lock either (`Membership.passphraseDoor`). It
+serves the credential's `ScramServer` at every door of its own until the run ends
+(`Membership.ClosePassphraseDoor`), each reading the credential as a dial arrives
+(`Coordinator.Passphrase`), so a phrase typed once the port stands gates the door it
+was typed for; the question names `scram` alone, with `pass`. A dial that holds the
+passphrase opens the exchange in its answer beside its proofs, the challenge comes back
+in the door's second question, the proof in the dial's second answer and the door's
+final in a third question, which the dial verifies before it reads the preview; the
+dial's KDF runs once a salt, at the door's cost, no lower than its own and no higher
+than twice it (`dialCost`: 6 passes and 128 MiB at most, as a site's sign-in takes),
+and the memory is returned to the system as each derivation ends. The run keeps what it
+derived beside the phrase (`Config.PhraseKeys`, `DoorKeysKept` of them), so a redial,
+one at a relay's door or a successor's included, proves with the keys its join derived,
+the door still proving its half: a whole exchange in one process takes 0.3 ms against
+170 to 290 ms natively, and 1.2 ms against 320 to 600 as js/wasm under Node. Kept keys
+get in where they were kept whatever phrase is beside them, so they go where the phrase
+goes: a new one, `:join`'s or `:host`'s, starts with none, a run built next under the
+same phrase takes them on, and a run nobody replaces or a join that failed forgets
+them. One with none is refused `RefusalSignIn`, whose advice names the passphrase: the
+refusal is the prompt, a dial retries with the phrase. A wrong one is refused
 `RefusalCredential`, saying no more. A pass spares the exchange on a redial, but for a
 run given the phrase for its join.
 
@@ -523,16 +537,22 @@ router, is authenticated both ways. The binding is `auth`'s channel binding
 (`WithChannelBinding`), never empty, which `auth` refuses rather than reading as
 unbound.
 
-The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`:
-the salt, the cost and the two keys, never the phrase), which every participant
-proved, so a relay's door and a successor's serve the exchange from it (`OpenDoor`)
-and a newcomer joins there as at the host's; a scenario change hands it to the run
-that reopens the door (`RestartAsk.Door`), and a run's own bots, on a stream inside
-the process, are asked for none, nor for a pass. A gated door with no verifier, a
-relay's in a session that takes the site's ticket (§3.6), admits a pass alone
-(`Coordinator.Gated`). What a participant is trusted
-with, the verifier among it, is
-[the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to audit.
+The offer carries the credential's verifier (`SessionOffer.Door`, `DoorVerifier`: the
+salt, the cost and the two keys, never the phrase), which every participant proved, so
+a relay's door and a successor's serve the exchange from it (`OpenDoor`) and a newcomer
+joins there as at the host's; a session opened with none stays open there, whatever
+phrase the run behind the door holds for sessions of its own (`Membership.keepsGate`).
+A scenario change hands the gate to the run that reopens the door (`RestartAsk.Door`),
+and a run's own bots, on a stream inside the process, are asked for no credential, nor
+for a pass. A gated door with no verifier, a relay's in a session that takes the site's
+ticket (§3.6), admits a pass alone (`Coordinator.Gated`). A relay vouches for the gate
+its own offer named: a phrase a fork's `:host` sets, or sets again, once the people it
+relayed are back is not what their `-relay` doors ask, so a newcomer one of them brings
+in shows a pass, as where the ticket gates, until that relay takes its place back under
+the new phrase (`Membership.offered`, `passAlone`). One with none is told so at that
+door's seat, by the place it is given with no pass (`relayAcceptor`). Whom the verifier
+goes to is [the todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with)
+to decide.
 
 A machine in the middle that answers for the door receives a proof it can test
 passphrases against offline, at Argon2's cost a guess: a generated code is past
@@ -566,8 +586,9 @@ No relay checks a ticket. So in a session that takes them, or one taken over fro
 host that did (`passAlone`), the authority seats a person a relay brings in on a pass
 it verified itself or in the place its own key took back, and refuses another
 `RefusalSignIn`; the relay's own bots are its to seat. The gate is the session's: a run
-that took it over opens no door by a phrase of its own (`passphraseDoorLocked`). A
-passphrase session takes its relays' word, their doors asking the same exchange (§3.5).
+that joined it opens no door of it by a phrase of its own (`Membership.keepsGate`). A
+passphrase session takes its relays' word while their doors ask the same exchange
+(§3.5).
 
 An anonymous ticket's subject is the dial's address (`SubjectOf`), so the router
 names the player to the pod, and a pod run with `-admit ticket` refuses a new
@@ -783,11 +804,12 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
 ## 5. Requirements and threats
 
 - Anonymous play stays possible (D12).
-- A dropped link, a crash, a restart or a reboot authenticates nothing again: a
-  redial within the pass's life proves its key, with no prompt, no KDF and no request
-  to the site (D1, D13), but that a run given its session's passphrase has the door
-  prove it again, at one KDF (§3.5). Starting the game again on a signed-in device
-  asks for no password within 30 days of its last use and 90 of its sign-in (D11).
+- A dropped link, a crash, a restart or a reboot authenticates nothing again: a redial
+  within the pass's life proves its key, with no prompt, no KDF and no request to the
+  site (D1, D13), but that a run given its session's passphrase has the door prove it
+  again, with the keys its join derived (§3.5). Starting the game again on a signed-in
+  device asks for no password within 30 days of its last use and 90 of its sign-in
+  (D11).
 - Least privilege: a ticket admits one kind of admission to one session, once, for
   one key; a pass admits one key to one session, seating its holder once at a time
   where the session is gated. Pods and player hosts hold no key that mints a ticket;
@@ -972,18 +994,14 @@ Each in [the todo list](todo.md), with what it needs from here:
 - [Take the auth readings](todo.md#take-the-auth-readings) (P2): the router at
   10,000 connections (§8), the passphrase KDF on a page and a phone (D10).
 - [Tighten what a relay and a successor are trusted with](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with)
-  (P2): the audit of what admission grants, now that every mechanism is in place.
+  (P2): whom an offer carries the passphrase door's verifier to.
 - [A passphrase prompt in the TUI and the launcher](todo.md#a-passphrase-prompt-in-the-tui-and-the-launcher)
   (P3): the refusal is the prompt today; the same form takes a sign-in.
-- [Derive a door's passphrase off the world lock](todo.md#derive-a-doors-passphrase-off-the-world-lock)
-  (P3): the host's one KDF runs under the world lock.
 - [Watch a session as a spectator](todo.md#watch-a-session-as-a-spectator) (P2):
   consent, and a budget for spectators behind one address. The `watch` kind is the
   router's own ticket (§3.6); a spectator shows no sign-in and holds no pass.
 - [Offer lixen.com games on the start screen](todo.md#offer-lixencom-games-on-the-start-screen)
   (P1): builds on the API as it stands, with `:register` and `:login` on Android.
-- [Keep a Wraith's stats in the session](todo.md#keep-a-wraiths-stats-in-the-session)
-  (P2): a key proves the run is the one that left, never that its record is true.
 - [Merge two sessions](todo.md#merge-two-sessions) and
   [Split a session under a second authority](todo.md#split-a-session-under-a-second-authority)
   (P3): the redirect is signed by the term's authority, and a pass is good at the
@@ -1003,7 +1021,7 @@ The session layer, `internal/network`:
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,
   `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leavesOf`, `exchangeBinding`,
-  `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
+  `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`, `NewPhraseKeys`.
 - `protocol.go`: the kinds, `MsgAuthRequest`, `MsgAuthResponse`, `MsgSessionRoute`,
   `MsgConnect`/`MsgAck`, the tunnel's kinds.
 - `session.go`: `RosterEntry` (`Key`, `Account`, `Name`), `SessionOffer` (`Pass`,
@@ -1072,8 +1090,8 @@ Membership, `internal/app/internal/membership`:
 - `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
   `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
 - `internal/app/internal/config/membership.go`: `Membership`, its `DoorPin` among
-  what it holds, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase`,
-  `TicketKeys`.
+  what it holds, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase` and
+  its `PhraseKeys`, `TicketKeys`.
 
 Parameters, paths, settings and commands:
 
@@ -1082,7 +1100,7 @@ Parameters, paths, settings and commands:
   `NetworkAdmitTracked`, `NetworkTunnelResumeWindow`,
   `NetworkSessionRequestTimeout`, `AuthNonceBytes`, `TicketLifetime`,
   `SpentTicketsKept`, `PassLifetime`, `AuthClockLeeway`, `DoorArgonMemory`,
-  `DoorArgonTime`, `DoorArgonThreads`.
+  `DoorArgonTime`, `DoorArgonThreads`, `DoorKeysKept`.
 - `internal/paths/paths.go` (`Places`, `PlacesDir`, `PlaceDir`, `SignInsFile`,
   `PrivateFile`, `stateDir`) and `lock_*.go` (the place's lock)
   and `settings.go` (`Session`, `resume_after_restart`).

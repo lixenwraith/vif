@@ -24,15 +24,7 @@ func (m *Membership) Rate() engine.TimeScale { return m.ctx.TimeCtl.Scale() }
 
 func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval() }
 
-func (m *Membership) Superseding() *event.CursorRecord {
-	if !m.world.Session().Superseding {
-		return nil
-	}
-	if p := cmp.Or(m.place.Load(), m.lent.Load()); p != nil && p.Record != nil { // lent as its host went
-		return p.Record
-	}
-	return &event.CursorRecord{}
-}
+func (m *Membership) Superseding() bool { return m.world.Session().Superseding }
 
 func (m *Membership) LocalParticipant() uint32 { return m.localParticipant() }
 
@@ -307,25 +299,25 @@ func (m *Membership) CrossDepartures(away []network.RosterEntry) {
 }
 
 // CrossReturn gives back the place of a survivor whose run plays on, and its seats',
-// each crossed as a key's return is, behind any departure still to apply: its next sync
-// brings its cursor. A place a dial holds is that dial's, one a dismissal takes nobody's.
-// One that brings a record is a run its host took back and told nobody of: the run it
-// replaces departs here, for everyone to forget its sequence, and its seats wait with it.
-func (m *Membership) CrossReturn(id link.PeerID, brings *event.CursorRecord) (back bool) {
-	m.world.RunSafe(func() { back = m.crossReturnLocked(id, brings) })
+// each crossed as a key's return is, behind any departure still to apply. A place a dial
+// holds is that dial's, one a dismissal takes nobody's. One superseding is a run its host
+// took back and told nobody of: the run it replaces departs here, for everyone to forget
+// its sequence, and its seats wait with it.
+func (m *Membership) CrossReturn(id link.PeerID, superseding bool) (back bool) {
+	m.world.RunSafe(func() { back = m.crossReturnLocked(id, superseding) })
 	return back
 }
 
 // participantHeard gives a participant whose place waits that place back on the epoch it
 // was heard by. Caller holds the world lock (NetworkResource.OnReturn).
 func (m *Membership) participantHeard(id uint32) {
-	if m.crossReturnLocked(link.PeerID(id), nil) && m.authority != nil {
+	if m.crossReturnLocked(link.PeerID(id), false) && m.authority != nil {
 		m.authority.RestoreReachable(link.PeerID(id))
 	}
 }
 
 // crossReturnLocked is CrossReturn for a caller that holds the world lock.
-func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecord) (back bool) {
+func (m *Membership) crossReturnLocked(id link.PeerID, superseding bool) (back bool) {
 	m.linksLocked(func(l relayLinks) {
 		roster := m.worldRosterLocked()
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
@@ -336,23 +328,15 @@ func (m *Membership) crossReturnLocked(id link.PeerID, brings *event.CursorRecor
 		if i < 0 || dialed || promised {
 			return
 		}
-		if brings != nil && !l.Gone(uint32(id)) {
+		if superseding && !l.Gone(uint32(id)) {
 			m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
 		}
 		if back = l.Waits(uint32(id)); !back {
 			return
 		}
-		if brings != nil {
-			m.sessionMu.Lock()
-			if m.returning == nil {
-				m.returning = make(map[link.PeerID]returnPlace)
-			}
-			m.returning[id] = returnPlace{record: brings} // which the arrival takes
-			m.sessionMu.Unlock()
-		}
 		m.crossArrivalLocked(id, roster[i].Slot)
 		for _, p := range roster {
-			if brings == nil && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
+			if !superseding && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
 				m.crossArrivalLocked(p.ID, p.Slot)
 			}
 		}
@@ -420,6 +404,9 @@ func (m *Membership) receiveSelective(kind uint8, from uint32, body []byte) {
 func (m *Membership) tickClosed(tick uint64) {
 	if m.corrections != nil {
 		m.corrections.TickClosed(tick)
+	}
+	if p := m.place.Load(); p != nil {
+		m.places.keep(p, m.sessionChain)
 	}
 	m.showPlayer()
 	m.takeShown()
@@ -539,14 +526,18 @@ func (m *Membership) nameRelayLocked() {
 
 // applyAuthorityChange adopts the membership a handoff carries exactly, which keeps
 // roster, slots and anchor identical on every survivor, and switches this instance's
-// role. Who is away is ordered by their Wraiths' waits, and a place a dial was taking
-// back, or a relay was bringing a joiner in to, is the predecessor's to have finished.
+// role. Who is away is ordered by their Wraiths' waits. A place a dial was taking back,
+// or a relay was bringing a joiner in to, is the predecessor's to have crossed (withArrivingLocked).
 // via is the link this run follows the new host through, zero for a link of its own.
 func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, via link.PeerID) {
+	var roster []network.RosterEntry
 	var away []link.PeerID
-	m.world.RunSafe(func() { away = m.awayOrderLocked(rec.Roster) })
+	m.world.RunSafe(func() {
+		roster = m.withArrivingLocked(rec.Roster)
+		away = m.awayOrderLocked(roster)
+	})
 	m.sessionMu.Lock()
-	m.sessionRoster = slices.Clone(rec.Roster)
+	m.sessionRoster = roster
 	m.awayOrder, m.yielding, m.returning, m.relayed = away, 0, nil, nil
 	m.sessionOffer.Host = rec.Authority
 	m.sessionOffer.Term = rec.Term
@@ -595,6 +586,28 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 	m.corrections.FollowAuthority(rec)
 }
 
+// withArrivingLocked is roster, a record's, which is read off the cursors, with the place
+// each arrival still scheduled here takes: that applies behind the handoff, and brings its
+// participant's cursor and no entry. Caller MUST hold updateMutex.
+func (m *Membership) withArrivingLocked(roster []network.RosterEntry) []network.RosterEntry {
+	out := slices.Clone(roster)
+	for _, sys := range m.world.Systems() {
+		s, ok := sys.(interface {
+			Arriving() []event.ParticipantJoinedPayload
+		})
+		if !ok {
+			continue
+		}
+		for _, p := range s.Arriving() {
+			out = slices.DeleteFunc(out, func(e network.RosterEntry) bool { return e.ID == link.PeerID(p.Participant) })
+			out = append(out, network.RosterEntry{ID: link.PeerID(p.Participant), Slot: p.Slot,
+				Holder: link.PeerID(p.Holder), Bot: p.Bot, Key: p.Key,
+				Name: link.PlainLine(p.Name, parameter.ParticipantNameMax)}) // as its cursor will have it
+		}
+	}
+	return out
+}
+
 // awayOrderLocked is who of roster is away, longest first, as their Wraiths wait.
 // Caller MUST hold updateMutex.
 func (m *Membership) awayOrderLocked(roster []network.RosterEntry) []link.PeerID {
@@ -620,7 +633,7 @@ func (m *Membership) awayOrderLocked(roster []network.RosterEntry) []link.PeerID
 func (m *Membership) freeze() {
 	switch {
 	case !m.fixedAuthority():
-		m.hold("Host lost; waiting for the next host")
+		m.hold(noticeNextHost)
 	case m.lent.Load() != nil:
 		// A redial of the host it is pinned to (lent): the run plays on meanwhile,
 		// predicting alone, as it does from the loss to here. A hold would stop a game
@@ -645,15 +658,29 @@ func (m *Membership) hold(notice string) {
 	})
 }
 
-// noticeReconnecting is what a run says that stands still for its pinned host's
-// return, as one a relay carries does. noticePlayingOn is what one says that redials
-// that host itself and plays on meanwhile: an alert as the loss lands, and once that
-// may be replaced, what the run waits on for as long as it does, since an alert lasts
-// seconds and the redial the away window.
+// noticeNextHost is what a run says that stands still while its session's host changes,
+// and noticeReconnecting one that does for its pinned host's return, as one a relay carries.
+// noticePlayingOn is what one says that redials that host itself and plays on: an alert as
+// the loss lands, and once that may be replaced, what the run waits on for as long as it
+// does, since an alert lasts seconds and the redial the away window.
 const (
+	noticeNextHost     = "Host lost; waiting for the next host"
 	noticeReconnecting = "Host lost; reconnecting; :leave plays on alone"
 	noticePlayingOn    = "Host lost; playing on while reconnecting; :leave gives the session up"
+	noticeCutOff       = "Relay connection lost; looking for another path to the host" // as NetworkSystem.reportDisconnect says it
 )
+
+// waitNotice is which of them :session gives a run that lost its host, by whether its clock
+// stands, under a hold of that host's too. Caller MUST hold updateMutex.
+func (m *Membership) waitNotice() string {
+	switch {
+	case !m.fixedAuthority():
+		return noticeNextHost
+	case m.ctx.TimeCtl.Held():
+		return noticeReconnecting
+	}
+	return noticePlayingOn
+}
 
 // thaw resumes the session this run took over.
 func (m *Membership) thaw() {
@@ -677,10 +704,10 @@ func (m *Membership) thawLocked() (held bool) {
 }
 
 // forked goes on with a run its session gave up. The place it was in that session
-// under keeps its record as it stood, whatever links it still holds: what a fork
-// plays is not what its player brings back. A play run's loop takes it into a
-// session of its own (LeaveSession), with the places a session that outlives its
-// host keeps; a run with no loop drops them and plays on as the fork.
+// under stays that session's, whatever links it still holds. A play run's loop takes it
+// into a session of its own (LeaveSession), with the places it keeps there (keptLocked);
+// a run with no loop drops every one and plays on as the fork, its doors turning away for
+// good whoever dials.
 func (m *Membership) forked(roster []network.RosterEntry, local link.PeerID) {
 	if m.run.Mode() == config.ModePlay {
 		// Leaving before the place goes, as a redial holds its place again before it
@@ -728,7 +755,7 @@ func redialEnds(err error, gone bool) bool {
 // to: a link that dropped on this side alone leaves a place that host's Wraith gives
 // back, under the key the run joined with. The chain names where each host but the
 // first is dialed; the first is at the door this run came in by. Only a person's run
-// redials. The place is let go for the dial to prove, its record as the drop left it.
+// redials. The place is let go for the dial to prove.
 func (m *Membership) redial(lost link.PeerID) bool {
 	var (
 		cfg  config.Membership
@@ -811,7 +838,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		if err != nil {
 			// A relay's door nothing answers at may be its run on the way back to a
 			// relay of its own, and is dialed again; a host's is that host gone.
-			if redialEnds(err, !relay) {
+			if m.turnedAway(err, !relay) {
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
@@ -829,8 +856,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 			m.log.Info("session", "msg", "the redial admitted this run back", "peer", uint64(lost))
 			return
 		}
-		d.Abandon(errRedialEnded)
-		if d.place != c {
+		if m.turnDown(d, c) {
 			m.log.Info("session", "msg", "the redial found no place for this run", "peer", uint64(lost))
 			m.authority.RedialRefused(lost)
 		}
@@ -850,13 +876,32 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 	})
 }
 
+// turnDown abandons an admission this run does not go back on, and reports one that is not
+// into its own place, c: that session, still running, gave the place up while the run was
+// away, as one the system froze is, which the run says of the fork it ends in (forkedFor).
+func (m *Membership) turnDown(d *JoinDial, c *place) (gone bool) {
+	if gone = d.place != c; gone {
+		m.placeGone.Store(uint32(d.Offer().Host))
+	}
+	d.Abandon(errRedialEnded)
+	return gone
+}
+
+// turnedAway is redialEnds, noting a session that dropped this run while it was away, as
+// turnDown does one that gave its place up: the refusal is its host's word at every door.
+func (m *Membership) turnedAway(err error, gone bool) (ends bool) {
+	if errors.Is(err, &network.Refusal{Code: network.RefusalDropped}) {
+		m.placeGone.Store(uint32(m.authority.Holder()))
+	}
+	return redialEnds(err, gone)
+}
+
 // rejoinThrough dials, while this run walks for the host it lost, each candidate
 // whose turn has come, for one that takes this run back into its place as a -relay
 // door would: the host still runs, with this run's Wraith, and only this run's
 // link went. Reports whether one took it, the run then replaced by the one
 // admitted; one that refuses outright, or a host with no place, is not dialed again.
 func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base JoinBase, lost link.PeerID, c *place) bool {
-	dial := cfg
 	done := make(map[link.PeerID]bool)
 	for {
 		targets, open := m.authority.Rejoins(lost)
@@ -875,13 +920,16 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 			if done[id] || !ok {
 				continue
 			}
-			dial.JoinAddress = addr
-			d, err := DialJoin(dial, wire, base, m.log)
+			var d *JoinDial
+			dial, err := rejoining(cfg, addr)
+			if err == nil {
+				d, err = DialJoin(dial, wire, base, m.log)
+			}
 			if err == nil {
 				err = d.seat(wire.Holder != 0)
 			}
 			if err != nil {
-				if redialEnds(err, true) {
+				if m.turnedAway(err, true) {
 					done[id] = true
 					m.log.Info("session", "msg", "a candidate refused the rejoin", "candidate", uint64(id), "error", err.Error())
 				}
@@ -892,14 +940,27 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 				m.log.Info("session", "msg", "a candidate took this run back to its host", "candidate", uint64(id), "authority", uint64(lost))
 				return true
 			}
-			d.Abandon(errRedialEnded)
-			if d.place != c {
+			if m.turnDown(d, c) {
 				m.log.Info("session", "msg", "the host holds no place for this run", "candidate", uint64(id))
 				return false
 			}
 		}
 		time.Sleep(parameter.NetworkRejoinPassInterval) // [wall] a link wait, not a game one
 	}
+}
+
+// rejoining is s pointed at a candidate's door, taken as a :join takes its target
+// (Joining) but in the session s joined: under the phrase given for that join, where one
+// was, with the keys kept of it, by the session's name where the door is an address and
+// names none, and with the pin its site gave, which binds at that site's own door alone.
+func rejoining(s config.Membership, door string) (config.Membership, error) {
+	phrase := ""
+	if s.PassphraseForJoin {
+		phrase = s.Passphrase
+	}
+	dial, err := Joining(s, door, phrase)
+	dial.SessionName, dial.DoorPin, dial.PhraseKeys = cmp.Or(dial.SessionName, s.SessionName), s.DoorPin, s.PhraseKeys
+	return dial, err
 }
 
 // publishAuthorityResourceLocked hands the transport the two cells the barrier reads:

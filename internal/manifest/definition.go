@@ -40,6 +40,7 @@ var Components = []ComponentDef{
 	{"Nugget", "NuggetComponent", "player"},
 	{"Cursor", "CursorComponent", "shared"},
 	{"Wraith", "WraithComponent", "shared"},
+	{"WraithStats", "WraithStatsComponent", "shared"},
 	{"Protection", "ProtectionComponent", ""},
 	{"Kinetic", "KineticComponent", ""},
 	{"Wall", "WallComponent", "shared"},

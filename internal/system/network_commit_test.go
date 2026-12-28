@@ -779,6 +779,7 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 		if err := copied.RestoreState(s.CopyState()); err != nil {
 			t.Fatal(err)
 		}
+		s.world.Resources.Game.State.SetGameTicks(10 * window) // both long quiet
 		if got, kept := s.Carrier(6), copied.Carrier(6); got != 2 || kept != 2 {
 			t.Fatalf("%s: one behind participant 4 is carried on link %d, on %d in a copy of the run; want 4's, 2", name, got, kept)
 		}
@@ -1828,32 +1829,6 @@ func TestACrossingHeldForAReturnGoesOutAsMadeLater(t *testing.T) {
 	}
 	if fed, _, _, _ := s.RetainedAfter(109, nil, 0); len(fed) != 1 {
 		t.Errorf("a barrier-bound artifact, which a capture holds by its tick alone, is fed to one read before it %d times, want once", len(fed))
-	}
-}
-
-// TestARunsOwnArrivalBringsWhatItHeld: the arrival that puts a run back in its own place
-// brings what its cursor held at its last sync, but one that names a record brings that.
-func TestARunsOwnArrivalBringsWhatItHeld(t *testing.T) {
-	t.Parallel()
-	last, named := &event.CursorRecord{Energy: 1}, &event.CursorRecord{Energy: 2}
-	for want, brings := range map[*event.CursorRecord]*event.CursorRecord{last: nil, named: named} {
-		s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
-		s.ownRecord = last
-		frame, fault := event.NewWireFrame(event.GameEvent{Type: event.EventParticipantJoined, Domain: core.DomainPlayer, Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5, Record: brings}})
-		if fault != "" {
-			t.Fatal(fault)
-		}
-		s.scheduled = append(s.scheduled, barrierArtifact{frame: frame, source: 1, authored: true, applyTick: 101})
-		var got *event.CursorRecord
-		s.world.RunSafe(func() { s.dispatch(101, false) })
-		for _, ev := range s.world.Resources.Event.Queue.Consume() {
-			if p, ok := ev.Payload.(*event.ParticipantJoinedPayload); ok {
-				got = p.Record
-			}
-		}
-		if got == nil || got.Energy != want.Energy {
-			t.Errorf("an own arrival naming the record %v brings %v, want %v", brings, got, want)
-		}
 	}
 }
 
@@ -2989,14 +2964,14 @@ func TestARestartNoticeIsTheAuthoritysAlone(t *testing.T) {
 }
 
 // TestARestartNoticeNamesAnAddressThatPrints: the address a rebuilding authority says to
-// come back to is dialed and shown, so one longer than a link's name may be, or holding
-// what a line does not print, is dropped and counted; no address is one too.
+// come back to, every door of its host's, are dialed and shown, so one past a line, or
+// holding what a line does not print, is dropped and counted; no address is one too.
 func TestARestartNoticeNamesAnAddressThatPrints(t *testing.T) {
 	t.Parallel()
 	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
 	heard := []string{}
 	s.world.Resources.Network.OnSessionRestart = func(_ uint32, addr string) { heard = append(heard, addr) }
-	longest := strings.Repeat("a", network.MaxSessionName)
+	longest := strings.Repeat("a", link.PlainLineMax)
 	for _, addr := range []string{"", "host.example:7777", longest, longest + "a", "host\n:7777", "host\x1b[2J:7777", "host\xff:7777"} {
 		s.dispatchMessage(1, &link.Message{Type: network.MsgSessionRestart, Payload: []byte(addr)})
 	}

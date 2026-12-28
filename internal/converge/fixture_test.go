@@ -37,7 +37,7 @@ type stub struct {
 	local  uint32
 	key    network.Key
 	seated bool
-	waits  *event.CursorRecord // for its own arrival, in a place it took back
+	waits  bool // for its own arrival, in a place it took back
 	// loopless is a person's run with no loop to take a redial on, a script's.
 	loopless bool
 	// declines is a player that turned taking over off: the zero stub takes its turn.
@@ -148,7 +148,7 @@ func (s *stub) Redials() bool { return !s.seated && !s.loopless }
 
 func (s *stub) TakesOver() bool { return !s.declines }
 
-func (s *stub) Superseding() *event.CursorRecord { return s.waits }
+func (s *stub) Superseding() bool { return s.waits }
 
 func (s *stub) WorldRoster() []network.RosterEntry {
 	s.mu.Lock()
@@ -384,11 +384,11 @@ func (s *stub) CrossDepartures(away []network.RosterEntry) {
 	s.markAwayLocked(away, true)
 }
 
-func (s *stub) CrossReturn(id link.PeerID, brings *event.CursorRecord) bool {
+func (s *stub) CrossReturn(id link.PeerID, superseding bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	back := slices.DeleteFunc(slices.Clone(s.roster), func(p network.RosterEntry) bool {
-		return p.ID != id && (p.Holder != id || brings != nil) || !p.Away && brings == nil
+		return p.ID != id && (p.Holder != id || superseding) || !p.Away && !superseding
 	})
 	if len(back) == 0 {
 		return false

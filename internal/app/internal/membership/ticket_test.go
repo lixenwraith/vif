@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -199,7 +201,9 @@ func TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass(t *testing.T) {
 	open := func(*Membership) {}
 	ticketed := func(m *Membership) { m.cfg.TicketKeys = [][]byte{network.NewKey().Public()} }
 	takenOver := func(m *Membership) { m.sessionOffer.Gated = true }
-	byItsOwn := func(m *Membership) { m.sessionOffer.Gated, m.cfg.Passphrase = true, "a phrase of its own" }
+	byItsOwn := func(m *Membership) {
+		m.sessionOffer.Gated, m.keepsGate, m.cfg.Passphrase = true, true, "a phrase of its own"
+	}
 	for _, join := range []struct {
 		name   string
 		gate   func(*Membership)
@@ -275,6 +279,158 @@ func TestARelayedNewcomerHasNoPassTillItIsIn(t *testing.T) {
 		}
 		if offer, err := relay.relayAssign(2, dial); err != nil || (offer.Pass != nil) != join.given {
 			t.Errorf("%s was given a pass %t, %v; want %t", join.name, offer.Pass != nil, err, join.given)
+		}
+	}
+}
+
+// TestARelayVouchesForTheGateItWasOfferedAlone: a session gated by a phrase set, or set
+// again, since a relay came in has that relay's newcomers show a pass, and gives them none
+// before: its door asks what its own offer named. Its bots, a person back in a place and a
+// newcomer with a pass come in through it, as anyone does once it was offered the phrase.
+func TestARelayVouchesForTheGateItWasOfferedAlone(t *testing.T) {
+	t.Parallel()
+	const phrase, other = "the phrase of the fork", "another phrase of the fork"
+	newcomer, away := network.NewKey(), network.NewKey()
+	for _, join := range []struct {
+		name   string
+		gates  []string // the phrases set in turn, the relay taking its place back ahead of the last
+		again  bool     // and once more behind it
+		key    network.Key
+		pass   bool // the dial shows the session's pass over its key
+		holder link.PeerID
+		given  bool // the seat's offer brings a pass
+		in     bool
+	}{
+		{name: "a person, the phrase set since", gates: []string{phrase}, key: newcomer},
+		{name: "a person, the phrase replaced since", gates: []string{phrase, other}, key: newcomer},
+		{name: "a person, the phrase taken off since", gates: []string{phrase, "off"}, key: newcomer, given: true, in: true},
+		{name: "a person, the relay back since", gates: []string{phrase}, again: true, key: newcomer, given: true, in: true},
+		{name: "a person with a pass", gates: []string{phrase}, key: newcomer, pass: true, given: true, in: true},
+		{name: "a person taking its own place back", gates: []string{phrase}, key: away, given: true, in: true},
+		{name: "the relay's own bot", gates: []string{phrase}, key: newcomer, holder: 2, in: true},
+	} {
+		t.Run(join.name, func(t *testing.T) {
+			t.Parallel()
+			host, relay, _ := relayedSession(t)
+			host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+			host.midRunPort = link.NewSocketPort(host.HostNetworkConfig()) // a session this run opened
+			host.keepsGate = true                                          // as a scenario change had it reopen one
+			t.Cleanup(host.CloseMidRunPort)
+			back := func() {
+				host.leaveRoster(2, false)
+				offer, err := host.assignWith(network.Admission{Proofs: []network.Proof{{Key: relay.LocalKey().Public()}}}, seatKept)
+				if err != nil || offer.Assigned != 2 {
+					t.Fatalf("the relay's own key was given place %d, %v; want its own", offer.Assigned, err)
+				}
+				host.crossArrivalLocked(2, 1)
+			}
+			for i, phrase := range join.gates {
+				if i == len(join.gates)-1 {
+					back()
+				}
+				if err := (Control{host}).SetPassphrase(phrase); err != nil {
+					t.Fatal(err)
+				}
+				host.passphraseDoor()
+			}
+			if join.again {
+				back()
+			}
+			challenge, err := relay.relayNonce()
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh := network.NewKey()
+			dial := network.Admission{Nonce: challenge, Proofs: []network.Proof{fresh.Prove(challenge, nil), join.key.Prove(challenge, nil)}}
+			if join.pass {
+				dial.Shown = host.issuePassLocked(network.RosterEntry{Key: join.key.ID()}, nil)
+			}
+			offer, err := relay.relayAssign(2, dial)
+			if err != nil || (offer.Pass != nil) != join.given {
+				t.Fatalf("given a place, %v, with a pass %t; want one with a pass %t", err, offer.Pass != nil, join.given)
+			}
+			err = host.admitRelayedLocked(2, offer.Assigned, network.JoinerReport{Holder: join.holder})
+			if join.in && err != nil || !join.in && !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+				t.Errorf("answered %v; want it taken %t, or else told to sign in", err, join.in)
+			}
+		})
+	}
+}
+
+// changingRun is a player's run that hands over what a scenario change asks its
+// replacement to be, on a wire nobody is at.
+type changingRun struct{ joiningRun }
+
+func (changingRun) Resources() resource.Options { return resource.Options{Embedded: true} }
+
+type quietWire struct{ wire }
+
+func (quietWire) Peers() []uint32         { return nil }
+func (quietWire) Broadcast(uint8, []byte) {}
+
+// TestAScenarioChangeHandsOnTheGateItCanServe: a run that took a session over has the next
+// run reopen it under the gate it was opened with, whatever phrase it holds: none, or a
+// phrase's verifier. A ticket's gate has no verifier, and a run with no address reopens
+// nothing, so the next run's own phrase stands there.
+func TestAScenarioChangeHandsOnTheGateItCanServe(t *testing.T) {
+	t.Parallel()
+	for _, session := range []struct {
+		name  string
+		gate  func(*Membership)
+		at    string
+		keeps bool
+	}{
+		{"opened with no gate", func(*Membership) {}, "127.0.0.1:7777", true},
+		{"gated by a phrase", phraseGated, "127.0.0.1:7777", true},
+		{"gated by the site's ticket", func(m *Membership) { m.sessionOffer.Gated = true }, "127.0.0.1:7777", false},
+		{"with no address to reopen at", func(*Membership) {}, "", false},
+	} {
+		_, relay, _ := relayedSession(t)
+		m, asked := hosting(relay), make(chan *RestartAsk, 1)
+		session.gate(m)
+		m.run, m.scenario = changingRun{joiningRun{stubRun{mode: config.ModePlay}, asked}}, &resource.Scenario{}
+		m.keepsGate, m.cfg.Passphrase, m.cfg.HostAddress = true, "a phrase of its own", session.at
+		m.world.Resources.Network = engine.NewNetworkResource(quietWire{wire{id: 2}})
+		m.world.Resources.Network.Authority.Store(2)
+		if _, err := m.changeScenarioLocked("fighter"); err != nil {
+			t.Fatalf("a session %s: %v", session.name, err)
+		}
+		if ask := <-asked; ask.KeepsGate != session.keeps || (ask.Door != nil) != (m.sessionOffer.Door != nil) {
+			t.Errorf("a session %s is reopened keeping its gate %t, a verifier %t; want %t, %t",
+				session.name, ask.KeepsGate, ask.Door != nil, session.keeps, m.sessionOffer.Door != nil)
+		}
+	}
+}
+
+// TestARelaysDoorTurnsAwayWhomItCannotVouchFor: a person the authority gives a place and no
+// pass, its session's gate being none the relay's door asks for, is told so at that door's
+// seat, before it is sent a world; one that showed a pass, one back in its own place and
+// the relay's own bot are seated.
+func TestARelaysDoorTurnsAwayWhomItCannotVouchFor(t *testing.T) {
+	t.Parallel()
+	newcomer, away := network.NewKey(), network.NewKey()
+	for _, dial := range []struct {
+		name   string
+		key    network.Key
+		pass   bool // it shows the session's pass over its key
+		holder link.PeerID
+		in     bool
+	}{
+		{"a newcomer with no pass", newcomer, false, 0, false},
+		{"a newcomer with a pass", newcomer, true, 0, true},
+		{"a person back in its own place, its pass still fresh", away, true, 0, true},
+		{"the relay's own bot", newcomer, false, 2, true},
+	} {
+		host, relay, _ := relayedSession(t)
+		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+		host.cfg.TicketKeys = [][]byte{network.NewKey().Public()}
+		var pass *network.Signed
+		if dial.pass {
+			pass = host.issuePassLocked(network.RosterEntry{Key: dial.key.ID()}, nil)
+		}
+		err := joinAt(relay.relayAcceptor(nil, dial.holder == 0), network.JoinerReport{Holder: dial.holder}, pass, dial.key)
+		if dial.in && err != nil || !dial.in && !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+			t.Errorf("%s was answered %v; want it seated %t, or else told to sign in", dial.name, err, dial.in)
 		}
 	}
 }

@@ -1534,6 +1534,8 @@ behind. What those rules leave:
   relay's first. A next host's record then has that relay away where the person holds
   it live, is refused as naming other surviving players (`HandoffRecord.Validate`), and
   the person forks though it is linked to that host.
+- **A survivor that applied an arrival** its next host had yet to refuses that host's
+  record the same way, and goes on without it (read, not reproduced).
 - **A survivor linked again to the host it lost** before any record reached it follows
   nobody's, and hosts or goes on alone beside the next host. The walk's fuzz stops at
   this one, the one above, and one whose relay moved to a later term, which an epoch
@@ -1578,27 +1580,6 @@ run's key in place of the token ([§3.7](auth-session-design.md#37-budgets)). Th
 `-relay` or hosted publication needs `:login` first; an anonymous run still joins
 through a published door. A page hosts after
 [Host a routed game from a page](#host-a-routed-game-from-a-page).
-
-### Leave an ended door for its router to close
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/network` (`DoorTunnel.End`, `hold`),
-  `internal/app/internal/membership` (`closeGame`), `internal/app` (`App.Close`),
-  `internal/parameter/network.go`
-- Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
-
-A run that ends its door writes `MsgTunnelEnd` and closes the control connection
-at once. Its guests' streams ride that connection, so a guest's bytes may still be
-coming in, and a close over unread bytes resets the connection and drops what was
-not yet sent, the goodbye with it on a link whose window is full. The router then
-keeps the name for a resume, and the listing reads `host away` for
-`NetworkTunnelResumeWindow` over a game that is over. What would close it: where
-the run ended the door, the connection's release waits for the router's close, a
-few seconds at most under a bound of its own (`context.AfterFunc` in `hold`), and
-`App.Close` waits for `Run` to return; `leaveSessionLocked` holds the update lock
-and must not wait. A door its run ended gives its name up at once, and one lost
-with no end keeps it for the router's window, as today.
 
 ### Host a routed game from a page
 
@@ -2029,94 +2010,55 @@ the prompt. A prompt proper would ask in place, in the command line's form on a
 terminal and in the launcher's join row on a page, and dial again with the answer;
 the same form takes `:login`'s name and password, which today ride the command
 line and so its history (`Router.cmdHistory`). Implication: the account commands become
-usable on a page, where a password on the command line is not. The same form is
-where a phrase would be cleared: `:host <doors> passphrase` sets or replaces one
-and nothing takes it off, so a run that set one, on `:host` or on `:join`, opens
-every later door gated until it restarts.
+usable on a page, where a password on the command line is not.
 
 ### Tighten what a relay and a successor are trusted with
 
-- Priority: P2, in a session of its own; every mechanism it audits is in place
-- Status: backlog
-- Affected files: `internal/network`, `internal/app/internal/membership`,
-  `internal/converge`, `tool/vif-router`
-- Guide: [Auth and session design §3.4](auth-session-design.md#34-session-passes),
-  [§3.5](auth-session-design.md#35-passphrase-doors),
+- Priority: P2
+- Status: needs decision
+- Affected files: `internal/network/admission.go` (`DoorVerifier`, `OpenDoor`),
+  `internal/network/session.go` (`SessionOffer.Door`), `internal/app/internal/membership`
+- Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors),
   [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
-The premise: a participant, once admitted, is trusted with the session. A relay
-carries others' crossings and runs the admission exchange for newcomers; a successor
-takes the term, signs the handoff record and issues passes; both hold the passphrase
-door's verifier, with which a participant can test guesses offline at Argon2's cost
-and stand in for the door to others. A host that took over through a router-published
-door cannot publish again through the router, so its session is reached at its own
-port and through relays' doors. The scope: list what each role can do that the
-admission did not grant it, decide which of it needs a check (the authority
-confirming a relay's admission, a successor's record carrying no more than the
-roster lets it, the verifier's reach), which needs a limit, and which is accepted as
-the price of play without a server; then plug the holes found, one PR each.
+A participant's word is held to what the others know of it: a relayed newcomer to a
+session that takes the site's ticket shows a pass, a relay speaks for those it carries,
+and a successor's record, chain and term keys are checked against each survivor's own.
+What is left is the reach of the passphrase door's verifier, which every participant's
+offer carries though a relay and a successor alone serve a door with it. To decide:
+whether it goes only to a run that serves a door or may take the session over, as it
+declares either (`RelayDoor`, its port). In a passphrase session a relay offered that phrase
+is taken at its word that a newcomer proved it, by decision.
 
-### Review what a relay hosts once its host is gone
-
-- Priority: P2, an audit
-- Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
-  `leaveSessionLocked`, `relayedLocked`, `sessionRoleLocked`),
-  `internal/app/internal/membership/relay.go` (`reopenRelayDoor`, `returnAcceptor`,
-  `relaySeatingLocked`), `internal/app/internal/membership/converge.go` (`redialDoor`),
-  `internal/converge/authority.go` (`beginSuccession`, `driveWalk`, `endFollow`,
-  `followGone`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession),
-  [§5.5](multi-player.md#55-leaving-a-session),
-  [§5.6](multi-player.md#56-relay-doors-and-the-router); Tighten what a relay and a
-  successor are trusted with, above
-
-A relay in a session pinned to its host goes on hosting the people it relays once
-that host is gone, keeping their places and its `-relay` door for them alone
-(Multi-player §5.5, §5.6; `./script/test.sh tree` runs it over three terminals).
-Running `-relay` is its player's word for that, and the door asks no passphrase,
-taking back only proved keys of the people it kept. The one rule that says so is
-owed in the code: every run is the authority of what is behind it and follows what
-is ahead of it, a fork is that authority taking effect when the way up is lost, and
-a take-over is a run becoming the authority of runs that are not behind it, which
-alone needs an address shared and a player's word. Today the roles (`sessionRoles`:
-host, successor, kept, seats, left), `relaySeatingLocked`, `relayedLocked` and
-`leaveSessionLocked`'s `keepAll` each answer part of whose place a run keeps, whose
-door takes whom back and what a session advertises.
-
-What it still leaves:
-- Gaps seen while building it, none worse than before, when each person forked alone at
-  once: a person whose link to the relay blipped as it forked is not kept, nor one
-  behind a door of theirs that passed nothing on within the epoch window; a relay
-  that takes longer than a succession window to come back to its own relay leaves
-  those behind it to fork alone, as does one redialing a host gone silent, which
-  holds on for the away window while they give it two succession windows; a host
-  that stalled rather than went takes its relay back, and the person redials that
-  relay's new run, whose host may still hold the person's place as linked; a person
-  whose process restarts as its relay forks proves no place at the fork's door,
-  which names another session than its key was kept for, and is turned away; and a
-  door the router publishes is covered by no test.
-- `:host <addr> migrate` on the kept session moves a policy its people already hold
-  as pinned: `beginHostingLocked` guards only a successor asking to pin, so the
-  people who came back at `returnAcceptor` give up at this host's loss while its
-  newcomers walk the list. Refuse a word other than the session's, as there.
-
-### Derive a door's passphrase off the world lock
+### Carry over a relay's fork whom it still loses
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`beginHostingLocked`,
-  `changeScenarioLocked`), `internal/network/admission.go` (`NewPassphraseDoor`)
-- Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)
+- Affected files: `internal/converge/authority.go` (`endFollow`, `followGone`,
+  `driveCutOff`), `internal/app/internal/membership` (`keptLocked`, `redialDoor`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession),
+  [§5.5](multi-player.md#55-leaving-a-session),
+  [§5.6](multi-player.md#56-relay-doors-and-the-router)
 
-`:host <addr> passphrase` derives the door's verifier, Argon2id over 64 MiB, under
-the world lock and `sessionMu`, where an account command runs its KDF in a
-goroutine: the ticks it takes are dropped for every participant. It is no one-line
-move, since `openSessionLocked` closes the door it finds. What would close it: read
-`engine.ticks_dropped` across the command first, then open the session, derive off
-the lock and serve the listeners under it again. A door a launch's `-passphrase`
-gates derives at its first dial or offer instead, under `sessionMu` alone
-(`passphraseDoor`, `offerLocked`).
+A relay that forks from a session pinned to its host goes on with those behind it. Each
+of these still goes on alone:
+- a person whose link to it dropped more than an epoch window before it forked, whom it
+  cannot tell from one who left;
+- those behind a relay that takes longer than a succession window to come back to its own
+  relay, or that redials a host gone silent for the away window, while they wait two
+  succession windows;
+- a person whose relay is taken back by a host that stalled rather than went, and that
+  still holds the person's place as linked;
+- a person behind another's door whose process starts again as the relay ahead forks, that
+  door naming the new session;
+- a person the relay admitted whose arrival had not applied there as it forked, who has no
+  cursor yet for a place to be kept with (read, not reproduced);
+- those people once the relay, open to all by its `:host`, changes scenario: its next run
+  joined nobody and serves no `-relay` door, where they redial it (read, not reproduced).
+  Closing it takes a rule: whether that run reopens the door, and for whom.
+
+One a door turns away for good waits out the rest of a succession window all the same
+(`driveCutOff`).
 
 ### Widen how a guest offers to take a session over
 
@@ -2177,40 +2119,6 @@ which no address backs here; and who may resume the session's name at the router
 today its first host alone, by the door's `Resume` token. A host that took over
 through a router-published door cannot publish through the router again today,
 which this lifts.
-
-### Rejoin through a routed door by the door's own name
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/converge.go` (`rejoinThrough`)
-- Guide: [Multiplayer §5.6](multi-player.md#56-relay-doors-and-the-router)
-
-A run that lost its host dials each candidate's door for the way back into its place.
-Where a router publishes that door, the chain carries its whole link, and the dial takes
-it as its address while the route frame still names the session, so the router places it
-on another door or on none. Closed by taking the door as a `:join` takes its target
-(`membership.Joining`): the link's address, and its name where it has one, with a test
-over a router's stand-in (`routerStandIn`).
-
-### Bring a restarted session's guests back to its door
-
-- Priority: P2
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/host.go` (`receiveSessionRestart`,
-  `changeScenarioLocked`), `internal/system/network.go` (`receiveSessionRestart`)
-- Guide: [Services §7.2](services-and-networking.md#72-join-identity-and-who-decides-it)
-
-A scenario change tells the guests where the session reopens, and two notices miss:
-
-- A successor on the default listener says `:port`, which a guest reads as the session
-  staying at the address it joined by, the first host's, gone since; and a first host
-  that binds a named address sends there a guest that came in by another. The chain
-  tells the two apart as a redial reads it (`redial`): it names a successor's host, to
-  dial at the reopened door's port, and never the first, whose guests go back to the
-  address each came in by.
-- The notice is the host's whole door list within `MaxSessionName` (64 bytes), so one at
-  a tcp door, a `wss` one and a router with a long name is dropped unread. An address's
-  bound (`link.PlainLineMax`) holds it.
 
 ### Drop a participant and drain from the router
 
@@ -2304,27 +2212,6 @@ host that stalls is said the same way, its link closed as the floor stands breac
 Options: say the breach only while the authority's link still delivers frames, or
 wait out the link's own silence bound before saying it.
 
-### Keep a Wraith's stats in the session
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/app/internal/membership/place.go`, `identity.go`,
-  `host.go`, `internal/system/cursor.go`, `internal/system/network.go`
-- Guide: [Multi-player](multi-player.md#54-wraiths) §5.4
-
-A player coming back to its Wraith brings its cursor's stats itself
-(`event.CursorRecord`: energy, heat, health and loadout), and the session takes the
-returning run's word for them inside the ranges a sync is held to (`heldInRange`):
-energy has no bound, and an edited record names any game. The values are
-owner-authored
-([D-13](domain-design.md#d-13--owner-authored-shared-values-have-one-writer)), so
-neither the host nor the shared world keeps them today. What would close it: the
-authority keeps what a cursor's last owner sync committed as it departs and fills
-the arrival from that copy (`ParticipantJoinedPayload.Record`), a successor from its
-own; the record leaves the keeper and the joiner's report (`JoinerReport.Record`,
-`NetworkResource.OnOwnState`). The copy is outside the hash and the repair, so a
-successor's may be a sync older than its host's was.
-
 ### Merge two sessions
 
 - Priority: P3
@@ -2365,55 +2252,31 @@ lobby quorum of 0 so a server starts without a guest, `holdVacant` parking only
 below the scenario's minimum, the ownerless boot cursor dropped without a park, and
 spawns that do not anchor on a cursor: the gold cycle fails and retries with none.
 
-### Publish a new session's link once its port runs
-
-- Priority: P3
-- Status: open to contribution
-- Affected files: `internal/app/internal/membership/host.go` (`openSessionLocked`),
-  `internal/system/network.go` (`publishConnectionTelemetry`)
-- Guide: [Multi-player §7](multi-player.md#7-diagnostics-and-operations)
-
-`openSessionLocked` activates the session, which publishes `network.state`, before
-it starts the port, so a port not yet running reads `down` from inside the command
-until the next tick. The frame loop draws between ticks, so `:host` on a solo run,
-`:bot add`, `:leave` and a fork can show `Net: down` until that tick, and after
-`:host` the badge's 500 ms hold (`StatusNetworkHoldDuration`) keeps it up before
-`Net: wait`; where the next tick reads `idle` the badge goes at once. Read in review,
-not seen on a screen. What would close it: publish `network.state` again once the
-port runs (`openSessionLocked`, after the port starts).
-
-### Say what a run alone after a loss is
+### Keep a fork with bots paused for a player who is away
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`sessionSummaryLocked`),
-  `internal/system/network.go` (`reportDisconnect`, `publishConnectionTelemetry`),
-  `internal/app/loop.go` (`setAway`), `internal/engine/world.go` (`LatchSession`)
-- Guide: [Multi-player §5.5](multi-player.md#55-leaving-a-session),
-  [§7](multi-player.md#7-diagnostics-and-operations)
+- Affected files: `internal/app/loop.go` (`setAway`),
+  `internal/app/internal/membership/session.go` (`admitLateJoiner`)
+- Guide: [Multi-player §5.5](multi-player.md#55-leaving-a-session)
 
-A fork, a `:leave` and a dropped player go on in a session with no door, which
-shows no badge and keeps the places §5.5 says. What the run says of itself is
-still off:
-- `:session` reads `Session hosting` there, in a browser too, which cannot host,
-  and a run frozen for a redial or a walk reads "continuing locally from the last
-  authoritative state".
-- A relayed person cut off from its relay is told "Host connection lost", though
-  its host may be alive, and reads `Net: down` for 10 s and then nothing while it
-  redials the relay and walks.
-- A run with its own bots shows their in-process links as a network session's,
-  `2P:0 4ms`.
-- On Android, a fork made while the player is away plays on unpaused, since away
-  is applied only when it changes (`setAway`); and a guest the phone froze past its
-  host's Wraith wait forks on thaw saying its host connection was lost, though the
-  host never went quiet.
-- A replay's badge reads the journaled session latch (`publishConnectionTelemetry`),
-  which says only whether a peer is linked, so a replay never reads `idle` or
-  `waiting`: where the run showed no badge (`idle`) or `Net: wait`, at a fresh door or
-  at one opened where the run's bots had been, the replay shows `Net: down` for 10 s,
-  then nothing. The latch would carry what the port reads (`idle`, `waiting` or
-  `down`) as it carries `Peers`, for presentation only, at the cost of a journal
-  field.
+On Android, a run whose session ends while its player is away pauses until they return,
+but one with bots of its own plays on: each bot taking its place back ends the pause, as a
+bot added to a paused run does (`admitLateJoiner`). Closed by a seat of the run's own
+leaving a pause standing that its player's absence made.
+
+### Say two rarer losses as they are
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/internal/membership/converge.go` (`turnedAway`),
+  `pkg/network/port.go` (`ConnectionState`)
+- Guide: [Multi-player §7](multi-player.md#7-diagnostics-and-operations)
+
+A guest whose place ran out in a session full since reads "Host connection lost", its
+redial refused `RefusalFull` as a router's ceiling refuses one; the refusal would say
+which. A host at an open door that drops its last bot reads `Net: down` for 3 s, then
+nothing, where it waits for a guest as a fresh host does.
 
 ### Keep the other guests' places in a host-policy fork
 

@@ -353,7 +353,9 @@ Position is different: it is Shared and changes through
 A capture carries owner-authored values so a joiner can materialize remote
 cursors. During an in-session correction, the receiver preserves the values for
 cursors it authors and rebuilds control/roster binding from participant identity.
-No shared-profile system computes a remote owner's values.
+No shared-profile system computes a remote owner's values. A cursor that turns Wraith
+leaves the last of them in a component of its own (`WraithStats`), which every instance
+writes off its own mirror and a correction leaves alone as it does them.
 
 A correction leaves those cells alone four ways: `applyShard`'s owner check, the
 encoder's exclusion, the owner-authored cursor sets (`ownerAuthoredCursors`,
@@ -762,12 +764,13 @@ qualifier shows, worst first:
 - `loss p%`: probes went unanswered often enough for the link to be the cause;
 - `slow`: the cadence backed off and prediction is carrying more.
 
-Three states replace the badge, in this order: `Migrating [k]` (a succession is
-open in a session that migrates or a handoff was just adopted, k passes down the
-succession list so far), `Host lost` (this guest lost its link to the authority or
-continues as a local fork, until a handoff is adopted), and `Net: down` or `Net:
-wait` while the link is down or still connecting. The measurements behind each are
-in the status snapshot and in `:session`.
+Four states replace the badge, in this order: `Migrating [k]` (a succession is open in
+a session that migrates or a handoff was just adopted, k passes down the succession
+list so far), `Relay lost` (this run's relay went and it has no other path, its host as
+far as it knows alive), `Host lost` (this guest lost its link to the authority or
+continues as a local fork, until a handoff is adopted), and `Net: down` or `Net: wait`
+while the link is down or still connecting. The measurements behind each are in the
+status snapshot and in `:session`.
 
 ### 4.4 Membership and session control
 

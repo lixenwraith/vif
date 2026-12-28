@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
@@ -91,17 +92,19 @@ type Membership struct {
 	dropping []link.PeerID
 
 	// returning is each place a dial took back with its key until its arrival
-	// crosses, the entry as it waited, for a join that fails to give back, and the
-	// record its player brought; no wait runs out on its Wraith meanwhile.
+	// crosses, the entry as it waited, for a join that fails to give back; no wait
+	// runs out on its Wraith meanwhile.
 	returning map[link.PeerID]returnPlace
 
 	// places is what this process comes back to its sessions with, and place the one
 	// this run is in its session under: nil before it is in one, and once it has left.
 	// lent is that place while a redial of the lost host has it to prove (redial): the
 	// run is still its participant, and signs as it.
-	places *PlaceKeeper
-	place  atomic.Pointer[place]
-	lent   atomic.Pointer[place]
+	// placeGone is the host whose session holds that place no more (turnDown, turnedAway).
+	places    *PlaceKeeper
+	place     atomic.Pointer[place]
+	lent      atomic.Pointer[place]
+	placeGone atomic.Uint32
 
 	// relayNonces are the challenges this coordinator issued to its relays' doors,
 	// each good for one dial's proofs, and relayed the joins it gave a place to and
@@ -121,17 +124,40 @@ type Membership struct {
 	keepOut      []string
 	keptOutSlots map[string]uint8
 
-	// door is the credential this run's doors take a passphrase against, derived
-	// from cfg.Passphrase when the first door opens; nil opens them. tickets is the
+	// door is the credential this run's doors take a passphrase against: its session's
+	// verifier's, or its own phrase's, derived before a :host's first door opens (openGated)
+	// or for the first dial (passphraseDoor); nil opens an ungated run's. tickets is the
 	// gate a fleet pod's doors take the site's tickets at; nil takes none.
 	door    *network.PassphraseDoor
 	tickets *network.TicketGate
+
+	// keepsGate says the session's gate is what sessionOffer names, whatever phrase this run
+	// holds: one it joined, or one a scenario change has it reopen. A session it opened or
+	// keeps as a fork takes the run's own phrase. sessionMu guards it.
+	keepsGate bool
+
+	// offered is the credential whose verifier each participant's last offer carried, nil
+	// for none: what a -relay door of its asks, whatever :host set since (passAloneLocked).
+	// One offered by the host before this run holds none here. sessionMu guards it.
+	offered map[link.PeerID]*network.PassphraseDoor
+
+	// deriving is held over the KDF of door's credential, so dials at once run it once.
+	// It is taken before sessionMu, and by no holder of either lock.
+	deriving sync.Mutex
 
 	// midRunPort is the socket a solo run opened for itself, with :host or with no
 	// listener for its bots. A run started with -host takes its endpoint from
 	// NetworkService instead, which the hub owns and closes; this one is owned here
 	// because nothing else knows it exists.
 	midRunPort *link.SocketPort
+
+	// opening is the doors a :host bound that wait for their passphrase's credential, nil
+	// for none. The world lock and sessionMu both guard a write, either one a read.
+	opening *doorOpening
+
+	// phraseUntold says :host set the phrase and its player is yet to be shown it, which
+	// the doors' opening does. The world lock guards it.
+	phraseUntold bool
 
 	// lateJoins arms the mid-run gate on a host whose startup lobby has closed. It
 	// is a flag rather than a late assignment because the accept goroutine reads
@@ -183,18 +209,16 @@ type Membership struct {
 	seatSerial uint64
 
 	relay relayDesk
-	// tunnelMu guards the -relay door, and nests with sessionMu in neither order:
-	// tunnelStop ends one published through a router (publishDoor); relayBound is where the
-	// run bound one itself (serveRelay); returnDoor names the session whose people a pinned
-	// fork's door alone takes back (reopenRelayDoor); game is the host's own routed door,
-	// which gameStop ends (publishGameLocked); doorKept its document's name (keepDoor).
+	// tunnelMu guards the -relay door and the routed game's, and nests with sessionMu in
+	// neither order.
 	tunnelMu   sync.Mutex
-	tunnelStop context.CancelFunc
-	relayBound string
-	returnDoor *string
-	game       *network.DoorTunnel
+	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
+	relayBound string              // where the run bound one itself (serveRelay)
+	returnDoor *leftSession        // the session a fork left, whose people its -relay door alone takes back (keptLocked)
+	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
 	gameStop   context.CancelFunc
-	doorKept   string
+	doorKept   string         // the name of game's document (keepDoor)
+	doors      sync.WaitGroup // the tunnels of either door still running (AwaitDoors)
 
 	// joinedThrough is the relay this run joined the session through, whose door it
 	// redials: zero on a dial to the authority, and once that relay left for good.
@@ -263,11 +287,13 @@ type RestartAsk struct {
 	// A coordinator changing scenario does not go back into a startup lobby: its
 	// guests are already redialing, and the mid-run gate is the door they arrive
 	// at. Migrate is the policy the session held, NoCheats its refusal of cheats
-	// and Door the verifier its doors took, which the door reopens under.
-	Host     string
-	Migrate  bool
-	NoCheats bool
-	Door     *network.DoorVerifier
+	// and Door the verifier its doors took, which the door reopens under. KeepsGate says
+	// Door, or none, is that session's gate, whatever phrase the run holds.
+	Host      string
+	Migrate   bool
+	NoCheats  bool
+	Door      *network.DoorVerifier
+	KeepsGate bool
 
 	// Routed is the name the door of the routed game this run hosts held, and Listing
 	// how the game was listed, so the door Host reopens resumes the name and the link
@@ -290,9 +316,10 @@ type RestartAsk struct {
 
 	// DoorPin is the pin of Join's door, where a site made its session, and
 	// JoinPhrase the passphrase given for it, which the next run's dials of that
-	// session read too.
+	// session read too, with the keys Dialed derived of it.
 	DoorPin    link.DoorPin
 	JoinPhrase string
+	JoinKeys   *auth.KeyCache
 
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
@@ -348,9 +375,11 @@ type Wiring struct {
 	BotsCarried bool
 
 	// Door is the verifier the doors took before a scenario change rebuilt this run.
-	// The first session it opens takes it up, and is gated by it where the run holds
-	// no passphrase of its own: a session it took over, whose phrase it never held.
-	Door *network.DoorVerifier
+	// The first session it opens takes it up, and is gated by it where the run holds no
+	// passphrase of its own. KeepsGate has it, or an open door with none, gate that session
+	// whatever the run holds: one it took over (RestartAsk.KeepsGate).
+	Door      *network.DoorVerifier
+	KeepsGate bool
 
 	// HostListeners are the first run's -host doors, bound before its terminal
 	// started; the run serves them once its clock runs. Routed is the name the routed
@@ -391,7 +420,7 @@ func Joining(s config.Membership, target, phrase string) (config.Membership, err
 		return s, err
 	}
 	if s.PassphraseForJoin = phrase != ""; s.PassphraseForJoin {
-		s.Passphrase = phrase
+		s.GivePhrase(phrase)
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
 	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, link.DoorPin{}
@@ -451,7 +480,7 @@ func CloseDoors(lns []net.Listener) {
 func (m *Membership) Open(run Run, cfg *config.Membership, wire *Wiring, scenario *resource.Scenario, log *vlog.Log, glue *corrector.Corrector, life *lifecycle.Controller) {
 	m.run, m.cfg, m.wiring, m.scenario, m.log, m.glue, m.life = run, cfg, wire, scenario, log, glue, life
 	m.admissions = network.NewAdmissionLimiter()
-	m.places = wire.Places
+	m.places, m.keepsGate = wire.Places, cfg.JoinAddress != ""
 	m.openNearby()
 }
 

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/linkpace"
@@ -347,13 +346,13 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 
 // TestARunWaitingForItsArrivalAsksItsNextHostForOne: a run that took its place back and
 // waits for its own arrival, which went with the authority that scheduled it, follows the
-// next host and is crossed in by it with what its player brought back, live as that host
-// still holds the run before it. It takes no term at its own turn.
+// next host and is crossed in by it, live as that host still holds the run before it. It
+// takes no term at its own turn.
 func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})
 	host, back := runs[1], runs[2]
-	back.world.waits = &event.CursorRecord{Energy: 41}
+	back.world.waits = true
 	if err := runs[0].c.PublishDue(); err != nil {
 		t.Fatalf("keyframe: %v", err)
 	}
@@ -376,7 +375,7 @@ func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	}
 	deliver(runs, 2)
 	candidate := runs[1]
-	candidate.world.waits = back.world.waits
+	candidate.world.waits = true
 	candidate.u.beginSuccession(1)
 	if got := candidate.u.State(); got.Term != network.FirstTerm || got.Fork {
 		t.Fatalf("at its own turn the run holds %+v; want no term taken, its walk open", got)
@@ -809,8 +808,8 @@ func TestAPinnedAuthorityDoesNotMove(t *testing.T) {
 	if redialing.u.State().Fork || !redialing.world.frozen {
 		t.Fatal("a pinned guest forked, or played on, before its redial ended")
 	}
-	if redialing.reg.Bools.Get("network.migrating").Load() || strings.Contains(redialing.u.Summary(), "succession") {
-		t.Fatalf("a pinned guest's redial reads as a migration: %q", redialing.u.Summary())
+	if redialing.reg.Bools.Get("network.migrating").Load() {
+		t.Fatal("a pinned guest's redial reads as a migration")
 	}
 	redialing.u.RedialRefused(1)
 	redialing.u.drive()
@@ -886,7 +885,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 		return r, mesh
 	}
 	lostHost := func(r *run) bool {
-		return r.reg.Bools.Get("network.host_lost").Load() && !r.reg.Bools.Get("network.migrating").Load()
+		return r.reg.Bools.Get("network.host_lost").Load() && !r.reg.Bools.Get("network.migrating").Load() &&
+			!r.reg.Bools.Get("network.relay_lost").Load()
 	}
 
 	held, _ := relayed(true, true, nil)
@@ -894,8 +894,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	if held.u.State().Fork || !held.world.frozen {
 		t.Fatal("a person its relay carries forked, or played on, on that relay's notice")
 	}
-	if !lostHost(held) || !strings.Contains(held.u.Summary(), "waiting on its relay") {
-		t.Fatalf("following its relay, the person does not read as having lost a pinned host: %q", held.u.Summary())
+	if !lostHost(held) || !held.u.State().Migrating {
+		t.Fatal("following its relay, the person does not read as having lost a pinned host, or waits on nobody")
 	}
 	rewind(held, parameter.NetworkSuccessionWindow)
 	held.u.drive()
@@ -904,9 +904,9 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	}
 	rewind(held, parameter.NetworkFollowWindow-parameter.NetworkSuccessionWindow)
 	held.u.drive()
-	if !held.u.State().Fork || held.world.forked != 1 || strings.Contains(held.u.Summary(), "its relay") {
-		t.Fatalf("its relay still linked past the follow window: fork %v, told %d times, %q; want it forked once",
-			held.u.State().Fork, held.world.forked, held.u.Summary())
+	if !held.u.State().Fork || held.world.forked != 1 {
+		t.Fatalf("its relay still linked past the follow window: fork %v, told %d times; want it forked once",
+			held.u.State().Fork, held.world.forked)
 	}
 
 	gone, mesh := relayed(true, true, nil)
@@ -915,8 +915,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 	gone.world.cut, gone.world.redial = true, true
 	gone.u.drive() // ends the follow, the relay unlinked
 	gone.u.drive() // cut off, so it redials the relay
-	if !lostHost(gone) || !strings.Contains(gone.u.Summary(), "redialing its relay") {
-		t.Fatalf("redialing its relay, the person does not read as having lost a pinned host: %q", gone.u.Summary())
+	if !lostHost(gone) {
+		t.Fatal("redialing its relay, the person does not read as having lost a pinned host")
 	}
 	mesh.Peer(2, 3)
 	gone.u.onReport(2, notice) // the notice again, on a link to that relay since: read once, it opens no second wait
@@ -924,8 +924,8 @@ func TestAPinnedRelayedPersonFollowsItsRelay(t *testing.T) {
 		t.Fatalf("its relay unlinked: fork %v, redials %v, redialing %v; want the relay redialed and no fork",
 			gone.u.State().Fork, gone.world.redials, gone.u.Redialing(2))
 	}
-	if !gone.u.RedialAdmitted(2) || !gone.u.State().Fork || strings.Contains(gone.u.Summary(), "its relay") {
-		t.Fatalf("admitted back through its relay's door, the run was not left to the one admitted: %q", gone.u.Summary())
+	if !gone.u.RedialAdmitted(2) || !gone.u.State().Fork {
+		t.Fatal("admitted back through its relay's door, the run was not left to the one admitted")
 	}
 
 	// Its relay's link went first: read with the notice in one drain, or seen by a
@@ -984,6 +984,7 @@ func TestALeavingInstanceAuthorsOnlyTheSessionItReopens(t *testing.T) {
 	if !guest.u.State().Fork {
 		t.Fatal("a pinned guest did not fork on losing its host; the case below proves nothing")
 	}
+	guest.reg.Bools.Get("network.relay_lost").Store(true) // as one cut off leaves it
 	guest.c.Receive(1, []byte("a correction the left session sent"))
 	guest.c.ReceiveAuthorityFrame(uint8(network.MsgAuthorityReport), 1, []byte("a report it sent"))
 
@@ -997,8 +998,8 @@ func TestALeavingInstanceAuthorsOnlyTheSessionItReopens(t *testing.T) {
 	if err != nil || got.Fork || got.Authority != 2 || got.Term != network.FirstTerm+1 || !guest.u.isAuthority() {
 		t.Fatalf("after leaving (%v) the instance holds %+v; want it authoring the next term", err, got)
 	}
-	if guest.reg.Bools.Get("network.host_lost").Load() || guest.reg.Bools.Get("network.fork").Load() {
-		t.Fatal("the session it reopened still reports the host it lost")
+	if guest.reg.Bools.Get("network.host_lost").Load() || guest.reg.Bools.Get("network.relay_lost").Load() || guest.reg.Bools.Get("network.fork").Load() {
+		t.Fatal("the session it reopened still reports the host or the relay it lost")
 	}
 	guest.c.inboxMu.Lock()
 	inbox := len(guest.c.inbox)
@@ -2416,7 +2417,8 @@ func TestACutOffParticipantGoesOnAlone(t *testing.T) {
 // TestARelayThatStaysAForkLetsThoseBehindItGo: a relay keeps the links of whoever is behind
 // it while it looks for a path, and closes them as it goes on alone, cut off from its relay
 // or its pinned host lost, where no loop takes it out of the session, since they wait on it
-// while it ticks. A person's run leaves that to its loop, which reads who is linked.
+// while it ticks, and says which it lost. A person's run leaves both to its loop, which reads
+// who is linked.
 func TestARelayThatStaysAForkLetsThoseBehindItGo(t *testing.T) {
 	t.Parallel()
 	for name, loopless := range map[string]bool{"a run with no loop": true, "a person's run": false} {
@@ -2439,8 +2441,16 @@ func TestARelayThatStaysAForkLetsThoseBehindItGo(t *testing.T) {
 				r.u.drive()
 			}
 			var want []uint32
+			var says []string
 			if loopless {
-				want = []uint32{4}
+				want, says = []uint32{4}, []string{"Relay connection lost; continuing locally from the last authoritative state"}
+			}
+			if loopless && pinned {
+				says = []string{"Host connection lost; continuing locally from the last authoritative state"}
+			}
+			r.u.drive() // a fork's next pass
+			if cell := r.reg.Bools.Get("network.relay_lost").Load(); !slices.Equal(r.world.said, says) || cell == pinned {
+				t.Errorf("%s, its pinned host lost %v: said %q, its relay lost %v; want %q", name, pinned, r.world.said, cell, says)
 			}
 			if got := r.world.dropped; !r.u.State().Fork || !slices.Equal(got, want) {
 				t.Errorf("%s, its pinned host lost %v: fork %v, the links to %v closed; want a fork that closed those to %v", name, pinned, r.u.State().Fork, got, want)
@@ -2758,7 +2768,7 @@ func TestAnAuthorityRetiresAPersonItNeitherLinksNorHears(t *testing.T) {
 	}
 	host := hosting(1, mesh.Node(1))
 	// The stub's roster shows a departure as it crosses, a run's once it applies
-	pending := func() { host.world.CrossReturn(3, nil) }
+	pending := func() { host.world.CrossReturn(3, false) }
 
 	look(host, 0, 0, "first seen")
 	look(host, window-1, 0, "a tick short of the window")

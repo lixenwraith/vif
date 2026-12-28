@@ -160,6 +160,7 @@ type Authority struct {
 	statFork       *atomic.Bool
 	statMigrating  *atomic.Bool
 	statHostLost   *atomic.Bool
+	statRelayLost  *atomic.Bool
 }
 
 // newAuthority builds the authority half of a session. Like the correction half
@@ -177,6 +178,7 @@ func newAuthority(inst Instance, tel snapshot.Telemetry, reg *status.Registry) *
 		statFork:       reg.Bools.Get("network.fork"),
 		statMigrating:  reg.Bools.Get("network.migrating"),
 		statHostLost:   reg.Bools.Get("network.host_lost"),
+		statRelayLost:  reg.Bools.Get("network.relay_lost"),
 		watch:          make(map[link.PeerID]slowWatch),
 		ingress:        parameter.NetworkIngressBytesPerSecond,
 		metered:        make(map[link.PeerID]slowWatch),
@@ -553,6 +555,7 @@ func (u *Authority) Open(o network.SessionOffer, local link.PeerID) {
 	u.mu.Unlock()
 	u.statMigrating.Store(false)
 	u.statHostLost.Store(false)
+	u.statRelayLost.Store(false)
 	u.publish()
 }
 
@@ -1084,11 +1087,16 @@ func (u *Authority) driveWalk(now time.Time) {
 // driveCutOff gives up a session this instance has had no path to for as long as a
 // walk down the whole list takes: no candidate it reached carries it. It starts over as
 // the link of a relay let go closes, since only then does that one's door take it back.
+// Until then it reads its relay lost, since its host may be alive (network.relay_lost).
 func (u *Authority) driveCutOff(cut bool, now time.Time) {
 	u.mu.Lock()
 	relay := u.relay
 	if !cut {
 		u.cutSince, u.cutRedialing = time.Time{}, false
+	}
+	// One that follows its relay heard its host go, and a fork goes on as what it lost.
+	if lost := cut && relay != 0 && !u.following; !u.fork {
+		u.statRelayLost.Store(lost)
 	}
 	u.mu.Unlock()
 	if !cut {
@@ -1165,11 +1173,13 @@ func (u *Authority) driveResume() {
 // reconcile keeps the place of every participant the host's group does not hold as
 // a Wraith, a floor after play resumed: a survivor that followed another host, or
 // none, reported no membership at this term. Its bots wait with it, and one away
-// waits already. The lost authority's departure crossed as the term was taken.
+// waits already. The lost authority's departure crossed as the term was taken. Whoever the
+// record's chain names and no cursor holds never arrived, and its identity is free again.
 func (u *Authority) reconcile() {
 	roster := u.currentRoster()
 	u.mu.Lock()
 	u.reconcileAt = 0
+	chain := u.record.Chain
 	var away []network.RosterEntry
 	for _, p := range roster {
 		if p.ID != u.local && p.ID != u.record.Predecessor && p.Holder == 0 && !p.Away &&
@@ -1178,6 +1188,11 @@ func (u *Authority) reconcile() {
 		}
 	}
 	u.mu.Unlock()
+	for _, e := range chain {
+		if !slices.ContainsFunc(roster, func(p network.RosterEntry) bool { return p.ID == e.ID }) {
+			u.ForgetReachable(e.ID)
+		}
+	}
 	if len(away) > 0 {
 		u.inst.CrossDepartures(away)
 	}
@@ -1216,7 +1231,7 @@ func (u *Authority) trySucceed(now time.Time) {
 		return
 	}
 	evidenceTick, retained := u.corrections.retentionEvidence()
-	if retained == 0 || !u.inst.TakesOver() || u.inst.Superseding() != nil {
+	if retained == 0 || !u.inst.TakesOver() || u.inst.Superseding() {
 		return
 	}
 
@@ -1289,12 +1304,16 @@ func (u *Authority) giveUp(why string) {
 	u.publish()
 	u.log.Warn("session", "msg", "continuing locally", "held_term", uint64(held),
 		"authority", uint64(holder), "reason", why)
-	u.inst.SetStatusMessage(
-		"Host connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
 	u.inst.Forked(roster, local)
 	if u.inst.Redials() {
-		return // its loop takes it out of the session, and its links go with the port
+		return // its loop takes it out of the session, and says so; its links go with the port
 	}
+	lost := "Host"
+	if u.statRelayLost.Load() {
+		lost = "Relay"
+	}
+	u.inst.SetStatusMessage(
+		lost+" connection lost; continuing locally from the last authoritative state", parameter.StatusAlert)
 	for _, id := range u.inst.Downstream() {
 		u.inst.DropParticipant(id)
 	}
@@ -1802,7 +1821,7 @@ func (u *Authority) publish() {
 // Summary is `:session`'s authority line.
 func (u *Authority) Summary() string {
 	u.mu.Lock()
-	term, holder, local, fork, contested, fixed, following := u.term, u.holder, u.local, u.fork, u.contested, u.fixed, u.following
+	term, holder, local, fork := u.term, u.holder, u.local, u.fork
 	migrations := u.statMigrations.Load()
 	u.mu.Unlock()
 	if term == 0 {
@@ -1817,18 +1836,6 @@ func (u *Authority) Summary() string {
 	}
 	if migrations > 0 {
 		line += fmt.Sprintf(", %d handoff(s)", migrations)
-	}
-	// A pinned session walks no list: it redials, then forks, and a person its relay
-	// carries waits on that relay and then redials it.
-	switch {
-	case contested != 0 && following:
-		line += "; host lost, waiting on its relay"
-	case following:
-		line += "; host lost, redialing its relay"
-	case contested != 0 && fixed:
-		line += "; host lost, redialing it"
-	case contested != 0:
-		line += "; host lost, walking the succession list"
 	}
 	if fork {
 		line += "; LOCAL FORK — this instance is no longer part of the session"

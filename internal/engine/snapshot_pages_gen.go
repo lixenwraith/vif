@@ -30,6 +30,7 @@ var SharedWorldStoreNames = []string{
 	"nugget",
 	"cursor",
 	"wraith",
+	"wraithstats",
 	"protection",
 	"kinetic",
 	"wall",
@@ -136,6 +137,13 @@ func newStoreEncoders() []storeEncoder {
 				return w.Components.Wraith.dense, w.Components.Wraith.entities
 			},
 			equal: equalWraith,
+		},
+		&rowEncoder[component.WraithStatsComponent]{
+			read: func(s *SharedWorldState) []StoreEntry[component.WraithStatsComponent] { return s.WraithStats },
+			live: func(w *World) ([]component.WraithStatsComponent, []core.Entity) {
+				return w.Components.WraithStats.dense, w.Components.WraithStats.entities
+			},
+			equal: equalWraithStats,
 		},
 		&rowEncoder[component.ProtectionComponent]{
 			read: func(s *SharedWorldState) []StoreEntry[component.ProtectionComponent] { return s.Protection },
@@ -589,398 +597,405 @@ func SharedWorldApplyStoreRows(s *SharedWorldState, i int, owns func(core.Entity
 		s.Wraith = out
 		return nil
 	case 6:
+		out, err := applyStoreRows(s.WraithStats, owns, rows)
+		if err != nil {
+			return err
+		}
+		s.WraithStats = out
+		return nil
+	case 7:
 		out, err := applyStoreRows(s.Protection, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Protection = out
 		return nil
-	case 7:
+	case 8:
 		out, err := applyStoreRows(s.Kinetic, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Kinetic = out
 		return nil
-	case 8:
+	case 9:
 		out, err := applyStoreRows(s.Wall, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Wall = out
 		return nil
-	case 9:
+	case 10:
 		out, err := applyStoreRows(s.Loot, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Loot = out
 		return nil
-	case 10:
+	case 11:
 		out, err := applyStoreRows(s.Gateway, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Gateway = out
 		return nil
-	case 11:
+	case 12:
 		out, err := applyStoreRows(s.Energy, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Energy = out
 		return nil
-	case 12:
+	case 13:
 		out, err := applyStoreRows(s.Heat, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Heat = out
 		return nil
-	case 13:
+	case 14:
 		out, err := applyStoreRows(s.Shield, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Shield = out
 		return nil
-	case 14:
+	case 15:
 		out, err := applyStoreRows(s.Boost, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Boost = out
 		return nil
-	case 15:
+	case 16:
 		out, err := applyStoreRows(s.Weapon, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Weapon = out
 		return nil
-	case 16:
+	case 17:
 		out, err := applyStoreRows(s.Orb, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Orb = out
 		return nil
-	case 17:
+	case 18:
 		out, err := applyStoreRows(s.Ping, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Ping = out
 		return nil
-	case 18:
+	case 19:
 		out, err := applyStoreRows(s.CursorView, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.CursorView = out
 		return nil
-	case 19:
+	case 20:
 		out, err := applyStoreRows(s.Particle, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Particle = out
 		return nil
-	case 20:
+	case 21:
 		out, err := applyStoreRows(s.Tracer, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Tracer = out
 		return nil
-	case 21:
+	case 22:
 		out, err := applyStoreRows(s.Navigation, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Navigation = out
 		return nil
-	case 22:
+	case 23:
 		out, err := applyStoreRows(s.Combat, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Combat = out
 		return nil
-	case 23:
+	case 24:
 		out, err := applyStoreRows(s.Genotype, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Genotype = out
 		return nil
-	case 24:
+	case 25:
 		out, err := applyStoreRows(s.Lightning, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Lightning = out
 		return nil
-	case 25:
+	case 26:
 		out, err := applyStoreRows(s.Missile, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Missile = out
 		return nil
-	case 26:
+	case 27:
 		out, err := applyStoreRows(s.Mount, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Mount = out
 		return nil
-	case 27:
+	case 28:
 		out, err := applyStoreRows(s.Ray, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Ray = out
 		return nil
-	case 28:
+	case 29:
 		out, err := applyStoreRows(s.Pulse, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Pulse = out
 		return nil
-	case 29:
+	case 30:
 		out, err := applyStoreRows(s.Spirit, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Spirit = out
 		return nil
-	case 30:
+	case 31:
 		out, err := applyStoreRows(s.Chain, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Chain = out
 		return nil
-	case 31:
+	case 32:
 		out, err := applyStoreRows(s.Materialize, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Materialize = out
 		return nil
-	case 32:
+	case 33:
 		out, err := applyStoreRows(s.Target, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Target = out
 		return nil
-	case 33:
+	case 34:
 		out, err := applyStoreRows(s.TargetAnchor, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.TargetAnchor = out
 		return nil
-	case 34:
+	case 35:
 		out, err := applyStoreRows(s.Drain, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Drain = out
 		return nil
-	case 35:
+	case 36:
 		out, err := applyStoreRows(s.Quasar, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Quasar = out
 		return nil
-	case 36:
+	case 37:
 		out, err := applyStoreRows(s.Swarm, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Swarm = out
 		return nil
-	case 37:
+	case 38:
 		out, err := applyStoreRows(s.Storm, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Storm = out
 		return nil
-	case 38:
+	case 39:
 		out, err := applyStoreRows(s.StormCircle, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.StormCircle = out
 		return nil
-	case 39:
+	case 40:
 		out, err := applyStoreRows(s.Bullet, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Bullet = out
 		return nil
-	case 40:
+	case 41:
 		out, err := applyStoreRows(s.Pylon, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Pylon = out
 		return nil
-	case 41:
+	case 42:
 		out, err := applyStoreRows(s.Snake, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Snake = out
 		return nil
-	case 42:
+	case 43:
 		out, err := applyStoreRows(s.SnakeHead, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.SnakeHead = out
 		return nil
-	case 43:
+	case 44:
 		out, err := applyStoreRows(s.SnakeBody, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.SnakeBody = out
 		return nil
-	case 44:
+	case 45:
 		out, err := applyStoreRows(s.SnakeMember, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.SnakeMember = out
 		return nil
-	case 45:
+	case 46:
 		out, err := applyStoreRows(s.Eye, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Eye = out
 		return nil
-	case 46:
+	case 47:
 		out, err := applyStoreRows(s.Tower, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Tower = out
 		return nil
-	case 47:
+	case 48:
 		out, err := applyStoreRows(s.Square, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Square = out
 		return nil
-	case 48:
+	case 49:
 		out, err := applyStoreRows(s.Kraken, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Kraken = out
 		return nil
-	case 49:
+	case 50:
 		out, err := applyStoreRows(s.Devourer, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Devourer = out
 		return nil
-	case 50:
+	case 51:
 		out, err := applyStoreRows(s.DevourerGut, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.DevourerGut = out
 		return nil
-	case 51:
+	case 52:
 		out, err := applyStoreRows(s.Behavior, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Behavior = out
 		return nil
-	case 52:
+	case 53:
 		out, err := applyStoreRows(s.Header, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Header = out
 		return nil
-	case 53:
+	case 54:
 		out, err := applyStoreRows(s.Member, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Member = out
 		return nil
-	case 54:
+	case 55:
 		out, err := applyStoreRows(s.Gold, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Gold = out
 		return nil
-	case 55:
+	case 56:
 		out, err := applyStoreRows(s.Flash, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Flash = out
 		return nil
-	case 56:
+	case 57:
 		out, err := applyStoreRows(s.Fadeout, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Fadeout = out
 		return nil
-	case 57:
+	case 58:
 		out, err := applyStoreRows(s.Splash, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Splash = out
 		return nil
-	case 58:
+	case 59:
 		out, err := applyStoreRows(s.Vision, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Vision = out
 		return nil
-	case 59:
+	case 60:
 		out, err := applyStoreRows(s.Marker, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Marker = out
 		return nil
-	case 60:
+	case 61:
 		out, err := applyStoreRows(s.Button, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Button = out
 		return nil
-	case 61:
+	case 62:
 		out, err := applyStoreRows(s.Death, owns, rows)
 		if err != nil {
 			return err
 		}
 		s.Death = out
 		return nil
-	case 62:
+	case 63:
 		out, err := applyStoreRows(s.Timer, owns, rows)
 		if err != nil {
 			return err

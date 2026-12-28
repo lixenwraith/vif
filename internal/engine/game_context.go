@@ -50,7 +50,8 @@ type NavigationDebugState struct {
 
 // SessionController methods run under the world lock; taking it again deadlocks.
 type SessionController interface {
-	// Empty authority keeps the run's policy, empty listing its listing.
+	// Empty authority keeps the run's policy, empty listing its listing. Doors a
+	// passphrase gates open after it returns, and the status line says how it went.
 	BeginHosting(addr, authority, listing string) error
 	// Join shows target's door phrase, "" for none, which that door must prove it
 	// holds too; without one a door that asks is shown the run's own.
@@ -64,10 +65,10 @@ type SessionController interface {
 	Register(site, name, password string) error
 	Login(site, name, password string) error
 	Logout(site string) error
-	// SetPassphrase sets what this run's doors take, the phrase given or one made for
-	// "new", and returns it to be shown once; a run in a session others hold is
-	// refused, since that session's doors keep theirs.
-	SetPassphrase(phrase string) (string, error)
+	// SetPassphrase sets what this run's doors take, the phrase given, one made for
+	// "new", which BeginHosting shows as they open, or none for "off"; a run in a
+	// session others hold is refused, since that session's doors keep theirs.
+	SetPassphrase(phrase string) error
 	RequestSession(site string, players, bots int, scenario string) error
 	// SiteScenarios is what site offers a requested session to play, as it last
 	// listed it, with what to say while there is no list: still asked, or why

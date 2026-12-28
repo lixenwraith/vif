@@ -90,7 +90,7 @@ func (m *Membership) watchParticipant(network.Admission) (network.SessionOffer, 
 	ceiling := m.audienceCeiling()
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	err := m.refusedLocked(seatAnyone)
+	err := m.refusedLocked(false)
 	switch {
 	case m.unwatched != nil:
 		err = m.unwatched

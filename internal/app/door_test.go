@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -9,12 +10,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/mode"
@@ -98,10 +101,10 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 }
 
 // TestARelayPublishesItsDoorThroughTheRouter: a guest with -relay vif://<router>, or
-// vifs:// at a front door under TLS, publishes its door through the router rather
-// than binding one, the chain names the link the router gave it, and a person who
-// dials that link joins through the guest, the router placing the dial on a stream
-// of the connection the guest holds to it.
+// vifs:// at a front door under TLS, binds no door but publishes one through the router,
+// whose link the chain names: a person dialing it joins through the guest, on a stream
+// of the connection the guest holds there, and the router has forgotten the door's name
+// by the time the guest's run is over.
 func TestARelayPublishesItsDoorThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { relayThroughRouter(t, scheme) })
@@ -114,7 +117,7 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
 	waitForCursors(t, host, 2)
 	router, hub := routerStandIn(t, scheme)
-	relay, _ := driveBot(t, Config{Membership: Membership{JoinAddress: addr,
+	relay, endRelay := driveBot(t, Config{Membership: Membership{JoinAddress: addr,
 		RelayAddress: scheme + router}}, "default", nil)
 	waitForCursors(t, host, 3)
 	relayID := link.PeerID(relay.membership.LocalParticipant())
@@ -132,7 +135,7 @@ func relayThroughRouter(t *testing.T, scheme string) {
 	if e.TLS {
 		join = "vifs://" + e.Addr
 	}
-	person, _ := driveBot(t, Config{Membership: Membership{JoinAddress: join, SessionName: e.Name}}, "default", nil)
+	person, endPerson := driveBot(t, Config{Membership: Membership{JoinAddress: join, SessionName: e.Name}}, "default", nil)
 	for _, a := range []*App{host, relay, person} {
 		waitForCursors(t, a, 4)
 	}
@@ -141,13 +144,62 @@ func relayThroughRouter(t *testing.T, scheme string) {
 			through, person.membership.SessionTransport().PeerCount())
 	}
 	waitForMotion(t, host, cursorOf(t, host, person.membership.LocalParticipant()), "the person's cursor on the host")
+	endPerson()
+	endRelay()
+	if hub.Number(e.Name) != 0 {
+		t.Fatal("the router kept the relay's door for a resume past its run")
+	}
+}
+
+// TestAForkKeepsItsRoutedDoorForThePersonItRelayed: a relay that forks from a session
+// pinned to its host keeps the door a router publishes for it, and the person it relayed
+// comes back by the link they joined by, into their own place in the relay's session,
+// where that link lets in nobody new.
+func TestAForkKeepsItsRoutedDoorForThePersonItRelayed(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	addr := freeAddress(t)
+	host, leave := driveBot(t, Config{Membership: Membership{HostAddress: addr, Bots: []string{"default"}}}, "default", nil)
+	waitForCursors(t, host, 2)
+	router, hub := routerStandIn(t, "vif://")
+	relay, _ := driveRun(t, "script", runConfig{Config: Config{Membership: Membership{JoinAddress: addr, RelayAddress: "vif://" + router}}}, "default", nil)
+	rid := link.PeerID(relay.membership.LocalParticipant())
+	var door string
+	waitUntil(t, func() (ok bool) { door, ok = host.authority.Chain().Door(rid); return ok }, "the host's chain naming the relay's door")
+	e, _ := link.ParseEndpoint(door)
+	person, _ := driveBot(t, Config{Membership: Membership{JoinAddress: e.Addr, SessionName: e.Name}}, "default", nil)
+	for _, a := range []*App{host, relay, person} {
+		waitForCursors(t, a, 4)
+	}
+	pid := link.PeerID(person.membership.LocalParticipant())
+	for _, a := range []*App{relay, person} {
+		a.World().RunSafe(func() { a.cfg.Mode = ModePlay }) // the mode whose loop takes a fork and a redial on
+	}
+	leave()
+	waitUntil(t, relay.membership.Leaving, "the host's loss reaching the relay's loop")
+	relay.membership.LeaveSession() // as Run's loop does
+	var req *restartRequest
+	waitUntil(t, func() bool { req = person.restart.Load(); return req != nil }, "the person admitted into its relay's session")
+	defer req.Dialed.Abandon(errors.New("the test is over"))
+	if offer := req.Dialed.Offer(); offer.Host != rid || offer.Assigned != pid || !hub.Has(e.Name) {
+		t.Fatalf("the person was admitted as participant %d of host %d, its door still routed %t; want its own place, %d, in its relay's session, %d, by the link it joined by",
+			offer.Assigned, offer.Host, hub.Has(e.Name), pid, rid)
+	}
+	newcomer := network.DebugConfig(link.RolePeer, "")
+	newcomer.Keys, newcomer.SessionName = []network.Key{network.NewKey()}, e.Name
+	pending, _, err := network.PreviewSession(e.Addr, newcomer)
+	if pending != nil {
+		pending.Close()
+	}
+	if network.RetryOf(err) != network.RetryNever {
+		t.Fatalf("a newcomer by that link was answered %v; want it turned away for good", err)
+	}
 }
 
 // TestAHostRoutesItsGameThroughTheRouter: :host naming a router, vif:// or vifs://,
 // publishes the host's own door through it and binds none, a listing word needing one:
 // the router names the link, shown with a page's, lists the game as its player asked in
 // the lifetime's words, a person dialing the link joins it and the router hears its
-// game change, its tick as it runs; a host that quits leaves the listing at once.
+// game change, its tick as it runs; a host that quits has left the listing by then.
 func TestAHostRoutesItsGameThroughTheRouter(t *testing.T) {
 	for _, scheme := range []string{"vif://", "vifs://"} {
 		t.Run(strings.TrimSuffix(scheme, "://"), func(t *testing.T) { hostThroughRouter(t, scheme) })
@@ -189,7 +241,9 @@ func hostThroughRouter(t *testing.T, scheme string) {
 		"the game's tick reported as it runs")
 	stop()
 	host.Close()
-	waitUntil(t, func() bool { return len(hub.Games()) == 0 && !hub.Has(e.Name) }, "the ended game gone from the listing")
+	if len(hub.Games()) != 0 || hub.Number(e.Name) != 0 {
+		t.Fatal("the ended game is listed, or its name kept, past its host's run")
+	}
 }
 
 // standInWeb is where routerStandIn says a page joins a door, its name appended.
@@ -301,8 +355,9 @@ func TestARestartedHostResumesItsRoutedGamesLink(t *testing.T) {
 	if names, _ := doors.Names(); len(names) != 0 {
 		t.Fatalf("a game ended for good left its door kept as %v", names)
 	}
-	// The router reads the goodbye on a goroutine of its own, after the run has closed
-	waitUntil(t, func() bool { return hub.Number(e.Name) == 0 }, "the router forgetting the ended game's name")
+	if hub.Number(e.Name) != 0 {
+		t.Fatal("the router kept the name of a game ended for good")
+	}
 }
 
 // TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces: every dial the router
@@ -527,13 +582,17 @@ func ex(a *App, line string) string {
 
 // previewWith dials the link at as a newcomer showing phrase, and says how the door
 // answered.
-func previewWith(at, phrase string) error {
+func previewWith(at, phrase string) error { return previewKept(at, phrase, nil) }
+
+// previewKept is previewWith as a run keeping keys dials, which shows the phrase itself
+// at a door it keeps none for.
+func previewKept(at, phrase string, keys *auth.KeyCache) error {
 	e, err := link.ParseEndpoint(at)
 	if err != nil {
 		return err
 	}
 	cfg := network.DebugConfig(link.RolePeer, "")
-	cfg.SessionName, cfg.Keys, cfg.Passphrase = e.Name, []network.Key{network.NewKey()}, phrase
+	cfg.SessionName, cfg.Keys, cfg.Passphrase, cfg.PhraseKeys = e.Name, []network.Key{network.NewKey()}, phrase, keys
 	pending, _, err := network.PreviewSession(e.Dialable(), cfg)
 	if err == nil {
 		_ = pending.Close()
@@ -566,17 +625,23 @@ func gatedHost(t *testing.T) *App {
 	tickUntilCursor(t, a)
 	stop := tickInBackground(a)
 	t.Cleanup(func() { stop(); a.Close() })
-	if got := ex(a, "host 127.0.0.1:0 passphrase "+doorPhrase); a.HostAddr() == "" {
-		t.Fatalf(":host opened no door: %q", got)
-	}
+	exGated(t, a, "host 127.0.0.1:0 passphrase "+doorPhrase)
 	return a
+}
+
+// exGated runs line, a :host of an address a passphrase gates, and waits for its door,
+// which opens once its credential is derived.
+func exGated(t *testing.T, a *App, line string) {
+	t.Helper()
+	ex(a, line)
+	waitUntil(t, func() bool { return a.HostAddr() != "" }, "the door of :"+line)
 }
 
 // TestADoorTakesThePassphraseSetForIt: a door asks each dial for the phrase its
 // run holds as the dial arrives. One opened after the run's bots, whose port was
 // made and whose offers were written under the launch's phrase, takes the one
 // :host set; one opened after leaving a gated session takes the run's own, not
-// the session's it left.
+// the session's it left, which the run keeps no keys to go back in by.
 func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	wrong := &network.Refusal{Code: network.RefusalCredential}
@@ -594,7 +659,7 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitForSeats(t, a, 1)
-		ex(a, "host 127.0.0.1:0 passphrase "+otherPhrase)
+		exGated(t, a, "host 127.0.0.1:0 passphrase "+otherPhrase)
 		if err := previewWith(a.HostAddr(), otherPhrase); err != nil {
 			t.Fatalf("the door refused the passphrase :host set: %v", err)
 		}
@@ -612,7 +677,17 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 		waitForCursors(t, host, 2) // both runs tick behind the test, which only reads them
 		waitForCursors(t, guest, 2)
 		leaveAs(t, guest)
-		ex(guest, "host 127.0.0.1:0 passphrase "+otherPhrase)
+		_, left := guest.membership.Passphrase()
+		if err := previewKept(host.HostAddr(), otherPhrase, left); err != nil {
+			t.Fatalf("the keys the guest's join derived: %v; want them admitted", err)
+		}
+		exGated(t, guest, "host 127.0.0.1:0 passphrase "+otherPhrase)
+		phrase, keys := guest.membership.Passphrase()
+		for name, keys := range map[string]*auth.KeyCache{"the phrase it left": left, "the one it set": keys} {
+			if err := previewKept(host.HostAddr(), phrase, keys); !errors.Is(err, wrong) {
+				t.Fatalf("the session it left, on the keys of %s: %v; want it refused", name, err)
+			}
+		}
 		if err := previewWith(guest.HostAddr(), otherPhrase); err != nil {
 			t.Fatalf("the door refused the passphrase :host set: %v", err)
 		}
@@ -620,6 +695,65 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 			t.Fatalf("the phrase of the session it left: %v; want it refused", err)
 		}
 	})
+}
+
+// TestPassphraseOffOpensTheDoorsAPhraseGated: :host's passphrase off opens the door it
+// names to a bare key, and the next this run opens with no word of a phrase, whichever
+// way the gate came: a phrase its bots were seated under, one it joined a session with,
+// which its dials then show no more and keep no keys of, or the verifier a rebuilt run
+// carried, on its bots' session or yet on none.
+func TestPassphraseOffOpensTheDoorsAPhraseGated(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	carried, err := network.NewPassphraseDoor(doorPhrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer carried.Close()
+	run := func(phrase string, door *network.DoorVerifier, bots int) *App {
+		cfg := runConfig{Config: Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,
+			Membership: Membership{Passphrase: phrase}, Resources: resource.Options{Embedded: true}}}
+		cfg.wiring.membership.Door = door
+		a, err := newDriven(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tickUntilCursor(t, a)
+		stop := tickInBackground(a)
+		t.Cleanup(func() { stop(); a.Close() })
+		if bots > 0 {
+			ex(a, "bot add")
+			waitForSeats(t, a, bots)
+		}
+		return a
+	}
+	host := gatedHost(t)
+	joined, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight,
+		func(c *Config) { c.Membership.Passphrase = doorPhrase })
+	joined.cfg.Membership.JoinAddress = host.HostAddr() // what -join sets; a headless run refuses it
+	t.Cleanup(tickInBackground(joined))
+	waitForCursors(t, host, 2)
+	waitForCursors(t, joined, 2)
+	leaveAs(t, joined)
+	_, keys := joined.membership.Passphrase()
+
+	for came, a := range map[string]*App{
+		"a phrase its bots were seated under": run(doorPhrase, nil, 1), "the phrase it joined with": joined,
+		"a verifier carried": run("", carried.Verifier(), 0), "a verifier its bots' session took": run("", carried.Verifier(), 1),
+	} {
+		for _, line := range []string{"host 127.0.0.1:0 passphrase off", "host 127.0.0.1:0"} {
+			said := ex(a, line)
+			if err := previewWith(a.HostAddr(), ""); err != nil {
+				t.Fatalf("%s: a dial with no passphrase after :%s, %q: %v; want it admitted", came, line, said, err)
+			}
+			if phrase, _ := a.membership.Passphrase(); phrase != "" {
+				t.Fatalf("%s: after :%s the run shows its dials' doors %q", came, line, phrase)
+			}
+			leaveAs(t, a)
+		}
+	}
+	if err := previewKept(host.HostAddr(), otherPhrase, keys); !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+		t.Fatalf("a dial on the keys of the phrase taken off: %v; want it refused", err)
+	}
 }
 
 // TestARefusedCommandSetsNoPassphrase: a :join or :host a hosting run refuses, for
@@ -631,6 +765,7 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 	for _, c := range []struct{ line, want string }{
 		{"join 127.0.0.1:1 " + otherPhrase, "Join: this run is already in a session"},
 		{"host 127.0.0.1:0 passphrase " + otherPhrase, "Host: this run is already hosting"},
+		{"host 127.0.0.1:0 passphrase off", "Host: this run is already hosting"},
 	} {
 		if got := ex(a, c.line); got != c.want {
 			t.Fatalf(":%s reads %q; want %q", c.line, got, c.want)
@@ -644,10 +779,98 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 	}
 }
 
+// TestAGatedDoorOpensOnceItsCredentialStands: :host behind a passphrase takes its
+// address and returns with nobody hosting there yet, and a command that would change
+// the session or the phrase is refused until its door opens, which takes that phrase
+// and no bare key. The player is told both, and by a later :host naming no phrase where
+// it hosts, not the phrase again.
+func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	root := t.TempDir()
+	writeScenario(t, root, "other", "A scenario this root holds.")
+	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Dir: root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	t.Cleanup(func() { stop(); a.Close() })
+	at := freeAddress(t)
+	const opening = "this run's doors are being opened; try again in a moment"
+	a.World().RunSafe(func() { // the one hold a door cannot open in
+		a.cfg.Mode = ModePlay
+		say := func(line string) string {
+			mode.ExecuteCommand(a.Context(), line)
+			return a.Context().GetStatusMessage()
+		}
+		if got := say("host " + at + " passphrase " + doorPhrase); got != "Opening this run's doors..." || a.HostAddr() != "" {
+			t.Errorf(":host reads %q and answers at %q; want its door on its way", got, a.HostAddr())
+		}
+		for line, said := range map[string]string{
+			"host 127.0.0.1:0": "Host: ", "host 127.0.0.1:0 passphrase " + otherPhrase: "Host: ",
+			"join 127.0.0.1:1 " + otherPhrase: "Join: ", "n other": "",
+		} {
+			if got := say(line); !strings.EqualFold(got, said+opening) {
+				t.Errorf(":%s before the door opened reads %q; want it refused", line, got)
+			}
+		}
+		if err := a.ctx.SessionCtl.SetPassphrase(otherPhrase); err == nil {
+			t.Error("a passphrase was set while the door of another was on its way")
+		}
+		a.cfg.Mode = ModeHeadless
+	})
+	waitUntil(t, func() bool {
+		return a.Context().GetStatusMessage() == "Doors take the passphrase "+doorPhrase+"; :session shows it"
+	}, "the player told the door opened")
+	if got := a.HostAddr(); got != at {
+		t.Fatalf("the run hosts at %q; want %q", got, at)
+	}
+	if err := previewWith(at, doorPhrase); err != nil {
+		t.Fatalf("the door refused its passphrase: %v", err)
+	}
+	if err := previewWith(at, ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a dial with no passphrase: %v; want it asked for one", err)
+	}
+	leaveAs(t, a)
+	exGated(t, a, "host 127.0.0.1:0")
+	time.Sleep(50 * time.Millisecond) // [wall] a line said behind the door's is out by now
+	if got := a.Context().GetStatusMessage(); got != "Hosting on "+a.HostAddr() {
+		t.Fatalf(":host with no word of the phrase its run holds reads %q; want where it hosts", got)
+	}
+}
+
+// TestAPhraseIsShownOnceItsDoorsOpen: a phrase a :host set and opened no door behind is
+// shown by the next one that opens any, though the run's bots had it derived meanwhile.
+func TestAPhraseIsShownOnceItsDoorsOpen(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Embedded: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	t.Cleanup(func() { stop(); a.Close() })
+	if said := ex(a, "host "+busy.Addr().String()+" passphrase "+doorPhrase); !strings.HasPrefix(said, "Host 127.0.0.1:") {
+		t.Fatalf(":host at an address in use reads %q; want it refused", said)
+	}
+	ex(a, "bot add")
+	waitForSeats(t, a, 1)
+	exGated(t, a, "host 127.0.0.1:0")
+	waitUntil(t, func() bool {
+		return a.Context().GetStatusMessage() == "Doors take the passphrase "+doorPhrase+"; :session shows it"
+	}, "the player shown the phrase its doors take")
+}
+
 // TestARestartKeepsThePassphraseItsPlayerTyped: the phrase :host set is the next
 // run's too, so a door a scenario change reopens takes it, and the one :join was
-// given is the joined run's, which each door of its session must prove; the run it
-// falls back to keeps its own.
+// given is the joined run's, which each door of its session must prove, with the keys
+// its dial derived; the run it falls back to, and a later :join given another, show
+// their own and none of those keys.
 func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	root := t.TempDir()
@@ -661,7 +884,7 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	tickUntilCursor(t, host)
 	stop := tickInBackground(host)
 	t.Cleanup(func() { stop(); host.Close() })
-	ex(host, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	exGated(t, host, "host 127.0.0.1:0 passphrase "+doorPhrase)
 
 	guest, err := NewHeadless(line.Config)
 	if err != nil {
@@ -675,14 +898,26 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	joined := guest.restart.Load()
 	defer joined.Dialed.Abandon(errors.New("the test is over"))
 	next, solo := line.restarted(joined)
-	again, _ := next.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true}, Passphrase: next.Membership.Passphrase})
+	again, _ := next.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true},
+		Passphrase: next.Membership.Passphrase, PhraseKeys: next.Membership.PhraseKeys})
+	guest.Close()
 	for name, run := range map[string]Membership{"the run that joined": next.Membership, "its rejoin": again.Membership} {
 		if run.Passphrase != doorPhrase || !run.PassphraseForJoin {
 			t.Fatalf("%s shows %q, its session's doors to prove it %t; want the phrase its player typed, proved", name, run.Passphrase, run.PassphraseForJoin)
 		}
+		if err := previewKept(host.HostAddr(), otherPhrase, run.PhraseKeys); err != nil {
+			t.Fatalf("%s dials on the keys its join derived: %v; want them admitted", name, err)
+		}
 	}
-	if solo.Membership.Passphrase != otherPhrase {
-		t.Fatalf("the run that join falls back to takes %q; want its own phrase", solo.Membership.Passphrase)
+	other, err := membership.Joining(next.Membership, host.HostAddr(), otherPhrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, run := range map[string]Membership{"the run that join falls back to": solo.Membership, "a :join given another phrase": other} {
+		if err := previewKept(host.HostAddr(), run.Passphrase, run.PhraseKeys); run.Passphrase != otherPhrase ||
+			!errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+			t.Fatalf("%s shows %q: %v; want its own phrase, refused", name, run.Passphrase, err)
+		}
 	}
 
 	host.World().RunSafe(func() { host.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
@@ -694,6 +929,78 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	if next, _ := line.restarted(changed); next.Membership.Passphrase != doorPhrase {
 		t.Fatalf("the reopened door takes %q; want the phrase :host set", next.Membership.Passphrase)
 	}
+}
+
+// TestAPhrasesKeysAreForgottenByTheLastToHoldThem: the keys a run's dials derived of its
+// phrase go on to the run built next under it, a dial of that run's that fails and is
+// made again included, a launch's too, and are forgotten by a run nobody replaces and by
+// a join that fails for good.
+func TestAPhrasesKeysAreForgottenByTheLastToHoldThem(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := gatedHost(t)
+	joined := func() (*App, *auth.KeyCache) {
+		run, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight,
+			func(c *Config) { c.Membership.Passphrase = doorPhrase })
+		_, keys := run.membership.Passphrase()
+		return run, keys
+	}
+	kept := func(what string, keys *auth.KeyCache, want bool) {
+		t.Helper()
+		if err := previewKept(host.HostAddr(), otherPhrase, keys); (err == nil) != want {
+			t.Fatalf("%s: a dial on the keys the join derived ended %v; want them kept %t", what, err, want)
+		}
+	}
+	over, keys := joined()
+	kept("a run in play", keys, true)
+	over.Close()
+	kept("a run nobody replaced", keys, false)
+
+	for what, replace := range map[string]func(*App) (*restartRequest, error){
+		"a run its session replaced": func(a *App) (*restartRequest, error) {
+			a.replaceWith(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true}})
+			return a.restart.Load(), nil
+		},
+		"a join of its session's new game": func(a *App) (*restartRequest, error) {
+			return a.joinAnew(membership.ErrSessionMoved, JoinPlace{})
+		},
+	} {
+		replaced, derived := joined()
+		ask, err := replace(replaced)
+		if err != nil || ask == nil || ask.Passphrase != doorPhrase {
+			t.Fatalf("%s is followed by %+v, %v; want its phrase taken up", what, ask, err)
+		}
+		replaced.Close()
+		if keys = ask.PhraseKeys; keys != derived {
+			t.Fatalf("%s hands on %p of the keys %p", what, keys, derived)
+		}
+		kept(what, keys, true)
+	}
+
+	next := joinerConfig(host.HostAddr(), false)
+	next.Membership.Passphrase, next.Membership.PhraseKeys = doorPhrase, keys
+	next.Membership.JoinPlace = JoinPlace{Named: true, Slot: 7}
+	if _, err := newSessionApp(next); !errors.Is(err, membership.ErrPlaceGone) {
+		t.Fatalf("a seat asking for a place that waits nowhere: %v", err)
+	}
+	kept("a dial that is made again", keys, true)
+	launched := next
+	launched.Membership.PhraseKeys = nil // as a command line leaves it, its first dial refused that place
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	again, err := openRun(launched, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	runtime.ReadMemStats(&after)
+	if n := after.NumForcedGC - before.NumForcedGC; n != 1 { // one a derivation (finishPassphrase)
+		t.Fatalf("a launch's two dials derived its phrase's keys %d times, want once", n)
+	}
+	next.Membership.JoinAddress = freeAddress(t)
+	if _, err := openRun(next, false); err == nil {
+		t.Fatal("a join of nobody's address opened a run")
+	}
+	kept("a join that failed for good", keys, false)
 }
 
 // TestADoorReopenedWithoutItsPhraseKeepsItsGate: a scenario change carries the
@@ -710,7 +1017,7 @@ func TestADoorReopenedWithoutItsPhraseKeepsItsGate(t *testing.T) {
 	}
 	defer a.Close()
 	tickUntilCursor(t, a)
-	ex(a, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	exGated(t, a, "host 127.0.0.1:0 passphrase "+doorPhrase)
 	a.World().RunSafe(func() { a.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
 	ex(a, "n other")
 	req := a.restart.Load()
@@ -733,6 +1040,160 @@ func TestADoorReopenedWithoutItsPhraseKeepsItsGate(t *testing.T) {
 	}
 	if err := previewWith(b.HostAddr(), ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
 		t.Fatalf("a dial with no passphrase at the reopened door: %v; want it asked for one", err)
+	}
+}
+
+// TestASessionKeepsTheGateItWasOpenedWith: a run that holds a phrase of its own serves, in
+// a session it joined, what that session was opened with: at its -relay door, at its doors
+// once the session is its to host and at the one a scenario change has it reopen, as a
+// relay the host before it seated does. Its phrase gates the next session it opens.
+func TestASessionKeepsTheGateItWasOpenedWith(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	for _, row := range []struct {
+		name, phrase string // the session's, "" where it was opened with none
+		takes        bool   // the run takes the session over
+	}{
+		{"it relays in an open session", "", false},
+		{"it takes an open session over", "", true},
+		{"it takes over a session another phrase gates", doorPhrase, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeScenario(t, root, "other", "A scenario this root holds.")
+			host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+			tickUntilCursor(t, host)
+			stopTicks := tickInBackground(host)
+			stop := sync.OnceFunc(func() { stopTicks(); host.Close() })
+			t.Cleanup(stop)
+			opens := "host 127.0.0.1:0 migrate"
+			if row.phrase != "" {
+				opens += " passphrase " + row.phrase
+			}
+			exGated(t, host, opens)
+			relays := func(seated int) (run *App, door string, stop func()) {
+				door = freeAddress(t)
+				run, _ = mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight, func(c *Config) {
+					c.Membership.RelayAddress, c.Membership.Passphrase = door, cmp.Or(row.phrase, otherPhrase)
+					c.Play, c.Resources = takingOver(), resource.Options{Dir: root}
+				})
+				stop = tickInBackground(run)
+				t.Cleanup(stop)
+				waitListening(t, door)
+				waitUntil(t, func() bool { return len(run.authority.Chain()) == seated }, "the guest named to succeed its host")
+				return run, door, stop
+			}
+			run, runDoor, stopRun := relays(1)
+			other, otherDoor, _ := relays(2)
+			run.World().RunSafe(func() { run.cfg.Membership.GivePhrase(otherPhrase) }) // as one its pass brings back holds
+			doors := []string{runDoor, otherDoor}
+			if row.takes {
+				id := link.PeerID(run.membership.LocalParticipant())
+				waitUntil(t, func() bool { return portOf(t, other).Connected(uint32(id)) }, "the survivors' own link")
+				stop()
+				for _, a := range []*App{run, other} {
+					waitUntil(t, func() bool { return a.authority.Holder() == id && !a.authority.Migrating() }, "the session taken over")
+				}
+				doors = append(doors, portOf(t, run).ListenAddr())
+			}
+			takes := func(door string) {
+				t.Helper()
+				if id := seatWith(t, door, row.phrase); id == 0 {
+					t.Errorf("a newcomer showing the session's phrase %q was given no place", row.phrase)
+				}
+				if err := previewWith(door, otherPhrase); row.phrase != "" && !errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+					t.Errorf("a newcomer showing the run's own phrase was answered %v; want it refused", err)
+				}
+			}
+			for _, door := range doors {
+				takes(door)
+			}
+			if line := run.SessionSummary(); strings.Contains(line, "passphrase") {
+				t.Errorf(":session reads %q; want no phrase the session does not take", line)
+			}
+
+			if row.takes {
+				ex(run, "n other")
+				req := run.restart.Load()
+				if req == nil || req.Host == "" {
+					t.Fatalf("the scenario change asked for %+v; want a run that reopens the session", req)
+				}
+				stopRun()
+				next, _ := run.cfg.restarted(req)
+				run.Close()
+				next.Mode = ModeHeadless // driven here, as every run in this test is
+				reopened, err := newDriven(next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(reopened.Close)
+				tickUntilCursor(t, reopened)
+				t.Cleanup(tickInBackground(reopened))
+				if err := reopened.BeginHosting(next.wiring.resumeHost); err != nil {
+					t.Fatal(err)
+				}
+				run = reopened
+				takes(run.HostAddr())
+			}
+
+			leaveAs(t, run)
+			exGated(t, run, "host 127.0.0.1:0")
+			if err := previewWith(run.HostAddr(), ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+				t.Errorf("a dial with no phrase at the next session the run opened: %v; want it asked for one", err)
+			}
+			if err := previewWith(run.HostAddr(), otherPhrase); err != nil {
+				t.Errorf("the next session the run opened refused the run's own phrase: %v", err)
+			}
+		})
+	}
+}
+
+// TestASessionNotReopenedGatesNoOther: a rebuilt run that cannot have the door of the
+// session it was to reopen leaves that session's gate with it, and its own phrase gates
+// the one its player opens next.
+func TestASessionNotReopenedGatesNoOther(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	cfg := runConfig{Config: Config{Mode: ModeHeadless, Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Embedded: true}}}
+	next, _ := cfg.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Host: busy.Addr().String(), KeepsGate: true}, Passphrase: otherPhrase})
+	a, err := newDriven(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	tickUntilCursor(t, a)
+	defer tickInBackground(a)()
+	if err := a.BeginHosting(next.wiring.resumeHost); err == nil {
+		t.Fatal("a door opened at an address in use")
+	}
+	exGated(t, a, "host 127.0.0.1:0")
+	if err := previewWith(a.HostAddr(), ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a dial with no phrase at the session opened next: %v; want it asked for one", err)
+	}
+}
+
+// TestAScenarioChangeDerivesNoCredential: a run whose session has yet to ask its phrase
+// at a door is rebuilt with the phrase alone, since the command runs under the world
+// lock: what no door took, the next run's derives as it opens.
+func TestAScenarioChangeDerivesNoCredential(t *testing.T) {
+	// Not parallel: a real socket against wall-clock deadlines.
+	root := t.TempDir()
+	writeScenario(t, root, "other", "A scenario this root holds.")
+	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: 80, Height: 24, Resources: resource.Options{Dir: root}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	tickUntilCursor(t, a)
+	exGated(t, a, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	leaveAs(t, a)                                       // into a session of its own with no door
+	a.World().RunSafe(func() { a.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
+	said := ex(a, "n other")
+	if req := a.restart.Load(); req == nil || req.Passphrase != doorPhrase || req.Door != nil {
+		t.Fatalf("the scenario change, %q, asked for %+v; want the phrase carried and no credential", said, req)
 	}
 }
 

@@ -420,6 +420,7 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 	gate.Bind(a.reach)
 	a.reach.AdoptListener(listener, declared)
 	if err := a.membership.TakeDial(d); err != nil {
+		a.cfg.Membership.PhraseKeys = nil // cfg's caller has them, for the dial it may make next
 		a.Close()
 		return nil, err
 	}

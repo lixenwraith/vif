@@ -148,11 +148,22 @@ func (e Endpoint) Secure() bool {
 // withHost completes a WebSocket URL with no host: it is this machine, as a
 // host-less host:port is to TCP, and a browser's WebSocket refuses one without.
 func withHost(target string) string {
-	if u, err := url.Parse(target); err == nil && u.Hostname() == "" {
-		u.Host = net.JoinHostPort("localhost", u.Port())
-		return u.String()
+	if e := (Endpoint{Scheme: SchemeWebSocket, Addr: target}); e.Hostname() == "" {
+		return e.At("localhost").Addr
 	}
 	return target
+}
+
+// At is e, a door as its host binds it, as it is dialed at host.
+func (e Endpoint) At(host string) Endpoint {
+	if e.Scheme == SchemeTCP {
+		_, port, _ := net.SplitHostPort(e.Addr)
+		e.Addr = net.JoinHostPort(host, port)
+	} else if u, err := url.Parse(e.Addr); err == nil {
+		u.Host = net.JoinHostPort(host, u.Port())
+		e.Addr = u.String()
+	}
+	return e
 }
 
 // Hostname is the host e names, whatever its scheme, without its port or an IPv6

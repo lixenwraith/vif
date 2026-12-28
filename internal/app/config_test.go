@@ -213,6 +213,25 @@ func TestNetworkSessionConfigValidation(t *testing.T) {
 	}
 }
 
+// TestARunBuiltInNoSessionKeepsItsRelayAddress: a run that joined with -relay is built
+// again in no session, by a scenario change once it leads the session or has left it, and
+// as the run a :join that fails falls back to; each keeps the address for its next :join.
+func TestARunBuiltInNoSessionKeepsItsRelayAddress(t *testing.T) {
+	t.Parallel()
+	const door = "127.0.0.1:7001"
+	line := runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true},
+		Membership: Membership{JoinAddress: "10.0.0.1:7777", RelayAddress: door}}}
+	leads, _ := line.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Scenario: "duel", Host: ":7777"}})
+	left, _ := line.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Scenario: "duel"}})
+	joins, fallback := line.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Join: "10.0.0.2:7777", Dialed: &membership.JoinDial{}}})
+	for name, run := range map[string]runConfig{"a scenario change of the session it leads": leads,
+		"a scenario change once it left": left, "a :join": joins, "the run a failed :join falls back to": *fallback} {
+		if err := run.Validate(); err != nil || run.Membership.RelayAddress != door {
+			t.Errorf("%s keeps %q, %v; want %q in a run that is built", name, run.Membership.RelayAddress, err, door)
+		}
+	}
+}
+
 // TestARestartKeepsTheCommandLineAndTakesWhatItNames: the next run is the command
 // line with what the restart named, keeping a pinned seed and the console's lines.
 // A :join drops the -players and -authority of a session it no longer hosts and

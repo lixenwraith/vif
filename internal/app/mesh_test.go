@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -566,10 +567,40 @@ func TestAPersonLeftBehindALostRelayDepartsOnceUnheard(t *testing.T) {
 	}
 }
 
+// TestAPersonCutOffFromItsRelaySaysTheRelayWasLost: a relayed person whose relay goes has
+// lost no host it knows of, so its status line, :session and the badge's cell name the
+// relay, for as long as the run has no path.
+func TestAPersonCutOffFromItsRelaySaysTheRelayWasLost(t *testing.T) {
+	t.Parallel()
+	const cutOff = "Relay connection lost; looking for another path to the host"
+	apps := meshSession(t, 0xA3A6, 3, [][2]int{{1, 2}, {2, 3}})
+	localCursors(t, apps)
+	person := apps[2]
+	reads := func() [2]bool {
+		return [2]bool{boolOf(person, "network.relay_lost"), boolOf(person, "network.host_lost")}
+	}
+
+	closeParticipant(apps[1])
+	person.Tick(1) // reads the link's loss
+	person.Tick(1)
+	msg, line := person.Context().GetStatusMessage(), person.SessionSummary()
+	if msg != cutOff || !strings.HasSuffix(line, "; "+cutOff) || reads() != [2]bool{true, false} {
+		t.Fatalf("cut off, the person says %q, reads %q in :session and its relay and host lost as %v; want %q in both and the relay alone",
+			msg, line, reads(), cutOff)
+	}
+
+	transportOf(t, person).Mesh().Peer(1, 3)
+	person.Tick(2)
+	if line := person.SessionSummary(); strings.Contains(line, cutOff) || reads() != [2]bool{} {
+		t.Fatalf("on a link to its host the person still reads %q, its relay and host lost as %v", line, reads())
+	}
+}
+
 // TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack: a person retired as unheard, whose run
 // has since linked to its authority itself and plays on asking for nothing, is in its
-// place again on both, with what its cursor held, and on the chain. The authority took the
-// session over, so its door's roster names them all.
+// place again on both, with what its cursor held as it was retired and not what the run
+// holds since, and on the chain. The authority took the session over, so its door's roster
+// names them all.
 func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 	t.Parallel()
 	apps := meshSession(t, 0xA3A6, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2, 4)
@@ -594,6 +625,9 @@ func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 		}
 		host.Tick(1)
 	}
+	person.World().RunSafe(func() {
+		person.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 30})
+	})
 	person.Tick(int(host.Position().Tick - person.Position().Tick)) // as one that played on
 
 	transportOf(t, host).Mesh().Peer(2, 4)
@@ -610,8 +644,9 @@ func TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack(t *testing.T) {
 			held, _ := a.World().Components.Energy.GetComponent(own)
 			energy = held.Current
 		})
-		if wraithIn(a, 3) || energy < 1<<19 {
-			t.Fatalf("run %d of two holds the person's cursor a Wraith %t with energy %d; want it live with what it held", i, wraithIn(a, 3), energy)
+		if wraithIn(a, 3) || energy < 1<<19 || energy > 1<<21 {
+			t.Fatalf("run %d of two holds the person's cursor a Wraith %t with energy %d; want it live with near the %d the session last heard of it",
+				i, wraithIn(a, 3), energy, 1<<20)
 		}
 	}
 	if !ownsCursor(person, own) {

@@ -136,9 +136,9 @@ const (
 	// this many keys.
 	PlacesKept = 2 * MaxPlayers
 
-	// PlaceStoreInterval is how often at most a run writes its places to their store
-	// as its cursors sync, so a restart brings back a record that old at worst;
-	// taking or giving up a place writes at once. Wall time: a restart is.
+	// PlaceStoreInterval is how often at most a run writes its place to its store as it
+	// plays, with the hosts its session's chain names and an age a page reads (web/vif.js
+	// PLACE_WAITS_MS); taking or giving up a place writes at once. Wall time: a restart is.
 	PlaceStoreInterval = time.Second
 
 	// SessionRejoinWindow bounds a run redialing a session that refused it for a
@@ -209,6 +209,9 @@ const (
 	// after its control connection went, for the run that held it to resume it, a
 	// public routed game listed as its host away meanwhile.
 	NetworkTunnelResumeWindow = SessionAwayWindow
+	// NetworkTunnelEndWait bounds how long a run that ended its door waits for the
+	// router to close it, its streams' last bytes sent first, and so the run's own end.
+	NetworkTunnelEndWait = 3 * time.Second
 	// NetworkTunnelDropGrace is how long a game its router's operator drops keeps its
 	// door after its host was told why, for the host to say so to everyone in it.
 	NetworkTunnelDropGrace = time.Second
@@ -554,10 +557,17 @@ const (
 	// DoorArgonMemory (KiB), DoorArgonTime and DoorArgonThreads are the Argon2id cost
 	// a passphrase door's credential is derived at, and the least a dial accepts in
 	// a challenge: 64 MiB three times over, on one lane, since a page and a phone run
-	// one and the work is the same. A dial pays it once a join; a pass spares it.
+	// one and the work is the same. A dial pays it once a join: a pass spares it, or the
+	// keys that join derived (DoorKeysKept).
 	DoorArgonMemory  = 64 * 1024
 	DoorArgonTime    = 3
 	DoorArgonThreads = 1
+
+	// DoorKeysKept is how many salts a run keeps what its passphrase derived at, the one
+	// longest unused giving way, so a redial derives nothing: the doors of one session
+	// serve one, and another is a session opened anew under the phrase, as a scenario
+	// change opens it.
+	DoorKeysKept = 4
 
 	// SiteArgonMemory (KiB), SiteArgonTime and SiteArgonThreads are an account's
 	// Argon2id cost and the least a sign-in accepts: auth's defaults, named so a

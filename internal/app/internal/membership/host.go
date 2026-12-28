@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/scribe"
 	"github.com/lixenwraith/vif/internal/core"
@@ -31,8 +32,21 @@ import (
 // players its host may drop. Its caller holds the world lock.
 type Control struct{ m *Membership }
 
+// BeginHosting opens this run's doors. Those that wait for a passphrase's credential
+// open once it returned, and the status line says how that went.
 func (c Control) BeginHosting(addr, authority, listing string) error {
-	return c.m.beginHostingLocked(addr, authority, listing)
+	o, err := c.m.beginHostingLocked(addr, authority, listing)
+	if o == nil {
+		return err
+	}
+	c.m.ctx.SetStatusMessage("Opening this run's doors...", parameter.StatusProgress)
+	core.Go(func() {
+		if err := c.m.openGated(o); err != nil {
+			c.m.log.Warn("session", "msg", "hosting not opened", "address", o.addr, "error", err.Error())
+			c.m.ctx.SetStatusMessage("Host: "+strings.TrimPrefix(err.Error(), "host: "), parameter.StatusError)
+		}
+	})
+	return nil
 }
 func (c Control) Join(target, phrase string) error { return c.m.joinLocked(target, phrase) }
 func (c Control) Spectate(target string, slot uint8) error {
@@ -77,57 +91,92 @@ func (c Control) Leave() error      { return c.m.leaveLocked() }
 func (c Control) LeaveError() error { return c.m.leaveErrorLocked() }
 
 // SetPassphrase sets what this run's doors take, which its dials show a door that
-// asks: the phrase given, or one made for "new" or none, returned to be shown once. A
-// run in a session others hold keeps the one every door of that session takes.
-func (c Control) SetPassphrase(phrase string) (string, error) {
-	if phrase == "" || phrase == "new" {
+// asks: the phrase given, one made for "new" or none, which BeginHosting shows, or
+// nothing for "off", which forgets the phrase and any gate the run carried on. A run in
+// a session others hold keeps the one every door of that session takes.
+func (c Control) SetPassphrase(phrase string) error {
+	switch phrase {
+	case "", "new":
 		phrase = network.GeneratePassphrase()
-	}
-	if err := network.CheckPassphrase(phrase); err != nil {
-		return "", err
+	case "off": // too short to be a phrase
+		phrase = ""
+	default:
+		if err := network.CheckPassphrase(phrase); err != nil {
+			return err
+		}
 	}
 	if role := c.m.sessionRoleLocked(); role != roleSolo && role != roleSeats && role != roleLeft && role != roleKept {
-		return "", errors.New("this session keeps the passphrase it was opened with")
+		return errors.New("this session keeps the passphrase it was opened with")
+	}
+	if c.m.opening != nil {
+		return errOpening
 	}
 	c.m.sessionMu.Lock()
 	defer c.m.sessionMu.Unlock()
-	c.m.cfg.Passphrase = phrase
+	c.m.phraseUntold = phrase != ""
+	c.m.cfg.ForgetKeys()
+	c.m.cfg.GivePhrase(phrase)
 	c.m.door.Close()
 	c.m.door = nil
-	return phrase, nil
+	c.m.wiring.Door, c.m.wiring.KeepsGate = nil, false
+	if c.m.midRunPort != nil { // a session this run opened, not one it joined
+		c.m.sessionOffer.Door, c.m.sessionOffer.Gated, c.m.keepsGate = nil, false, false
+	}
+	return nil
 }
 
 // Passphrase is the phrase this run's doors take and its dials show as it stands,
-// the launch's or one its player typed since, which the run built next takes up.
-func (m *Membership) Passphrase() string {
+// the launch's or one its player typed since, and the keys kept of it, which the run
+// built next takes up.
+func (m *Membership) Passphrase() (string, *auth.KeyCache) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	return m.cfg.Passphrase
+	return m.cfg.Passphrase, m.cfg.PhraseKeys
 }
 
 // passphraseDoor is the credential this run's doors take, derived once: its own
-// passphrase's in a session it opened or joined open, the session's verifier in one it
-// joined or reopened holding no phrase (SessionOffer.Door), nil in one gated without a
+// passphrase's in a session it opened or keeps as a fork, the session's verifier in one it
+// joined, or reopened holding no phrase (SessionOffer.Door), nil in one gated without a
 // phrase, or by nothing. One that cannot be had leaves the doors gated rather than open,
 // since what gates them stands.
 func (m *Membership) passphraseDoor() *network.PassphraseDoor {
+	m.deriving.Lock()
+	defer m.deriving.Unlock()
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
+	if phrase := m.underivedLocked(); phrase != "" {
+		m.sessionMu.Unlock()
+		d, err := network.NewPassphraseDoor(phrase)
+		m.sessionMu.Lock()
+		if err == nil && m.underivedLocked() == phrase { // else :host set another meanwhile
+			m.door, d = d, nil
+		}
+		d.Close()
+	}
 	return m.passphraseDoorLocked()
 }
 
-// passphraseDoorLocked is passphraseDoor for a caller holding sessionMu.
+// underivedLocked is the phrase this run's door is still to be derived from, "" for
+// none: its own before what it last offered, but in a session that keeps the gate it was
+// opened with (keepsGate). Caller holds sessionMu.
+func (m *Membership) underivedLocked() string {
+	if m.door == nil && !m.keepsGate {
+		return m.cfg.Passphrase
+	}
+	return ""
+}
+
+// passphraseDoorLocked is passphraseDoor for a caller holding sessionMu, under which the
+// KDF runs unless passphraseDoor was called first.
 func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 	if m.door != nil {
 		return m.door
 	}
 	var d *network.PassphraseDoor
 	var err error
-	switch {
-	// A session this run opened takes its phrase before what it last offered; one it
-	// joined that is gated by no phrase takes none, its host's gate being the ticket.
-	case m.cfg.Passphrase != "" && (m.midRunPort != nil || m.sessionOffer.Door == nil && !m.sessionOffer.Gated):
-		d, err = network.NewPassphraseDoor(m.cfg.Passphrase)
+	switch phrase := m.underivedLocked(); {
+	case phrase != "":
+		d, err = network.NewPassphraseDoor(phrase)
 	case m.sessionOffer.Door != nil:
 		d, err = network.OpenDoor(m.sessionOffer.Door)
 	default:
@@ -142,16 +191,21 @@ func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 }
 
 // ClosePassphraseDoor stops the credential this run's doors took a passphrase
-// against, as the run ends. It stays the run's, so a dial still in its exchange is
-// refused by it, not served by one derived anew.
-func (m *Membership) ClosePassphraseDoor() {
+// against, as the run ends, and forgets the keys its dials derived of it, unless the run
+// built next takes the phrase up. The credential stays the run's, so a dial still in its
+// exchange is refused by it, not served by one derived anew.
+func (m *Membership) ClosePassphraseDoor(taken bool) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	m.door.Close()
+	if !taken {
+		m.cfg.ForgetKeys()
+	}
 }
 
-// gated reports a session whose doors take no bare key: this run's passphrase, or
-// its host's, which the offer says (Coordinator.Gated).
+// gated reports a session whose doors take no bare key: by this run's passphrase or
+// tickets where it opened the session, by what the offer said where it joined it
+// (Coordinator.Gated).
 func (m *Membership) gated() bool {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
@@ -160,7 +214,7 @@ func (m *Membership) gated() bool {
 
 // gatedLocked is gated for a caller holding sessionMu.
 func (m *Membership) gatedLocked() bool {
-	return m.cfg.Passphrase != "" || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
+	return m.cfg.Passphrase != "" && !m.keepsGate || len(m.cfg.TicketKeys) != 0 || m.sessionOffer.Gated
 }
 
 // ticketGate is the one gate this run takes its router's tickets and orders at while its
@@ -586,18 +640,20 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 	if err := m.PlayersFit(sc); err != nil {
 		return false, err
 	}
+	if m.opening != nil {
+		return false, errOpening
+	}
 	req := &RestartAsk{Scenario: name}
 	if port != nil {
-		// Where this run's participants come back to. The address it already
-		// listens on when it opened the session; the one it advertised when it
-		// inherited the session from somebody else. A run with neither has no door
-		// to offer, and saying so is better than sending its peers to an address
-		// that stopped answering; its own bots need none, the next run reseats them.
+		// The doors the next run reopens: those this one opened, else the address it
+		// declared for taking the session over. A run with neither has none to offer,
+		// and saying so is better than sending its peers to an address that stopped
+		// answering; its own bots need none, the next run reseats them.
 		req.Host = m.cfg.HostAddress
 		if req.Host == "" {
 			req.Host = m.reach.DeclaredAddr()
 		}
-		if req.Host == "" && (!m.seatsOnly() || m.keptPlayersLocked()) {
+		if req.Host == "" && (!m.seatsOnly() || m.sessionRoleLocked() == roleKept) {
 			return false, errors.New("this participant has no address its session can return to")
 		}
 		req.Migrate, req.NoCheats = !m.authority.Fixed(), m.cfg.NoCheats || m.wiring.SessionNoCheats
@@ -608,7 +664,11 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 		}
 		m.tunnelMu.Unlock()
 		m.sessionMu.Lock()
-		req.Door = m.doorVerifierLocked()
+		if m.underivedLocked() == "" { // else the next run derives its own, off this lock
+			req.Door = m.doorVerifierLocked()
+		}
+		// A ticket's gate has no verifier to go by, and a run with no address reopens nothing
+		req.KeepsGate = m.keepsGate && req.Host != "" && (req.Door != nil || !m.gatedLocked())
 		m.sessionMu.Unlock()
 	}
 	if !m.run.ReplaceWith(req) {
@@ -616,7 +676,7 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 	}
 	if port != nil {
 		// Said before this run's transport goes, because afterwards there is nobody
-		// to say it to. All it carries is where to come back: the offer a
+		// to say it to. All it carries is the doors to come back to: the offer a
 		// participant is given when it redials names what is being played.
 		port.Broadcast(uint8(network.MsgSessionRestart), []byte(req.Host))
 	}
@@ -625,18 +685,18 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 	return true, nil
 }
 
-// A restart follows the authority's current address, which may have migrated.
-// Called under the world lock; the restart loop consumes the atomic request.
-func (m *Membership) receiveSessionRestart(from uint32, addr string) {
+// receiveSessionRestart follows the session to where its host reopens it, at the doors a
+// notice lists: the first host's stay where this run joined it, whatever they bind, and a
+// successor, whose address the chain names as a redial reads it, is dialed there at the
+// first door it lists. Called under the world lock; the restart loop consumes the request.
+func (m *Membership) receiveSessionRestart(from uint32, notice string) {
 	if m.run.Mode() != config.ModePlay || !m.sessionRoleLocked().joined() {
 		return // a coordinator hears its own broadcast back on a mesh; a driven run has no loop
 	}
-	// A host's own doors are bind addresses with no host or a router routing its game,
-	// and say the session stayed where this run joined it, as what is no door does; a
-	// successor's address names a host, and says where.
-	doors, router, err := config.HostDoors(addr)
-	if addr = ""; err == nil && router == "" && !doors[0].Hostless() {
-		addr = doors[0].Dialable()
+	addr, moved := m.sessionChain().Lookup(link.PeerID(from))
+	if doors, _, err := config.HostDoors(notice); moved && err == nil && len(doors) != 0 {
+		host, _, _ := net.SplitHostPort(addr) // the chain's, held to one (network.ChainAddr)
+		addr = doors[0].At(host).Dialable()
 	}
 	if m.run.ReplaceWith(&RestartAsk{Rejoin: true, Join: addr}) {
 		m.ctx.SetStatusMessage("Session restarting; rejoining "+link.Shown(cmp.Or(addr, m.cfg.JoinAddress))+"...", parameter.StatusProgress)
@@ -677,7 +737,7 @@ const (
 	roleGuest                        // in one it joined
 	roleLeft                         // in one it joined, which has nobody left but its own bots
 	roleSuccessor                    // coordinating one it joined, at its own port
-	roleKept                         // coordinating, with its -relay door alone, the players it relayed when its host left
+	roleKept                         // coordinating, with its -relay door alone, players behind it as it forked (keptLocked)
 	roleViewer                       // watching one it holds no place in
 )
 
@@ -717,7 +777,9 @@ func (m *Membership) sessionRoleLocked() sessionRole {
 		return roleLeft
 	case m.cfg.JoinAddress != "":
 		return roleGuest
-	case opened && m.cfg.HostAddress == "" && m.keptPlayersLocked():
+	case opened && m.relaySeatingLocked() == seatKept && slices.ContainsFunc(m.worldRosterLocked(), func(p network.RosterEntry) bool {
+		return p.ID != link.PeerID(m.world.LocalParticipant()) && p.Holder == 0
+	}):
 		return roleKept
 	case opened && m.cfg.HostAddress == "":
 		return roleSeats
@@ -731,6 +793,9 @@ func (m *Membership) joinErrorLocked() error {
 	}
 	if why := sessionRoles[m.sessionRoleLocked()].join; why != "" {
 		return errors.New(why)
+	}
+	if m.opening != nil {
+		return errOpening
 	}
 	if m.dialing.Load() {
 		return errors.New("a join is already being dialed")
@@ -798,13 +863,18 @@ func (m *Membership) joinSessionLocked(target, phrase string, players, bots int,
 		if err == nil {
 			d, err = DialJoin(next, wire, base, m.log)
 		}
-		ask.Join, ask.Dialed, ask.DoorPin = door, d, next.DoorPin
+		ask.Join, ask.Dialed, ask.DoorPin, ask.JoinKeys = door, d, next.DoorPin, next.PhraseKeys
 		switch {
 		case err != nil:
 			m.log.Warn("session", "msg", "join failed; playing on", "target", target, "error", err.Error())
 			m.ctx.SetStatusMessage(failed+err.Error(), parameter.StatusAlert)
 		case !m.run.ReplaceWith(&ask):
 			d.Abandon(errors.New("the run that dialed is being replaced"))
+		default:
+			return
+		}
+		if phrase != "" {
+			next.ForgetKeys() // the join's own, which nobody takes up
 		}
 	})
 	return nil
@@ -818,13 +888,36 @@ const (
 )
 
 // BeginHosting opens a running instance to participants, for a caller that holds
-// no lock. The operator command path reaches beginHostingLocked instead.
+// no lock, and returns once its doors answer. The operator's is Control's.
 func (m *Membership) BeginHosting(addr string) error {
 	m.run.Settle()
+	var o *doorOpening
 	var err error
-	m.world.RunSafe(func() { err = m.beginHostingLocked(addr, "", "") })
+	m.world.RunSafe(func() {
+		if o, err = m.beginHostingLocked(addr, "", ""); err != nil {
+			m.wiring.KeepsGate = false // a session not reopened: the next is this run's own
+		}
+	})
+	if o != nil {
+		err = m.openGated(o)
+	}
 	return err
 }
+
+// doorOpening is the doors a :host names, bound and yet to serve. Those a passphrase
+// gates wait for its credential (openGated) as Membership.opening, where a dial meets no
+// handshake and nothing publishes or announces them, and whoever takes them off it
+// serves them or closes them.
+type doorOpening struct {
+	port                  *link.SocketPort
+	lns                   []net.Listener
+	addr, router, listing string
+	migrate               bool   // the policy the run had, back where they do not open
+	phrase                string // whose credential they wait for, empty for none
+}
+
+// errOpening refuses what would change the session while its doors wait to be opened.
+var errOpening = errors.New("this run's doors are being opened; try again in a moment")
 
 func (m *Membership) hostErrorLocked() error {
 	if !config.SocketNetwork {
@@ -838,84 +931,137 @@ func (m *Membership) hostErrorLocked() error {
 	if why := sessionRoles[m.sessionRoleLocked()].host; why != "" {
 		return errors.New("host: " + why)
 	}
+	if m.leaving.Load() { // the doors would stand on the session it leaves
+		return errors.New("host: this run is already leaving its session")
+	}
+	if m.opening != nil {
+		return fmt.Errorf("host: %w", errOpening)
+	}
 	return nil
 }
 
-// The world lock keeps admission from reading a partly attached session. Empty
+// beginHostingLocked binds the doors addr names and opens the session they stand on. It
+// opens them at once, or returns them to openGated where their credential has yet to be
+// derived. The world lock keeps admission from reading a partly attached session. Empty
 // authority and listing keep the run's.
-func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
+func (m *Membership) beginHostingLocked(addr, authority, listing string) (*doorOpening, error) {
 	if err := m.hostErrorLocked(); err != nil {
-		return err
+		return nil, err
 	}
 	if addr == "" {
-		return errors.New("host: no address")
+		return nil, errors.New("host: no address")
 	}
 	doors, router, err := config.HostDoors(addr)
 	switch {
 	case err != nil:
-		return fmt.Errorf("host: %w", err)
+		return nil, fmt.Errorf("host: %w", err)
 	case listing != "" && listing != config.ListingPublic && listing != config.ListingPrivate:
-		return fmt.Errorf("host: listing %q is not %q or %q", listing, config.ListingPublic, config.ListingPrivate)
+		return nil, fmt.Errorf("host: listing %q is not %q or %q", listing, config.ListingPublic, config.ListingPrivate)
 	case listing != "" && router == "":
-		return errors.New("host: a listing is a router's, for the game it routes: name one, vif:// or vifs://")
+		return nil, errors.New("host: a listing is a router's, for the game it routes: name one, vif:// or vifs://")
 	}
 	addr = config.HostList(doors, router)
-	successor := m.sessionRoleLocked() == roleSuccessor
+	role, pins := m.sessionRoleLocked(), m.fixedAuthority()
+	successor := role == roleSuccessor
 	if successor && router != "" {
-		return errors.New("host: a session this run took over keeps the doors it has; a router routes a game its host opened")
+		return nil, errors.New("host: a session this run took over keeps the doors it has; a router routes a game its host opened")
 	}
-	switch authority {
-	case "", AuthorityMigrate:
-	case AuthorityHost:
-		// A session that changed hands migrates, and every player in it holds that:
-		// ending it with this run would have them read its loss in two ways.
-		if successor {
-			return errors.New("host: this session migrates, as its players already hold")
-		}
-	default:
-		return fmt.Errorf("host: authority %q is not %q or %q", authority, AuthorityHost, AuthorityMigrate)
+	// The players of a session taken over, or kept as this run forked, hold its policy:
+	// moved under them, they would read the loss of this run in two ways.
+	held := successor || role == roleKept
+	switch {
+	case authority != "" && authority != AuthorityHost && authority != AuthorityMigrate:
+		return nil, fmt.Errorf("host: authority %q is not %q or %q", authority, AuthorityHost, AuthorityMigrate)
+	case held && !pins && authority == AuthorityHost:
+		return nil, errors.New("host: this session migrates, as its players already hold")
+	case held && pins && authority == AuthorityMigrate:
+		return nil, errors.New("host: this session ends with its host, as its players already hold")
 	}
 	if successor {
-		return m.hostTakenSessionLocked(addr)
+		return nil, m.hostTakenSessionLocked(addr)
 	}
-	migrate := m.cfg.Migrate
+	o := &doorOpening{addr: addr, router: router, listing: cmp.Or(listing, m.cfg.Listing), migrate: m.cfg.Migrate}
 	if authority != "" {
 		m.setMigrate(authority == AuthorityMigrate)
 	}
 
 	// Bound before anything is written, so a port this run cannot have leaves it as
 	// it was; a startup -host bound them before the terminal started.
-	lns := m.wiring.HostListeners
+	o.lns = m.wiring.HostListeners
 	m.wiring.HostListeners = nil
-	if lns == nil {
-		if lns, err = BindDoors(*m.cfg, addr); err != nil {
-			m.setMigrate(migrate)
-			return fmt.Errorf("host %s: %w", addr, err)
+	if o.lns == nil {
+		if o.lns, err = BindDoors(*m.cfg, addr); err != nil {
+			m.setMigrate(o.migrate)
+			return nil, fmt.Errorf("host %s: %w", addr, err)
 		}
 	}
 	if m.sessionTransportLocked() == nil {
 		if err := m.openSessionLocked(nil); err != nil {
-			CloseDoors(lns)
-			m.setMigrate(migrate)
-			return err
+			m.giveUpDoorsLocked(o)
+			return nil, err
 		}
 	}
-	// Derived here, not in the first dial's handshake: the KDF takes a moment.
 	m.sessionMu.Lock()
-	port := m.midRunPort
-	m.passphraseDoorLocked()
+	o.port = m.midRunPort
+	if o.phrase = m.underivedLocked(); o.phrase != "" {
+		m.opening = o
+	}
 	m.sessionMu.Unlock()
+	if o.phrase != "" {
+		return o, nil
+	}
+	return nil, m.serveDoorsLocked(o)
+}
 
-	for _, ln := range lns {
+// openGated derives the credential o's doors take and then opens them, under neither lock
+// while it derives, since the KDF outlasts a tick. Caller holds no lock.
+func (m *Membership) openGated(o *doorOpening) error {
+	m.deriving.Lock()
+	door, err := network.NewPassphraseDoor(o.phrase)
+	m.sessionMu.Lock()
+	if err == nil && m.opening == o && m.door == nil { // else a bot's seat derived the session's own
+		m.door, door = door, nil
+	}
+	m.sessionMu.Unlock()
+	m.deriving.Unlock()
+	door.Close()
+	m.world.RunSafe(func() {
+		switch {
+		case m.opening != o:
+			err = errors.New("host: this run ended before its doors opened")
+			return
+		case err != nil:
+			m.giveUpDoorsLocked(o)
+		default:
+			err = m.serveDoorsLocked(o)
+		}
+		m.sessionMu.Lock()
+		m.opening = nil
+		m.sessionMu.Unlock()
+	})
+	return err
+}
+
+// giveUpDoorsLocked closes the doors o bound, and the run keeps the policy it had.
+// Caller MUST hold updateMutex.
+func (m *Membership) giveUpDoorsLocked(o *doorOpening) {
+	CloseDoors(o.lns)
+	m.setMigrate(o.migrate)
+}
+
+// serveDoorsLocked opens o's doors to others, a phrase :host set for them shown last: from
+// here the run hosts at them. Caller MUST hold updateMutex.
+func (m *Membership) serveDoorsLocked(o *doorOpening) error {
+	port, router := o.port, o.router
+	for _, ln := range o.lns {
 		if err := port.Serve(ln); err != nil {
-			CloseDoors(lns)
-			m.setMigrate(migrate)
+			m.giveUpDoorsLocked(o)
 			return fmt.Errorf("host: %w", err)
 		}
 	}
 	// The policy is the session's from here: only this run's bots were offered one.
 	m.sessionMu.Lock()
-	m.cfg.HostAddress, m.cfg.Listing = addr, cmp.Or(listing, m.cfg.Listing)
+	m.cfg.HostAddress, m.cfg.Listing = o.addr, o.listing
 	m.sessionMu.Unlock()
 	m.restartWaitsLocked()
 	m.authority.Pin(!m.cfg.Migrate)
@@ -928,6 +1074,10 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) error {
 	if router != "" {
 		port.Route()
 		m.publishGameLocked(router)
+	}
+	if m.phraseUntold {
+		m.phraseUntold = false
+		m.ctx.SetStatusMessage("Doors take the passphrase "+m.cfg.Passphrase+"; :session shows it", parameter.StatusNotice)
 	}
 	m.announce()
 	return nil
@@ -965,7 +1115,9 @@ func (m *Membership) publishGameLocked(router string) {
 		}
 		m.ctx.SetStatusMessage("Hosting on "+gameLinks(door, t.WebDoor())+listed, parameter.StatusNotice)
 	})
+	m.doors.Add(1)
 	core.Go(func() {
+		defer m.doors.Done()
 		err := t.Run(ctx, published, func(conn net.Conn) {
 			port := m.joinPort()
 			if port == nil || port.ServeConn(conn, accept, watch, m.admitLateJoiner) != nil {
@@ -1184,9 +1336,10 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	// The door is this session's own, not one this run left: its phrase's, or what
 	// gated the door a scenario change rebuilt this run to reopen.
 	m.sessionOffer = network.SessionOffer{Door: m.wiring.Door, Gated: m.wiring.Door != nil}
-	m.wiring.Door = nil
+	m.keepsGate = m.wiring.KeepsGate
+	m.wiring.Door, m.wiring.KeepsGate = nil, false
 	m.door.Close()
-	m.door = nil
+	m.door, m.offered = nil, nil
 	m.keepOut = nil
 	m.openAwayLocked(kept)
 	roster := slices.Clone(m.sessionRoster)
@@ -1211,11 +1364,11 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 
 	// Attaching latches the world as shared (D-14) and installs the session hooks;
 	// activating closes the pre-session crossing window so this instance's own
-	// artifacts start taking the session's playout lead.
+	// artifacts start taking the session's playout lead. The port runs first, since
+	// activating publishes its state, which a frame may draw before the next tick.
 	m.attachTransportLocked(port)
-	m.ActivateNetworkSessionLocked()
-
 	_ = port.Start() // no listener, so starting only runs it
+	m.ActivateNetworkSessionLocked()
 
 	// The authority's cadence starts with the session. Nothing is published while
 	// no peer is connected — publish returns on an empty roster — so a host waiting
@@ -1253,6 +1406,8 @@ func (m *Membership) leaveErrorLocked() error {
 	switch {
 	case m.dialing.Load():
 		return errors.New("a join is already being dialed")
+	case m.opening != nil:
+		return errOpening
 	case m.leaving.Load():
 		return errors.New("this run is already leaving its session")
 	case m.dismissed.Load() || m.run.Replacing():
@@ -1288,22 +1443,22 @@ func (m *Membership) leaveLocked() error {
 // their places back once its door is shut. Runs on Loop, which holds no lock: the port
 // it closes waits for handshakes that take the world lock.
 func (m *Membership) LeaveSession() {
-	lost := ForkCell(m.world).Load()       // read before the reopen clears it
-	keepAll := lost && !m.fixedAuthority() // and before it pins this run's own policy
+	loss := m.forkedFor() // read before the reopen clears it
+	lost := loss != ""
 	bots := m.SeatGraphs()
 	m.CloseSeats(true)
 	m.closeAudience("The host left the session", false, nil)
 	var old engine.NetworkPort
 	var doorErr error
-	relayed := 0
+	behind := false
 	err := m.corrections.Leave(func() error {
 		var err error
-		m.world.RunSafe(func() { old, relayed, err = m.leaveSessionLocked(keepAll, lost && !keepAll) })
+		m.world.RunSafe(func() { old, behind, err = m.leaveSessionLocked(lost) })
 		return err
 	})
 	// The door the people it kept came in by moves first: closing the port it stood on
 	// drops their links, and each redials that door at once.
-	if err == nil && relayed > 0 {
+	if err == nil && behind {
 		doorErr = m.reopenRelayDoor(old)
 	}
 	if port, ok := old.(interface{ Close() error }); ok {
@@ -1320,7 +1475,7 @@ func (m *Membership) LeaveSession() {
 			m.log.Info("session", "msg", "session left", "tick", m.run.Position().Tick,
 				"bots", len(bots), "host_lost", lost, "held", held)
 		}
-		said, kind := leftNotice(err, lost, held, len(bots) > 0, relayed > 0 && doorErr == nil)
+		said, kind := leftNotice(err, loss, held, len(bots) > 0, behind && doorErr == nil)
 		if froze {
 			kind = parameter.StatusAlert // over the loss it answers, which an alert said
 		}
@@ -1338,69 +1493,58 @@ func (m *Membership) LeaveSession() {
 	})
 }
 
-// leftNotice is what a run says once it plays on in a session of its own: after
-// :leave, or after its session gave it up, lost, which is an alert, with the people it
-// relayed or without.
-func leftNotice(err error, lost, held, bots, relayed bool) (string, parameter.StatusKind) {
+// forkedFor is what this run's session gave it up for, as its status line says it, and
+// empty for a run no session gave up.
+func (m *Membership) forkedFor() string {
 	switch {
-	case err != nil && lost:
-		return "Host connection lost: " + err.Error(), parameter.StatusAlert
+	case !ForkCell(m.world).Load():
+		return ""
+	case m.placeGone.Load() == uint32(m.authority.Holder()):
+		return "Your place in the session is gone"
+	case m.world.Resources.Status.Bools.Get("network.relay_lost").Load():
+		return "Relay connection lost"
+	}
+	return "Host connection lost"
+}
+
+// leftNotice is what a run says once it plays on in a session of its own: after
+// :leave, or after its session gave it up for loss, which is an alert, with the people
+// it relayed or without.
+func leftNotice(err error, loss string, held, bots, relayed bool) (string, parameter.StatusKind) {
+	switch {
+	case err != nil && loss != "":
+		return loss + ": " + err.Error(), parameter.StatusAlert
 	case err != nil:
 		return "Leave: " + err.Error(), parameter.StatusAlert
-	case lost && held && relayed:
-		return "Host connection lost; paused with the players you relay", parameter.StatusAlert
-	case lost && held:
-		return "Host connection lost; paused in a session of your own", parameter.StatusAlert
-	case lost && relayed:
-		return "Host connection lost; playing on with the players you relay", parameter.StatusAlert
-	case lost:
-		return "Host connection lost; playing on in a session of your own", parameter.StatusAlert
+	case loss != "":
+		goes, where := "playing on", "in a session of your own"
+		if held {
+			goes = "paused"
+		}
+		if relayed {
+			where = "with the players you relay"
+		}
+		return loss + "; " + goes + " " + where, parameter.StatusAlert
 	case bots:
 		return "Left the session; playing on with your bots", parameter.StatusNotice
 	}
 	return "Left the session; playing on alone", parameter.StatusNotice
 }
 
-// leaveSessionLocked reopens the world in a session of this run's own and forgets
-// the one it was in, whose transport it returns for the caller to close off the
-// lock, with how many people it relayed it kept the places of. Caller MUST hold
-// updateMutex.
-func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPort, int, error) {
+// leaveSessionLocked reopens the world in a session of this run's own, lost where the one
+// it was in gave it up, and forgets that one, whose transport it returns for the caller to
+// close off the lock, and whether a person behind this run goes on with it (keptLocked).
+// Caller MUST hold updateMutex.
+func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, error) {
 	// A run being replaced is not left: what replaces it decides where it goes.
 	if m.dismissed.Load() || m.run.Replacing() {
-		return nil, 0, scribe.ErrRunReplaced
+		return nil, false, scribe.ErrRunReplaced
 	}
 	m.takeOwnPlaceLocked()
 	old, roster := m.sessionTransportLocked(), m.worldRosterLocked()
 	local := link.PeerID(m.world.LocalParticipant())
-	// A leave keeps its bots' places. A run its session gave up keeps every place, for
-	// whoever hosts next to give back, unless the session is pinned: nobody hosts it
-	// next, but the people this run relayed go on with it, and their bots
-	// (relayedLocked). A bot of this run's goes on under a key of its own over the
-	// record it left with, which stays the left session's.
-	var relayed map[link.PeerID]bool
-	if pinned {
-		relayed = m.relayedLocked(old, roster, local)
-	}
-	var kept []network.RosterEntry
-	var carried []*place
-	for _, p := range roster {
-		if p.ID == local || !keepAll && p.Holder != local && !relayed[p.ID] && !relayed[p.Holder] {
-			continue
-		}
-		if p.Holder == local {
-			c := m.places.carry(p.Key)
-			if c == nil && !keepAll {
-				continue // no bot of this run's, whatever its holder told the host
-			}
-			if c != nil {
-				p.Key = c.id()
-				carried = append(carried, c)
-			}
-		}
-		p.Away = true
-		kept = append(kept, p)
-	}
+	session := leftSession{m.cfg.SessionName, m.firstTermKey()}
+	kept, carried, behind := m.keptLocked(roster, local, lost)
 	// Nothing names the session left: not the address a restart would go back to,
 	// nor the name the next one would answer to, nor the ceiling it was opened with,
 	// nor its refusal of cheats. The -relay door alone answers to that name, for the
@@ -1416,8 +1560,8 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 	m.wiring.SessionNoCheats = false
 	m.sessionMu.Unlock()
 	m.ctx.SessionNoCheats.Store(false)
-	// The place the run left keeps its record as it stands, for a return to that
-	// session; the one it opens issues its own.
+	// The place the run left stays that session's, for a return to it; the one it
+	// opens issues its own.
 	prior := m.place.Swap(nil)
 	if err := m.openSessionLocked(kept); err != nil {
 		m.place.Store(prior)
@@ -1429,7 +1573,7 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 		for _, c := range carried {
 			m.places.forget(c)
 		}
-		return nil, 0, err
+		return nil, false, err
 	}
 	m.letGo(prior)
 	m.places.keepFor(carried, m.firstTermKey())
@@ -1439,11 +1583,10 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 		}
 	}
 	m.reach.Close()
-	if len(relayed) > 0 {
-		// Before the session is anyone's to dial: from here the door takes back the
-		// people kept, and nobody else (returnAcceptor). A game it routed is over.
+	if behind {
+		// Before the session is anyone's to dial. A game it routed is over.
 		m.tunnelMu.Lock()
-		m.returnDoor = &left.name
+		m.returnDoor = &session
 		m.tunnelMu.Unlock()
 		m.closeGame(false)
 	} else {
@@ -1458,37 +1601,56 @@ func (m *Membership) leaveSessionLocked(keepAll, pinned bool) (engine.NetworkPor
 	// pending removes.
 	m.dropAbandonedLocked(roster, kept, local)
 	m.scheduler.SettleLocked()
-	return old, len(relayed), nil
+	return old, behind, nil
 }
 
-// relayedLocked is each person behind this run as it forks from a pinned session at
-// a -relay door it serves: one linked to it, which joined at that door and goes on
-// back through it (reopenRelayDoor), and one behind such a person's own door, which
-// comes back through that. Its bots, the relay it joined through and the authority
-// it lost are none of them. Caller MUST hold updateMutex.
-func (m *Membership) relayedLocked(port engine.NetworkPort, roster []network.RosterEntry, local link.PeerID) map[link.PeerID]bool {
-	p, ok := port.(interface{ Peers() []uint32 })
+// keptLocked is whose places a run that leaves its session goes on with: it is the authority
+// of those behind it, and follows who is ahead. On :leave it keeps its bots' alone. A fork,
+// lost, is that authority once its way up is gone: it keeps theirs too, with their bots', its
+// -relay door takes back them alone by their keys (returnDoor), and nobody else is let in or
+// shown the session until its player's :host. Caller MUST hold updateMutex.
+func (m *Membership) keptLocked(roster []network.RosterEntry, local link.PeerID, lost bool) (kept []network.RosterEntry, carried []*place, behind bool) {
+	// Authoring for those not behind it is a take-over, which shares an address and waits for
+	// a player's word: where the session migrates, every place is kept for that :host. A run
+	// with no loop opens no session to keep a place in, and takes nobody back (forked).
+	all := lost && !m.fixedAuthority()
+	for _, p := range roster {
+		whose := cmp.Or(p.Holder, p.ID) // a bot goes with its holder
+		switch {
+		case p.ID == local:
+			continue
+		case whose == local:
+			// Under a key of its own: the one it left under stays the left session's
+			c := m.places.carry(p.Key)
+			if c == nil {
+				continue // no bot of this run's, whatever its holder told the host
+			}
+			p.Key, carried = c.id(), append(carried, c)
+		case all:
+		case lost && m.behindLocked(whose):
+			behind = true
+		default:
+			continue
+		}
+		p.Away = true
+		kept = append(kept, p)
+	}
+	return kept, carried, behind
+}
+
+// behindLocked reports a person behind this run at a -relay door it serves: carried here on
+// their own link or on that of one whose own door takes them back, however long they have
+// waited in silence, or passed on until a moment ago. The authority it lost and the relay
+// it joined through are ahead of it. Caller MUST hold updateMutex.
+func (m *Membership) behindLocked(id link.PeerID) (behind bool) {
 	m.tunnelMu.Lock()
 	door := m.relayBound != "" || m.tunnelStop != nil
 	m.tunnelMu.Unlock()
-	if !ok || !door {
-		return nil
+	if !door || id == m.authorityID() || id == m.joinedThrough {
+		return false
 	}
-	linked, lost := p.Peers(), m.authorityID()
-	relayed := make(map[link.PeerID]bool)
-	for _, e := range roster {
-		if e.ID == local || e.ID == lost || e.ID == m.joinedThrough || e.Holder != 0 {
-			continue
-		}
-		behind := slices.Contains(linked, uint32(e.ID))
-		if !behind {
-			m.linksLocked(func(l relayLinks) { behind = l.Relays(uint32(e.ID)) })
-		}
-		if behind {
-			relayed[e.ID] = true
-		}
-	}
-	return relayed
+	m.linksLocked(func(l relayLinks) { behind = l.Carrier(uint32(id)) != 0 || l.Relays(uint32(id)) })
+	return behind
 }
 
 // SessionTransport returns the attached endpoint, nil when this run has none. The
@@ -1553,11 +1715,21 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	// A guest that took the term over hosts at the address it declared, which its
 	// session dials, not the one it dialed. A harness binds no address, so the word
 	// stands alone rather than trailing a blank.
+	role := m.sessionRoleLocked()
 	where, addr := "hosting", cmp.Or(m.cfg.HostAddress, m.reach.DeclaredAddr())
-	if m.sessionRoleLocked().joined() {
+	switch {
+	case role.joined():
 		where, addr = "joined", ""
 		if shown {
 			addr = joinedLink(m.cfg.JoinAddress, m.cfg.SessionName)
+		}
+	case role == roleSeats || role == roleKept:
+		where, addr = "of its own, no door open", ""
+		if role == roleKept {
+			where = "of its own with the players it relays, no door open to others"
+		}
+		if config.SocketNetwork {
+			where += " (:host <addr> opens it)"
 		}
 	}
 	if addr != "" {
@@ -1572,10 +1744,13 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 		where += ", routed" + routed + " (" + cmp.Or(m.cfg.Listing, config.ListingPrivate) + ")"
 	}
 	m.tunnelMu.Unlock()
-	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !m.sessionRoleLocked().joined() {
+	if fp := link.Fingerprint(m.cfg.TLS); fp != "" && !role.joined() {
 		where += " (certificate " + fp + ")"
 	}
-	if m.cfg.Passphrase != "" && !m.sessionRoleLocked().joined() {
+	m.sessionMu.Lock()
+	takes := m.cfg.Passphrase != "" && (!m.keepsGate || m.cfg.PassphraseForJoin) // the session's phrase
+	m.sessionMu.Unlock()
+	if takes && !role.joined() {
 		phrase := "set"
 		if shown {
 			phrase = m.cfg.Passphrase
@@ -1626,16 +1801,20 @@ func (m *Membership) sessionSummaryLocked(shown bool) string {
 	if reg.Bools.Get("network.listening").Load() {
 		line += ", listening"
 	}
-	if reg.Bools.Get("network.host_lost").Load() {
-		return line + "; HOST LOST, continuing locally from the last authoritative state"
+	// A survivor a relay carries walks with no loss of its own to report
+	switch loss, lost := m.forkedFor(), reg.Bools.Get("network.host_lost").Load(); {
+	case loss != "":
+		return line + "; " + loss + "; continuing locally from the last authoritative state"
+	case reg.Bools.Get("network.relay_lost").Load():
+		return line + "; " + noticeCutOff
+	case lost || m.authority != nil && m.authority.Migrating():
+		return line + "; " + m.waitNotice()
 	}
 
-	// The operating point, read from the published cells rather than from the
-	// scheduler itself. This runs under the world lock and the scheduler takes it
-	// on the other side of its own — a capture is a world read — so reading the
-	// atomics is not a shortcut here, it is the only order that cannot deadlock.
-	// With no peer link there is no operating point: the cells are cleared with it.
-	if peers == 0 {
+	// The operating point is read off the published cells: this holds the world lock, which
+	// the scheduler takes inside its own, so asking it here could deadlock. A run with no
+	// peer link has none, nor one whose every link is to a bot of its own in this process.
+	if peers == 0 || m.world.Session().SeatsOnly {
 		return line
 	}
 	// The link line is what the badge collapses: the slowest link's round trip,
@@ -1893,9 +2072,9 @@ func (m *Membership) crossParticipantArrival(id link.PeerID, slot uint8) {
 }
 
 // crossArrivalLocked is crossParticipantArrival under the world lock. A participant
-// back in a place its key took back is no longer away from here, and brings the
-// record it left with; the join a relay carried it by is spent. Caller MUST hold
-// updateMutex.
+// back in a place its key took back is no longer away from here, and comes back with
+// what this session holds of its cursor, never with its own word; the join a relay
+// carried it by is spent. Caller MUST hold updateMutex.
 func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionMu.Lock()
 	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
@@ -1904,7 +2083,7 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 		return
 	}
 	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(m.sessionRoster[i].Holder),
-		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.returning[id].record}
+		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.world.CursorRecord(uint32(id), slot)}
 	delete(m.returning, id)
 	delete(m.relayed, id)
 	m.sessionRoster[i].Away = false
@@ -2140,12 +2319,23 @@ func (m *Membership) reportJoinLag(ticks uint64) {
 	})
 }
 
-// CloseMidRunPort releases a socket this run opened for itself.
+// CloseMidRunPort releases a socket this run opened for itself, and the doors it bound
+// for one and has yet to open, once a hold that is opening them ends.
 func (m *Membership) CloseMidRunPort() {
 	m.sessionMu.Lock()
-	port := m.midRunPort
+	port, o := m.midRunPort, m.opening
 	m.midRunPort = nil
 	m.sessionMu.Unlock()
+	if o != nil {
+		m.world.RunSafe(func() {
+			m.sessionMu.Lock()
+			defer m.sessionMu.Unlock()
+			if m.opening == o {
+				m.opening = nil
+				CloseDoors(o.lns)
+			}
+		})
+	}
 	if port != nil {
 		_ = port.Close()
 	}

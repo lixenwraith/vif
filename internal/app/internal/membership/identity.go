@@ -39,8 +39,7 @@ func IdentityFromAnchor(j event.JoinAnchor) network.PeerIdentity {
 // joinerReport is what this instance tells a coordinator about itself when it
 // accepts an offer: whose bot it is and whether a bot plays it, the geometry a
 // dedicated host may size its map from, its screen's or the size its player named,
-// the identity that host refuses the join on, and what it brings back when the
-// offer is the place its key waits under.
+// and the identity that host refuses the join on.
 func (m *Membership) joinerReport() network.JoinerReport {
 	r := network.JoinerReport{
 		Holder:   m.wiring.Holder,
@@ -52,9 +51,6 @@ func (m *Membership) joinerReport() network.JoinerReport {
 	}
 	if w, h := m.run.NamedSize(); w > 0 && h > 0 {
 		r.Width, r.Height = w, h
-	}
-	if p := m.place.Load(); p != nil {
-		r.Record = p.Record
 	}
 	return r
 }

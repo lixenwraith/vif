@@ -769,7 +769,7 @@ func TestADoorStartsTheLinkHistoryOverOnlyWhereNobodyCouldDial(t *testing.T) {
 			linked(t, port, 1)
 			port.Disconnect(2)
 			linked(t, port, 0)
-			if got := port.ConnectionState(); got != StateIdle {
+			if got := port.ConnectionState(false); got != StateIdle {
 				t.Fatalf("a host at no door whose stream went reads %d, want idle", got)
 			}
 			serve()
@@ -831,7 +831,7 @@ func TestADoorStartsTheLinkHistoryOverOnlyWhereNobodyCouldDial(t *testing.T) {
 				port.Disconnect(2)
 				linked(t, port, 0)
 			}
-			if got := port.ConnectionState(); got != tt.want {
+			if got := port.ConnectionState(false); got != tt.want {
 				t.Fatalf("the door, with nobody linked since, reads %d, want %d (connecting %d is waiting, disconnected %d is down)",
 					got, tt.want, StateConnecting, StateDisconnected)
 			}

@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
@@ -24,6 +27,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -244,10 +248,7 @@ func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		world := engine.NewWorld()
-		m := &Membership{run: stubRun{mode: config.ModePlay}, scenario: &resource.Scenario{MaxPlayers: 4}, world: world,
-			ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()), life: lifecycle.New(lifecycle.Policy{}),
-			cfg: &config.Membership{DoorPin: link.DoorPin{Addr: tt.by, TLS: pin}}, wiring: &Wiring{}, log: vlog.Default()}
+		m := publisher(config.Membership{DoorPin: link.DoorPin{Addr: tt.by, TLS: pin}})
 		if tt.ca != "" {
 			if m.cfg.Trust, err = link.TrustTLS(tt.ca); err != nil {
 				t.Fatal(err)
@@ -272,6 +273,205 @@ func TestADoorIsPublishedUnderWhatTheRunTrusts(t *testing.T) {
 		}
 		stop()
 	}
+}
+
+// TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem: a run that closes a door it
+// published, a relay's or its game's, tells its router the door is over, waits on it for
+// nothing meanwhile, and waits for it before it ends itself; where the run built in its
+// place reopens the game's, the router is told nothing.
+func TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem(t *testing.T) {
+	t.Parallel()
+	router, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer router.Close()
+	at := "vif://" + router.Addr().String()
+	for _, tt := range []struct {
+		who            string
+		publish        func(*Membership, string)
+		reopened, told bool
+	}{
+		{"a relay", (*Membership).publishDoor, false, true}, {"a relay", (*Membership).publishDoor, true, true},
+		{"a host", (*Membership).publishGameLocked, false, true}, {"a host", (*Membership).publishGameLocked, true, false},
+	} {
+		m := publisher(config.Membership{})
+		tt.publish(m, at)
+		conn, err := router.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if msg, err := link.Decode(conn); err != nil || msg.Type != network.MsgSessionPublish {
+			t.Fatalf("%s published %v, %v", tt.who, msg, err)
+		}
+		body, _ := json.Marshal(network.Published{ID: "0123456789abcdef", Link: at + "/0123456789abcdef"})
+		_ = link.NewMessage(network.MsgSessionPublished, body).Encode(conn)
+		m.CloseDoor(tt.reopened)
+		over := make(chan struct{})
+		go func() { m.AwaitDoors(); close(over) }()
+		msg, err := link.Decode(conn)
+		if told := err == nil && msg.Type == network.MsgTunnelEnd; told != tt.told {
+			t.Errorf("%s closing its door, reopened %t, sent its router %v, %v; want its end told %t", tt.who, tt.reopened, msg, err, tt.told)
+		}
+		select {
+		case <-over:
+			if tt.told {
+				t.Errorf("%s was over before its router closed the door it ended", tt.who)
+			}
+		case <-time.After(20 * time.Millisecond): // [wall] a run that did not wait is over by now
+		}
+		_ = conn.Close()
+		select {
+		case <-over:
+		case <-time.After(parameter.NetworkTunnelEndWait / 2):
+			t.Errorf("%s waited on past its router's close", tt.who)
+		}
+	}
+}
+
+// TestAGatedDoorsCredentialIsDerivedOffTheWorldLock: the credential a :host's doors wait
+// for comes to stand while another holds the world lock, and they serve nobody before
+// that hold ends. A seat asked for meanwhile is told to come again, not offered a
+// credential of its own.
+func TestAGatedDoorsCredentialIsDerivedOffTheWorldLock(t *testing.T) {
+	t.Parallel()
+	m, o := gatedOpening(t, "127.0.0.1:0")
+	refused := func() error { m.sessionMu.Lock(); defer m.sessionMu.Unlock(); return m.refusedLocked(false) }
+	if err := refused(); !errors.Is(err, errSessionStarting) {
+		t.Fatalf("a seat asked for before the credential stands: %v; want it told to come again", err)
+	}
+	opened := make(chan error, 1)
+	m.world.RunSafe(func() {
+		go func() { opened <- m.openGated(o) }()
+		for end := time.Now().Add(20 * time.Second); refused() != nil; time.Sleep(time.Millisecond) { // [wall] a bound
+			if time.Now().After(end) {
+				t.Fatal("the credential waited for the world lock")
+			}
+		}
+		if doors := o.port.Doors(); len(doors) != 0 || m.cfg.HostAddress != "" {
+			t.Errorf("the run hosts at %q, serving at %v, before its doors had a hold to open in", m.cfg.HostAddress, doors)
+		}
+	})
+	if err := <-opened; err != nil || len(o.port.Doors()) != 1 || m.opening != nil {
+		t.Fatalf("the doors opened: %v, serving at %v", err, o.port.Doors())
+	}
+}
+
+// TestAnOffersCredentialIsDerivedOffItsLocks: the first dial a gated session offers a
+// place, its own bot's or one a relay passes on, has the credential its offer carries
+// derived with both locks free, so no tick waits for it.
+func TestAnOffersCredentialIsDerivedOffItsLocks(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		who     string
+		preview func(*Membership) (network.SessionOffer, error)
+	}{
+		{"its session's own", func(m *Membership) (network.SessionOffer, error) { return m.previewParticipant(network.Admission{}) }},
+		{"a relay's", func(m *Membership) (network.SessionOffer, error) { return m.relayPreview(2) }},
+	} {
+		free := 0
+		for try := 0; try < 10 && free < 3; try++ { // a machine too busy to look in time looks again
+			m, _ := gatedOpening(t, "127.0.0.1:0")
+			offered := make(chan bool, 1)
+			go func() {
+				o, err := tt.preview(m)
+				offered <- err == nil && o.Door != nil
+			}()
+			for free = 0; free < 3 && len(offered) == 0; time.Sleep(100 * time.Microsecond) { // [wall]
+				if m.deriving.TryLock() {
+					m.deriving.Unlock()
+					continue
+				}
+				m.world.RunSafe(func() { // once may fall ahead of the KDF, never three times
+					if m.sessionMu.TryLock() {
+						if m.door == nil {
+							free++
+						}
+						m.sessionMu.Unlock()
+					}
+				})
+			}
+			if !<-offered {
+				t.Fatalf("%s: the dial was offered no credential", tt.who)
+			}
+		}
+		if free < 3 {
+			t.Errorf("%s: the locks were held until the credential stood", tt.who)
+		}
+	}
+}
+
+// TestARunThatEndsLetsGoOfTheDoorsItHadYetToOpen: a run closed while its doors wait for
+// their credential gives their address back as it closes, and opens none of them after,
+// nor publishes the one it asked a router for.
+func TestARunThatEndsLetsGoOfTheDoorsItHadYetToOpen(t *testing.T) {
+	t.Parallel()
+	for _, addr := range []string{"127.0.0.1:0", "vif://127.0.0.1:1"} {
+		m, o := gatedOpening(t, addr)
+		m.CloseMidRunPort()
+		for _, bound := range o.lns {
+			ln, err := net.Listen("tcp", bound.Addr().String())
+			if err != nil {
+				t.Fatalf("the address of a run that ended: %v", err)
+			}
+			defer ln.Close()
+		}
+		if err := m.openGated(o); err == nil || len(o.port.Doors()) != 0 || m.game != nil || m.door != nil {
+			t.Fatalf("a run that ended opened %s: %v, serving at %v", addr, err, o.port.Doors())
+		}
+	}
+}
+
+// TestARunLeavesNoSessionItsDoorsAreOpeningOn: a run that keeps the players it relayed
+// leaves their session only once the doors its :host opens there stand or are given up,
+// and opens none on a session it is leaving.
+func TestARunLeavesNoSessionItsDoorsAreOpeningOn(t *testing.T) {
+	t.Parallel()
+	m, o := gatedOpening(t, "127.0.0.1:0")
+	e := m.world.CreateEntity(core.DomainShared)
+	m.world.Components.Cursor.SetComponent(e, component.CursorComponent{Slot: 1, PeerID: 2, Key: network.NewKey().ID()})
+	m.world.Resources.Player.Bind(1, e)
+	m.returnDoor = &leftSession{} // as a fork leaves it
+	if err := (Control{m}).LeaveError(); !errors.Is(err, errOpening) {
+		t.Fatalf(":leave while the doors open: %v; want it refused", err)
+	}
+	m.leaving.Store(true)
+	m.giveUpDoorsLocked(o)
+	m.opening = nil
+	if err := (Control{m}).HostError(); err == nil || err.Error() != "host: this run is already leaving its session" {
+		t.Fatalf(":host while the run leaves: %v; want it refused", err)
+	}
+}
+
+// gatedOpening is a run in a session of its own bots, given a passphrase, whose :host at
+// addr bound its doors and has yet to open them.
+func gatedOpening(t *testing.T, addr string) (*Membership, *doorOpening) {
+	t.Helper()
+	m := publisher(config.Membership{})
+	m.cfg.GivePhrase("a phrase for the door")
+	_, m.authority, _ = converge.New(tickless{}, snapshot.Telemetry{}, m.world.Resources.Status)
+	m.midRunPort = link.NewSocketPort(m.HostNetworkConfig())
+	t.Cleanup(m.CloseMidRunPort)
+	if err := m.midRunPort.Start(); err != nil {
+		t.Fatal(err)
+	}
+	m.world.Resources.Network = engine.NewNetworkResource(m.midRunPort)
+	var o *doorOpening
+	var err error
+	m.world.RunSafe(func() { o, err = m.beginHostingLocked(addr, "", "") })
+	if err != nil || o == nil {
+		t.Fatalf(":host behind a passphrase returned %v, %v; want its doors yet to open", o, err)
+	}
+	return m, o
+}
+
+// publisher is a run of cfg with what publishing a door through a router reads of it.
+func publisher(cfg config.Membership) *Membership {
+	world := engine.NewWorld()
+	return &Membership{run: stubRun{mode: config.ModePlay}, scenario: &resource.Scenario{MaxPlayers: 4}, world: world,
+		ctx: engine.NewGameContextWithClock(world, 80, 24, engine.NewManualClock()), life: lifecycle.New(lifecycle.Policy{}),
+		cfg: &cfg, wiring: &Wiring{}, log: vlog.Default()}
 }
 
 // TestALostDoorIsToldOnceUntilItIsBack: a player reads why a door is not at its router

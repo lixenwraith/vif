@@ -1378,6 +1378,29 @@ type NetworkPort interface {
 	Drain(dst []link.Inbound) int
 }
 
+// LinkState is what p's links read, by the words of network.state: those to this run's own
+// bots, all there are where seatsOnly, are no network's. A port that does not tell a wait
+// for its first peer from a loss is taken to wait.
+func LinkState(p NetworkPort, seatsOnly bool) string {
+	state := link.StateConnected
+	if port, ok := p.(interface{ ConnectionState(bool) link.ConnState }); ok {
+		state = port.ConnectionState(seatsOnly)
+	} else if !p.IsRunning() {
+		state = link.StateDisconnected
+	} else if p.PeerCount() == 0 {
+		state = link.StateConnecting
+	}
+	switch state {
+	case link.StateConnected:
+		return "connected"
+	case link.StateConnecting:
+		return "waiting"
+	case link.StateIdle:
+		return "idle"
+	}
+	return "down"
+}
+
 // OffTickDrainPort is a transport that can be polled between two ticks without the
 // poll counting as one: a virtual link's clock, shaping credit and probe interval
 // are denominated in Drains, and a correction exchange must read what arrived
@@ -1517,11 +1540,11 @@ type NetworkResource struct {
 	OnAuthority func(kind uint8, from uint32, body []byte)
 
 	// OnSessionRestart reports the authority's notice that the session is
-	// rebuilding on another scenario, so this participant rebuilds with it. addr is
-	// where to come back to, which is not always where this participant came from.
+	// rebuilding on another scenario, so this participant rebuilds with it. doors is
+	// what the authority reopens, which is not always where this participant came from.
 	// Called under the world lock from the tick that drained the frame, and only
 	// for a frame the authority sent.
-	OnSessionRestart func(participant uint32, addr string)
+	OnSessionRestart func(participant uint32, doors string)
 
 	// OnRelayJoin hands one step of a relayed admission — a relay's request or the
 	// coordinator's answer — to the session layer, under the world lock from the
@@ -1550,10 +1573,6 @@ type NetworkResource struct {
 	// artifacts toward the authority, not only those that joined through it. Called
 	// under the world lock; it must not block.
 	Relaying func() bool
-
-	// OnOwnState takes each sync this instance sends of the cursor it plays, which
-	// its player brings back to its Wraith should it leave. Under the world lock.
-	OnOwnState func(*event.CursorStatePayload)
 
 	// OnPeerLost reports a direct neighbor's departure to the session layer, which
 	// starts a succession if it was the one authoring; OnDeparture's identity

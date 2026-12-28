@@ -796,7 +796,7 @@ func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 		if got := a.Context().GetStatusMessage(); !strings.Contains(got, "Join failed") || !strings.Contains(got, join.want) {
 			t.Fatalf("status bar says %q; want the refusal, %q", got, join.want)
 		}
-		if got := a.membership.Passphrase(); got != otherPhrase {
+		if got, _ := a.membership.Passphrase(); got != otherPhrase {
 			t.Fatalf("after a refused join this run's doors take %q; want its own passphrase", got)
 		}
 	}
@@ -2751,7 +2751,7 @@ func TestASessionCommandIsGatedByTheRoleARunHolds(t *testing.T) {
 		{"solo", func() *App { return ticking(mustHeadless(t, 0x3101, BotWidth, BotHeight)) },
 			"", "", "in no session", "Solo run"},
 		{"solo with its bots", func() *App { return withBot(ticking(mustHeadless(t, 0x3102, BotWidth, BotHeight))) },
-			"", "", "only its own bots", "Session hosting, "},
+			"", "", "only its own bots", "Session of its own, no door open (:host <addr> opens it), "},
 		{"hosting", func() *App { return host },
 			"already in a session", "already hosting", "", "Session hosting 127.0.0.1:"},
 		{"hosting with its bots", func() *App { return withBot(hosting(ticking(mustHeadless(t, 0x3103, BotWidth, BotHeight)))) },
@@ -2943,7 +2943,7 @@ func guestOfAHost(t *testing.T, policy string) (host, guest *App, store *keptPla
 
 // TestAFrozenGuestSaysWhatItWaitsFor: a guest its host's loss freezes says it
 // reconnects where its session is pinned to the host, and that it waits for the next
-// host where the session migrates.
+// host where the session migrates, on its status line and in :session alike.
 func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, tt := range []struct{ policy, notice string }{
@@ -2955,6 +2955,10 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 			guest.membership.Freeze() // as its session asks while the host changes or it redials
 			if msg := guest.Context().GetStatusMessage(); msg != tt.notice {
 				t.Fatalf("a guest frozen under the %s policy says %q; want %q", tt.policy, msg, tt.notice)
+			}
+			guest.World().RunSafe(func() { guest.world.Resources.Status.Bools.Get("network.host_lost").Store(true) }) // as its loss leaves it
+			if line := guest.SessionSummary(); !strings.HasSuffix(line, "; "+tt.notice) {
+				t.Fatalf(":session of a guest frozen under the %s policy reads %q; want it to end %q", tt.policy, line, tt.notice)
 			}
 		})
 	}
@@ -2997,8 +3001,52 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 		t.Fatalf("a guest redialing its pinned host said it plays on %t, stands held %t, and went from tick %d to %d",
 			said(guest, playingOn), guest.ctx.TimeCtl.Held(), at, guest.Position().Tick)
 	}
+	if line := guest.SessionSummary(); !strings.HasSuffix(line, "; "+playingOn) {
+		t.Fatalf(":session of a guest redialing its pinned host reads %q; want it to end %q", line, playingOn)
+	}
 	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
 		req.Dialed.Abandon(errors.New("the test is over"))
+	}
+}
+
+// TestAGuestWhosePlaceIsGoneSaysSo: a guest whose machine froze past its Wraith's wait, or
+// till its host dropped it, redials a host that never went quiet and holds its place no more,
+// so the fork it goes on in names the place and not the host.
+func TestAGuestWhosePlaceIsGoneSaysSo(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	for name, dropped := range map[string]bool{"its wait ran out": false, "its host dropped it": true} {
+		t.Run(name, func(t *testing.T) { aGuestWhosePlaceIsGoneSaysSo(t, dropped) })
+	}
+}
+
+func aGuestWhosePlaceIsGoneSaysSo(t *testing.T, dropped bool) {
+	host, guest, _ := guestOfAHost(t, AuthorityHost)
+	slot := guest.membership.LocalSlot()
+	if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
+		t.Fatal("the guest's link would not drop")
+	}
+	var dt time.Duration
+	host.World().RunSafe(func() { dt = host.world.Resources.Time.DeltaTime })
+	for n := 0; cursorIn(host, slot); n++ {
+		if n > 2*int(parameter.WraithTimeout/dt) {
+			t.Fatal("two of its Wraith's waits on, the host still holds the guest's place")
+		}
+		if dropped && wraithIn(host, slot) {
+			var err error
+			if host.World().RunSafe(func() { err = host.ctx.SessionCtl.DropPlayer(int(slot)) }); err != nil {
+				t.Fatal(err)
+			}
+			dropped = false // once
+		}
+		host.Tick(1)
+	}
+	t.Cleanup(tickInBackground(host))
+	stopGuest := tickInBackground(guest)
+	waitUntil(t, guest.membership.Leaving, "the guest giving its session up")
+	stopGuest()
+	guest.membership.LeaveSession() // as Run's loop does
+	if msg, want := guest.Context().GetStatusMessage(), "Your place in the session is gone; playing on in a session of your own"; msg != want {
+		t.Fatalf("a guest whose host gave its place up says %q; want %q", msg, want)
 	}
 }
 
@@ -3142,11 +3190,11 @@ func TestAPinnedForkKeepsNobodyItDidNotBring(t *testing.T) {
 	}
 }
 
-// TestAPinnedForkTakesThePeopleItRelayedAlong: under the host policy, a relay with a
-// bot forks when its host leaves, keeping its bot, the person it relayed and its
-// -relay door, for that person alone, no place it never seated and no spectator; the
-// person waits on it and redials that door into its own place, though the session the
-// relay left is still closing, and the fork's role holds them from the start.
+// TestAPinnedForkTakesThePeopleItRelayedAlong: under the host policy a relay whose host
+// leaves keeps its bot, the person it relayed and its -relay door for that person alone,
+// no place it never seated and no spectator. The person waits on it and redials that door
+// into its own place, though the session left is still closing, and the fork's role holds
+// them from the start, under the policy that person came back to.
 func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight,
@@ -3227,6 +3275,9 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	if joinErr == nil || !strings.Contains(joinErr.Error(), "already in a session") {
 		t.Fatalf("with the person it kept on the way back, the relay takes :join %v; want it refused", joinErr)
 	}
+	if line, want := relay.SessionSummary(), "Session of its own with the players it relays, no door open to others (:host <addr> opens it), "; !strings.HasPrefix(line, want) {
+		t.Fatalf(":session on the relay reads %q; want it to open %q", line, want)
+	}
 
 	var req *restartRequest
 	waitUntil(t, func() bool { req = person.restart.Load(); return req != nil }, "the person admitted into its relay's session")
@@ -3248,14 +3299,18 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	}
 
 	var refusal *network.Refusal
-	newcomer := network.DebugConfig(link.RolePeer, "")
+	newcomer, named := network.DebugConfig(link.RolePeer, ""), ""
 	newcomer.Keys = []network.Key{network.NewKey()}
+	newcomer.Kept = func(_, session string) ([]network.Key, []*network.Signed) { named = session; return nil, nil }
 	pending, _, err := network.PreviewSession(relayAddr, newcomer) // turned away before it prepares
 	if pending != nil {
 		pending.Close()
 	}
 	if !errors.As(err, &refusal) || refusal.Code != network.RefusalUnknown {
 		t.Fatalf("a newcomer at the relay's door was answered %v; want it turned away, as the door takes back the players it relayed alone", err)
+	}
+	if left := network.SessionKey(person.authority.TermKeys()); named != left {
+		t.Fatalf("the relay's door names session %q; want the one it left, %q, which the players it relayed keep their places for", named, left)
 	}
 	// Nor is the session shown there: its player opened it to nobody.
 	spectating := func(addr string) error {
@@ -3314,13 +3369,16 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 		t.Fatalf("the relay's session holds %v after a bot asked in through the person; want %v", got, brought)
 	}
 	var hosting string
+	var moved error
 	relay.World().RunSafe(func() {
+		moved = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "")
 		relay.ctx.ClearStatusMessage() // the fork's alert, which a notice does not replace
 		err = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", "")
 		hosting = relay.ctx.GetStatusMessage()
 	})
-	if err != nil {
-		t.Fatalf(":host in the session the relay kept its players in: %v", err)
+	// The person came back to a session that ends with its host, and holds it so.
+	if err != nil || moved == nil || !strings.Contains(moved.Error(), "already hold") {
+		t.Fatalf(":host in the session the relay kept its players in: %v to have it migrate, %v with no word; want the first refused alone", moved, err)
 	}
 	if !strings.HasPrefix(hosting, "Hosting on ") || strings.Contains(hosting, relayAddr) {
 		t.Fatalf("the relay says %q; want the door :host opened named, not the one that takes back its players alone", hosting)
@@ -3332,6 +3390,116 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCursors(t, relay, len(brought)+1)
+}
+
+// TestAPersonsDoorAsksWhatTheForkLastOfferedIt: a phrase a pinned fork's :host sets once a
+// person it relayed is back is none that person's own -relay door asks, so it turns away a
+// newcomer with no pass, and the fork holds whom it held; back again under the phrase, that
+// door asks for it and seats who proves it.
+func TestAPersonsDoorAsksWhatTheForkLastOfferedIt(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+	t.Cleanup(host.Close)
+	tickUntilCursor(t, host)
+	stopHost := tickInBackground(host)
+	t.Cleanup(stopHost)
+	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	joined := func(at, door string) (run *App, stop func()) {
+		run, _ = mustSocketJoiner(t, at, fixtureSeed, BotWidth, BotHeight, func(c *Config) { c.Membership.RelayAddress = door })
+		run.World().RunSafe(func() { run.cfg.Membership.JoinAddress, run.cfg.Mode = at, ModePlay }) // whose loop takes a fork or a redial on
+		stop = tickInBackground(run)
+		t.Cleanup(stop)
+		waitListening(t, door)
+		return run, stop
+	}
+	forkDoor, personDoor := freeAddress(t), freeAddress(t)
+	fork, stopFork := joined(host.HostAddr(), forkDoor)
+	person, stopPerson := joined(forkDoor, personDoor)
+	waitForCursors(t, fork, 3)
+	stopHost()
+	leaveAs(t, host)
+	waitUntil(t, fork.membership.Leaving, "the host's loss reaching the relay's loop")
+	stopFork()
+	fork.membership.LeaveSession() // as Run's loop does
+	t.Cleanup(tickInBackground(fork))
+	// The person's next run, as Run's loop builds it on its redial of the fork's door.
+	comesBack := func() {
+		t.Helper()
+		waitUntil(t, func() bool { return person.restart.Load() != nil }, "the person admitted back into the fork")
+		stopPerson()
+		person.Close()
+		next, _ := person.cfg.restarted(person.restart.Load())
+		next.Mode = ModeHeadless // driven here, as every run in this test is
+		back, err := newScriptApp(next, joinDeadline(socketWait))
+		if err != nil {
+			t.Fatalf("the person's run in the fork: %v", err)
+		}
+		t.Cleanup(back.Close)
+		back.World().RunSafe(func() { back.cfg.Mode = ModePlay })
+		person, stopPerson = back, tickInBackground(back)
+		t.Cleanup(stopPerson)
+		waitForWraiths(t, fork, 0)
+		waitListening(t, personDoor)
+	}
+	comesBack()
+	held := places(fork, everyone)
+
+	exGated(t, fork, "host 127.0.0.1:0 passphrase "+doorPhrase)
+	if err := previewWith(personDoor, ""); err != nil {
+		t.Fatalf("the person's door, offered no phrase, answered a dial with none %v; want it shown the session", err)
+	}
+	pending, _, err := dialOnce(personDoor)
+	if err == nil {
+		_ = pending.Close()
+	}
+	if !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("a newcomer with no pass at the person's door was answered %v; want it told to sign in", err)
+	}
+	waitUntil(t, func() bool { return fork.membership.GuestCount() == 1 }, "the newcomer's place given back")
+	if got := places(fork, everyone); !maps.Equal(got, held) || person.membership.SessionTransport().PeerCount() != 1 {
+		t.Fatalf("the fork holds %v (entity, participant by slot); want the person linked still among %v", got, held)
+	}
+
+	portOf(t, fork).Disconnect(person.membership.LocalParticipant())
+	comesBack()
+	if err := previewWith(personDoor, ""); !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+		t.Fatalf("back under the phrase, the person's door answered a dial with none %v; want it asked for one", err)
+	}
+	if id := seatWith(t, personDoor, doorPhrase); id == 0 {
+		t.Fatal("a newcomer that proved the phrase at the person's door was given no place")
+	}
+}
+
+// TestARunsOwnBotsAreNoNetworkLink: a run whose every link is to a bot of its own, inside
+// the process, reads as one with nobody linked. :session names no slowest link and no uplink,
+// though both are measured, and the badge's word is idle at no door and waiting at one.
+func TestARunsOwnBotsAreNoNetworkLink(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	a := mustHeadless(t, 0x3038, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	injectExCommand(t, a, "bot add")
+	stopTicking := tickInBackground(a)
+	defer stopTicking()
+	waitUntil(t, func() bool {
+		return a.world.Session().SeatsOnly && statOf(a, "snapshot.cadence_ticks") > 0 && statOf(a, "network.link_rtt_ms") > 0
+	}, "the bot's link measured and planned")
+	if line := a.SessionSummary(); strings.Contains(line, "slowest link") || strings.Contains(line, "uplink") {
+		t.Fatalf(":session of a run with a bot of its own reads %q; want no link of a network in it", line)
+	}
+	reads := func(state string) func() bool {
+		return func() (ok bool) {
+			a.World().RunSafe(func() { ok = a.world.Resources.Status.Strings.Get("network.state").Load() == state })
+			return ok && statOf(a, "network.peers") == 1
+		}
+	}
+	waitUntil(t, reads("idle"), "the badge reading a run nobody can reach")
+	if err := a.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, reads("waiting"), "the badge reading a door that waits for its first guest")
 }
 
 // TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest: a session of a run's own
@@ -3356,7 +3524,7 @@ func TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest(t *testing.T) {
 	waitUntil(t, func() bool {
 		return slices.ContainsFunc(ctl.Bots(), func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 })
 	}, "the bot on slot 1 to learn its slot")
-	waitUntil(t, func() bool { return state() == "connected" }, "the bot's link")
+	waitUntil(t, func() bool { return statOf(a, "network.peers") == 1 }, "the bot's link")
 	var err error
 	a.World().RunSafe(func() { err = ctl.DropBot(1) })
 	if err != nil {
@@ -3370,6 +3538,29 @@ func TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest(t *testing.T) {
 	a.Tick(1)
 	if s := state(); s != "waiting" {
 		t.Fatalf("the door :host opened where the run's bot had been reads %q; want waiting, as a fresh host's", s)
+	}
+}
+
+// TestASessionARunOpensNeverReadsItsLinkDown: the command that opens a session, or
+// leaves one for the next, returns with network.state published off a running port, so
+// a frame drawn before the next tick shows no lost link.
+func TestASessionARunOpensNeverReadsItsLinkDown(t *testing.T) {
+	// Not parallel: a real socket against wall-clock deadlines.
+	for _, opens := range []string{"bot add", "host 127.0.0.1:0"} {
+		a := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
+		t.Cleanup(a.Close)
+		tickUntilCursor(t, a)
+		state := func() string { return a.world.Resources.Status.Strings.Get("network.state").Load() }
+		if said := ex(a, opens); state() == "down" || state() == "off" {
+			t.Fatalf(":%s returned with its link reading %q: %s", opens, state(), said)
+		}
+		if a.HostAddr() == "" {
+			continue // a session of the run's own bots, which it has nowhere to leave for
+		}
+		a.Tick(1)
+		if leaveAs(t, a); state() == "down" {
+			t.Fatal(":leave returned with its link reading down")
+		}
 	}
 }
 
@@ -3492,17 +3683,19 @@ func aForksWraithsWaitTheirTime(t *testing.T, door, returns bool) {
 
 // TestAForkKeepsTheHoldItsLostHostSet: a run its session gave up goes on in a session
 // of its own paused, as its host left it, and says so, for its own :pause to end; a
-// freeze, which no host set, ends there.
+// freeze, which no host set, ends there. Each names what was lost, the host or the relay.
 func TestAForkKeepsTheHoldItsLostHostSet(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		stop   func(*engine.GameContext)
+		cutOff bool
 		held   bool
 		notice string
 	}{
-		{"the host's hold", func(ctx *engine.GameContext) { ctx.Hold(true) }, true, "Host connection lost; paused in a session of your own"},
-		{"a freeze", func(ctx *engine.GameContext) { ctx.HoldAs(engine.HoldFreeze) }, false, "Host connection lost; playing on in a session of your own"},
+		{"the host's hold", func(ctx *engine.GameContext) { ctx.Hold(true) }, false, true, "Host connection lost; paused in a session of your own"},
+		{"a freeze", func(ctx *engine.GameContext) { ctx.HoldAs(engine.HoldFreeze) }, false, false, "Host connection lost; playing on in a session of your own"},
+		{"no hold, its relay lost", func(*engine.GameContext) {}, true, false, "Relay connection lost; playing on in a session of your own"},
 	} {
 		a := mustHeadless(t, fixtureSeed, 120, 40)
 		t.Cleanup(a.Close)
@@ -3516,6 +3709,7 @@ func TestAForkKeepsTheHoldItsLostHostSet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		a.world.Resources.Status.Bools.Get("network.relay_lost").Store(tt.cutOff)
 		membership.ForkCell(a.world).Store(true) // as giveUp leaves it
 		askLeave(t, a)                           // as a fork asks its loop
 		a.membership.LeaveSession()
@@ -4070,6 +4264,10 @@ func (s *keptPlaces) key(t *testing.T) network.Key {
 	return network.Key{}
 }
 
+// awayEnergy and awayHealth are what the guest of awayGuest last synced, the energy near
+// enough, as its shield drains it.
+const awayEnergy, awayHealth = 4321, 37
+
 // away is a full session of two whose guest left under the key its run joined
 // with, its cursor waiting as a Wraith: the host, ticking until stop; the guest's
 // participant and slot; and the key, as its process's store kept it.
@@ -4094,16 +4292,52 @@ func awayGuest(t *testing.T, cfg ...Membership) away {
 	guest, port := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
 	a := away{host: host, key: store.key(t), stop: stop}
 	a.id, a.slot = arrival(t, host, guest)
+	guest.world.RunSafe(func() {
+		own := guest.world.Resources.Player.Entity
+		guest.world.Components.Energy.SetComponent(own, component.EnergyComponent{Current: awayEnergy})
+		held, _ := guest.world.Components.Combat.GetPtr(own)
+		held.HitPoints = awayHealth
+	})
+	waitUntil(t, func() bool { guest.Tick(1); _, health := statsIn(host, a.slot); return health == awayHealth },
+		"what the guest's cursor holds reaching its host")
 	_ = port.Close()
 	guest.Close()
 	waitUntil(t, func() bool { return wraithIn(host, a.slot) }, "the departed guest's cursor waiting as a Wraith")
 	return a
 }
 
+// statsIn is what the cursor in slot holds in a's world: its energy and its health.
+func statsIn(a *App, slot uint8) (energy int64, health int) {
+	a.world.RunSafe(func() {
+		e := a.world.Resources.Player.Slot(slot)
+		held, _ := a.world.Components.Energy.GetComponent(e)
+		combat, _ := a.world.Components.Combat.GetComponent(e)
+		energy, health = held.Current, combat.HitPoints
+	})
+	return energy, health
+}
+
+// assertComesBackWhole ticks host, which nothing else does meanwhile, until the arrival
+// it crossed takes the Wraith in slot back, and holds what the cursor has on that tick to
+// what the guest of awayGuest last synced.
+func assertComesBackWhole(t *testing.T, host *App, slot uint8) {
+	t.Helper()
+	for deadline := time.Now().Add(socketWait); wraithIn(host, slot); time.Sleep(joinTestTickInterval / 5) {
+		if time.Now().After(deadline) {
+			t.Fatal("the returning player's arrival never applied")
+		}
+		host.Tick(1)
+	}
+	if energy, health := statsIn(host, slot); energy < awayEnergy/2 || energy > 2*awayEnergy || health != awayHealth {
+		t.Fatalf("after the arrival the place has energy %d and health %d; want near the %d and the %d its cursor last synced",
+			energy, health, awayEnergy, awayHealth)
+	}
+}
+
 // TestAFullSessionTakesBackAPlayerWhoseWraithKeepsItsPlace: a dial proving the key a
 // Wraith waits under is given that place at once, a full session's too, and no
-// newcomer is meanwhile; its arrival takes the cursor back with what its player
-// brought of the game it left.
+// newcomer is meanwhile; its arrival takes the cursor back with what the session last
+// committed of it, a joiner that only proves its key having no say.
 func TestAFullSessionTakesBackAPlayerWhoseWraithKeepsItsPlace(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	a := awayGuest(t)
@@ -4115,27 +4349,32 @@ func TestAFullSessionTakesBackAPlayerWhoseWraithKeepsItsPlace(t *testing.T) {
 	if _, _, err := dialOnce(a.host.HostAddr()); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) {
 		t.Fatalf("a newcomer was answered %v while the place came back; want the session full", err)
 	}
-	record := &event.CursorRecord{Energy: 4321, HitPoints: 37}
-	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40, Record: record})
+	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40})
 	a.stop()
-	// Read on the tick the arrival applies, the first the cursor is no Wraith on.
-	var energy int64
-	var health int
-	for wraith, deadline := true, time.Now().Add(socketWait); wraith; time.Sleep(joinTestTickInterval / 5) {
-		if time.Now().After(deadline) {
-			t.Fatal("the returning player's arrival never applied")
-		}
-		a.host.Tick(1)
-		a.host.world.RunSafe(func() {
-			e := a.host.world.Resources.Player.Slot(a.slot)
-			en, _ := a.host.world.Components.Energy.GetComponent(e)
-			combat, _ := a.host.world.Components.Combat.GetComponent(e)
-			wraith, energy, health = a.host.world.Components.Wraith.HasEntity(e), en.Current, combat.HitPoints
-		})
+	assertComesBackWhole(t, a.host, a.slot)
+}
+
+// TestASuccessorGivesBackWhatTheSessionHeld: a guest that joined after a player left, and
+// took the session over since, gives that player its place back with what its first host
+// had last committed of it.
+func TestASuccessorGivesBackWhatTheSessionHeld(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	a := awayGuest(t, Membership{Participants: 3, Migrate: true})
+	next, _ := mustSocketJoiner(t, a.host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Play = takingOver() })
+	arrival(t, a.host, next)
+	waitUntil(t, func() bool { next.Tick(1); return authorityOf(next).Retained != 0 }, "the guest retaining a world to host from")
+	a.stop()
+	a.host.Close()
+	stop := tickInBackground(next)
+	defer stop()
+	waitUntil(t, func() bool { return authorityOf(next).Authoring() && wraithIn(next, 0) }, "the guest taking the session over")
+	back, offered := dialSession(t, next.reach.DeclaredAddr(), a.key)
+	if offered.Assigned != a.id || assignedSlot(offered) != a.slot {
+		t.Fatalf("the successor gave the player %d on slot %d; want its own place, %d on slot %d", offered.Assigned, assignedSlot(offered), a.id, a.slot)
 	}
-	if energy != record.Energy || health != record.HitPoints {
-		t.Fatalf("after the arrival the place has energy %d and health %d; want it taken back with %+v", energy, health, *record)
-	}
+	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40})
+	stop()
+	assertComesBackWhole(t, next, a.slot)
 }
 
 // TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting: a place a key took back
@@ -4466,7 +4705,8 @@ func (h heldAway) resume(others ...*App) {
 // TestAHeldSessionTakesBackAPlayerWhoseLinkDropped: a held session reads a departure
 // it crossed and cannot apply as away, so the key takes its place back held, its
 // cursor live and driven by nobody. However the hold ends, the departure and the
-// arrival behind it apply in order on every instance, and the player drives it.
+// arrival behind it apply in order on every instance, and the player drives it, with
+// what it held where the game goes on.
 func TestAHeldSessionTakesBackAPlayerWhoseLinkDropped(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, shape := range []struct {
@@ -4492,9 +4732,16 @@ func TestAHeldSessionTakesBackAPlayerWhoseLinkDropped(t *testing.T) {
 				h.resume(back)
 			}
 			for _, a := range []*App{h.host, back, h.witness} {
-				if a != nil && (wraithIn(a, h.slot) || !cursorIn(a, h.slot) || a.Context().TimeCtl.Held()) {
+				if a == nil {
+					continue
+				}
+				if wraithIn(a, h.slot) || !cursorIn(a, h.slot) || a.Context().TimeCtl.Held() {
 					t.Fatalf("participant %d: the place's cursor waits as a Wraith %v, held %v; want it live and the session running",
 						a.membership.LocalParticipant(), wraithIn(a, h.slot), a.Context().TimeCtl.Held())
+				}
+				if _, energy := h.cursor(a); (energy > 4000) != (!shape.start && !shape.newGame) {
+					t.Fatalf("participant %d: the place's cursor holds energy %d; want near the 4321 it held, and none of it in a new game",
+						a.membership.LocalParticipant(), energy)
 				}
 			}
 			if got := back.membership.LocalSlot(); got != h.slot || !portOf(t, h.host).Connected(uint32(h.id)) {
@@ -4635,8 +4882,8 @@ func TestARunWhoseHostGoesBeforeItsArrivalDrivesItsOwnCursor(t *testing.T) {
 
 // TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession: a run that took its place back
 // under a hold and loses its host before anyone else heard of it follows the next host,
-// which crosses the run before it out and it in, with what its player brought back: from
-// there it drives its cursor on every instance.
+// which crosses the run before it out and it in, with what that host holds of the cursor:
+// from there it drives its cursor on every instance.
 func TestARunBackUnderAHoldIsTakenIntoItsNextHostsSession(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	for _, play := range []bool{false, true} { // a person's run lends its place to a redial first
@@ -4792,22 +5039,47 @@ func TestASessionLineShowsWhatPrintsOfItsHostsChain(t *testing.T) {
 	}
 }
 
-// TestARestartNamesTheDoorAGuestCameInBy: a host's own doors are bind addresses, so
-// a guest told the session restarts there dials the address it joined by, as one told
-// what no session is dialed at does; a successor's address names a host, and is where
-// the guest goes, its first door's where it names several.
+// TestARestartNamesTheDoorAGuestCameInBy: a session's first host stays where each guest
+// joined it, by whatever door, so one told it restarts dials the address it came in by,
+// whether the doors reopened name a host or none, a router, or are no address.
 func TestARestartNamesTheDoorAGuestCameInBy(t *testing.T) {
 	t.Parallel()
-	for payload, want := range map[string]string{":7777,wss://:7778": "", "ws://:7778": "", "10.0.0.5:7777": "10.0.0.5:7777",
-		"10.0.0.5:7777,wss://:7778": "10.0.0.5:7777", "https://site.example": "", "no\x07address:7777": ""} {
-		apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
-		localCursors(t, apps)
-		guest := apps[1]
-		guest.cfg.Mode, guest.cfg.Membership.JoinAddress = ModePlay, "10.0.0.1:7777" // a joined run with a loop; the rule is the address
-		guest.World().RunSafe(func() { guest.world.Resources.Network.OnSessionRestart(1, payload) })
-		req := guest.restart.Load()
-		if req == nil || !req.Rejoin || req.Join != want {
-			t.Errorf("a restart at %q latched %+v; want a rejoin at %q", payload, req, want)
+	for _, doors := range []string{":7777,wss://:7778", "ws://:7778", "10.0.0.5:7777", "vif://router.example:7777", "https://site.example", "no\x07address:7777"} {
+		if at := toldOfARestart(t, nil, doors); at != "" {
+			t.Errorf("a restart of the first host's at %q has its guest dial %q; want where it came in", doors, at)
 		}
 	}
+}
+
+// TestARestartedSuccessorIsDialedAtItsNewDoor: a host that took the session over is not
+// where its guests joined, so one told it restarts dials the host the chain names for it,
+// at the first door it reopens, whatever address that binds, or where the chain has it
+// when that says none.
+func TestARestartedSuccessorIsDialedAtItsNewDoor(t *testing.T) {
+	t.Parallel()
+	const host = "[2001:db8::7]"
+	chain := network.SuccessionChain{{ID: 1, Addr: host + ":7777"}}
+	for doors, want := range map[string]string{":7777": host + ":7777", ":8888,wss://:7778": host + ":8888",
+		"10.0.0.5:8888": host + ":8888", "ws://:7778": "ws://" + host + ":7778", "": host + ":7777"} {
+		if at := toldOfARestart(t, chain, doors); at != want {
+			t.Errorf("a restart of a successor's at %q has its guest dial %q, want %q", doors, at, want)
+		}
+	}
+}
+
+// toldOfARestart is where a guest under chain rejoins its session once its host tells it of
+// a restart at doors, empty for the address it came in by.
+func toldOfARestart(t *testing.T, chain network.SuccessionChain, doors string) string {
+	t.Helper()
+	apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
+	localCursors(t, apps)
+	guest := apps[1]
+	guest.cfg.Mode, guest.cfg.Membership.JoinAddress = ModePlay, "10.0.0.1:7777" // a joined run with a loop; the rule is the address
+	guest.authority.Open(network.SessionOffer{Host: 1, Assigned: 2, Term: network.FirstTerm, Chain: chain}, 2)
+	guest.World().RunSafe(func() { guest.world.Resources.Network.OnSessionRestart(1, doors) })
+	req := guest.restart.Load()
+	if req == nil || !req.Rejoin {
+		t.Fatalf("a restart at %q latched %+v; want a rejoin", doors, req)
+	}
+	return req.Join
 }

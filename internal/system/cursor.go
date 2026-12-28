@@ -298,8 +298,8 @@ func (s *CursorSystem) destroy(slot uint8) {
 
 // wraith turns one rostered cursor Wraith, having waited the given game time: it
 // keeps its entity, slot and owner, and gives up everything the world reaches it
-// through, the cell it stood on included, which it remembers to be drawn at and to
-// come back to.
+// through, remembering the cell it stood on, to be drawn at and come back to, and what
+// its owner's last committed sync gave it, to come back with.
 func (s *CursorSystem) wraith(slot uint8, waited time.Duration) {
 	w := s.world
 	e := w.Resources.Player.Slot(slot)
@@ -310,6 +310,9 @@ func (s *CursorSystem) wraith(slot uint8, waited time.Duration) {
 	if pos, ok := w.Positions.GetPosition(e); ok {
 		x, y = pos.X, pos.Y
 	}
+	if stats, ok := w.CursorStats(e); ok {
+		w.Components.WraithStats.SetComponent(e, stats)
+	}
 	s.strip(e)
 	w.Components.Wraith.SetComponent(e, component.WraithComponent{Waited: waited, X: x, Y: y})
 	s.publishRoster()
@@ -319,8 +322,8 @@ func (s *CursorSystem) wraith(slot uint8, waited time.Duration) {
 }
 
 // reclaim gives a Wraith back to its participant: equipped again at the free cell
-// nearest the one it held, or the request's for one it held off the map, with
-// what its player brought back of the game still played over the template.
+// nearest the one it held, or the request's for one it held off the map, with the
+// record its arrival brings of the game still played over the template.
 func (s *CursorSystem) reclaim(e core.Entity, slot uint8, wraith component.WraithComponent, p *event.CursorSpawnRequestPayload) {
 	w := s.world
 	config := w.Resources.Config
@@ -340,6 +343,7 @@ func (s *CursorSystem) reclaim(e core.Entity, slot uint8, wraith component.Wrait
 		}
 	}
 	w.Components.Wraith.RemoveEntity(e)
+	w.Components.WraithStats.RemoveEntity(e)
 	if c, ok := w.Components.Cursor.GetPtr(e); ok {
 		// What its return showed the door: its name, and whether a bot plays it now
 		c.Control, c.Name, c.Bot = component.ControlKind(p.Control), p.Name, p.Bot
@@ -387,8 +391,8 @@ func (s *CursorSystem) respawn(slot uint8) {
 	w.PushEvent(event.EventCursorMoved, &event.CursorMovedPayload{Entity: e, X: x, Y: y})
 }
 
-// restore writes what a returning player brought back over the template its cursor
-// was equipped with, where that is of the game being played, holds what play
+// restore writes the record a returning player's arrival brings over the template its
+// cursor was equipped with, where that is of the game being played, holds what play
 // produces and reads no defeat: a cursor comes back as new, never down. A reset
 // starts another game, so a Wraith it rebuilt comes back as new.
 func (s *CursorSystem) restore(e core.Entity, slot uint8, r *event.CursorRecord) {

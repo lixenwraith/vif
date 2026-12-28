@@ -299,9 +299,6 @@ func (c Config) Validate() error {
 		case !router:
 			err = relay.Listenable()
 		}
-		if err == nil && c.Membership.JoinAddress == "" {
-			err = errors.New("-relay admits participants to a session this run joined")
-		}
 		if err != nil {
 			return err
 		}

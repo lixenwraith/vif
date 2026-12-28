@@ -168,8 +168,18 @@ func TestStatusBarAuthorityLossHidesTheLinkItDescribed(t *testing.T) {
 		t.Fatalf("host-loss item = %#v, %t", item, ok)
 	}
 
+	// A run cut off from its relay names the relay, whatever else it is linked to, and
+	// goes on alone under that name.
+	r.statRelayLost.Store(true)
+	for _, fork := range []bool{true, false} {
+		r.statHostLost.Store(fork)
+		if item, ok = r.networkBadge(); !ok || item.text != " Relay lost " || item.bg != visual.RgbNetBadBg {
+			t.Fatalf("relay-loss item, forked %t = %#v, %t", fork, item, ok)
+		}
+	}
+	r.statRelayLost.Store(false)
+
 	// And a link that has gone says so rather than reporting the peers it had.
-	r.statHostLost.Store(false)
 	r.statNet.Store("down")
 	item, ok = r.networkBadge()
 	if !ok || item.text != " Net: down " || item.bg != visual.RgbNetBadBg {
@@ -333,7 +343,7 @@ func TestConsoleStatusItemsReadOnTheirBackgrounds(t *testing.T) {
 // TestStatusBarDownBadgeLeavesAfterItsDuration: a link that went down shows for
 // StatusNetworkDownDuration and then leaves, a loss read once being noise beside a
 // solo game; a link that comes back and goes down again starts its time over; and
-// a lost host or a succession stays while it lasts, the link's time running beneath.
+// a lost host or relay or a succession stays while it lasts, the link's time running beneath.
 func TestStatusBarDownBadgeLeavesAfterItsDuration(t *testing.T) {
 	r, clock := newStatusBar(t)
 	r.statNet.Store("down")
@@ -356,7 +366,7 @@ func TestStatusBarDownBadgeLeavesAfterItsDuration(t *testing.T) {
 	if item, ok := r.networkItem(); !ok || item.text != " Net: down " {
 		t.Fatalf("a link down again shows %q %v", item.text, ok)
 	}
-	for _, cell := range []*atomic.Bool{r.statHostLost, r.statMigrating} {
+	for _, cell := range []*atomic.Bool{r.statHostLost, r.statMigrating, r.statRelayLost} {
 		cell.Store(true)
 		clock.Step(parameter.StatusNetworkDownDuration + parameter.StatusNetworkHoldDuration)
 		if item, ok := r.networkItem(); !ok || item.text == " Net: down " {
@@ -420,6 +430,13 @@ func TestTheBadgeFlashesAtALostHost(t *testing.T) {
 	if item, ok := r.networkItem(); ok {
 		t.Fatalf("its flash over, a link down shows the badge %q", item.text)
 	}
+
+	r.statNet.Store("connected")
+	r.networkItem()
+	r.statNet.Store("down")
+	r.statRelayLost.Store(true)
+	flashes(" Relay lost ")
+	r.statRelayLost.Store(false)
 
 	r.statNet.Store("connected")
 	r.networkItem()

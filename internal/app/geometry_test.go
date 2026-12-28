@@ -1148,6 +1148,47 @@ func TestAResetLeavesTheOperatorsMode(t *testing.T) {
 	}
 }
 
+// TestARunLeavingItsSessionWaitsForAnAwayPlayer: a run plays on in a live session while
+// its player is away, and stands paused, until they return, once it goes on in a session
+// of its own, as a fork or on :leave.
+func TestARunLeavingItsSessionWaitsForAnAwayPlayer(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	screen := &awayScreen{framePresentation: framePresentation{w: 120, h: 40},
+		away: make(chan bool, 1), events: make(chan terminal.Event, 1)}
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x574a,
+		AudioBackend: "null", Membership: Membership{PlaceStore: &keptPlaces{}}}, host: Host{Presentation: screen, Pressed: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.Loop()
+		done <- err
+	}()
+	paused := a.ctx.TimeCtl.IsPaused
+	waitUntil(t, func() bool { return a.Position().Tick > 0 }, "the game running")
+	if err := a.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	mustSocketJoiner(t, a.HostAddr(), 0x574a, 120, 40)
+	waitUntil(t, func() bool { return !a.world.Session().Pausable() }, "the guest's link on its host")
+
+	screen.away <- true
+	waitUntil(t, func() bool { return len(screen.away) == 0 }, "the loop taking its player's leaving")
+	at := a.Position().Tick
+	waitUntil(t, func() bool { return a.Position().Tick > at+1 }, "the session playing on without its player")
+	askLeave(t, a)
+	waitUntil(t, func() bool { return !a.membership.Leaving() && paused() }, "the run paused in the session of its own")
+	screen.away <- false
+	waitUntil(t, func() bool { return !paused() }, "the run going on as its player returns")
+
+	screen.events <- terminal.Event{Type: terminal.EventClosed}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // menuScreen is a screen that draws the menu itself: it keeps each snapshot it is
 // handed and carries its player's ops
 type menuScreen struct {

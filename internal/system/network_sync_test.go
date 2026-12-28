@@ -820,8 +820,8 @@ func TestADepartureWhileAResetRebuildsKeepsItsPlace(t *testing.T) {
 }
 
 // TestCoordinatorLossRaisesLocalStatus: once the host link is gone no correction
-// arrives to show the guest where it stands, so it reports the disconnect itself.
-// The guest continues as a local fork, and that fact survives a game reset.
+// arrives to show the guest where it stands, so it reports the disconnect itself, the
+// loss alone, whatever comes of it, and that fact survives a game reset.
 func TestCoordinatorLossRaisesLocalStatus(t *testing.T) {
 	w, _, _ := testCursorWorld(t)
 	host, guest := network.NewLoopbackPair(1, 2)
@@ -834,7 +834,7 @@ func TestCoordinatorLossRaisesLocalStatus(t *testing.T) {
 	}
 	net.Receive(1)
 
-	want := "Host connection lost; continuing locally from the last authoritative state"
+	want := "Host connection lost"
 	got := ""
 	for _, ev := range w.Resources.Event.Queue.Consume() {
 		if ev.Type != event.EventMetaStatusMessageRequest {

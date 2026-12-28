@@ -127,7 +127,6 @@ type NetworkSystem struct {
 	arriveAt     uint64                       // the tick this run's own arrival applies at, once it is scheduled
 	placeAt      uint64                       // the tick the last change to its own place applies at, that arrival or a departure
 	restart      waitRestart                  // the restart of every Wraith's wait this authority owes a door's opening
-	ownRecord    *event.CursorRecord          // what this run's own cursor held at its last sync, kept through a place given back
 	ticks        uint64
 	statSent     *atomic.Int64
 	statRecv     *atomic.Int64
@@ -1128,12 +1127,24 @@ func (s *NetworkSystem) Departing() (out []uint32) {
 	return out
 }
 
+// Arriving is each arrival scheduled here, in the order they crossed. Caller MUST hold
+// updateMutex.
+func (s *NetworkSystem) Arriving() (out []event.ParticipantJoinedPayload) {
+	s.eachRosterScheduled(func(c scheduledChange) {
+		if c.arrival != nil {
+			out = append(out, *c.arrival)
+		}
+	})
+	return out
+}
+
 // scheduledChange is one roster change the barrier holds: an arrival, into a slot and
 // another's seat where it has a holder, or a departure, and whether that dismisses.
 type scheduledChange struct {
 	participant, holder uint32
 	slot                uint8
 	arrives, dismissed  bool
+	arrival             *event.ParticipantJoinedPayload // nil for a departure
 }
 
 // eachRosterScheduled visits, in the order they crossed, the roster changes this
@@ -1149,7 +1160,7 @@ func (s *NetworkSystem) eachRosterScheduled(visit func(scheduledChange)) {
 		}
 		switch v, _ := a.frame.Decode(); p := v.(type) {
 		case *event.ParticipantJoinedPayload:
-			visit(scheduledChange{participant: p.Participant, holder: p.Holder, slot: p.Slot, arrives: true})
+			visit(scheduledChange{participant: p.Participant, holder: p.Holder, slot: p.Slot, arrives: true, arrival: p})
 		case *event.ParticipantDepartedPayload:
 			visit(scheduledChange{participant: p.Participant, slot: p.Slot, dismissed: p.Dismissed})
 		}
@@ -2590,10 +2601,8 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 	return n
 }
 
-// reportDisconnect names link loss when it happens. Losing the authority is
-// called out apart on a guest, which plays on from the last authoritative state
-// until a succession settles. It reports whether the link was a seat this run
-// dropped.
+// reportDisconnect names link loss when it happens, a guest's own path to its authority
+// apart. It reports whether the link was a seat this run dropped.
 func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped bool) {
 	// A host that drops this run closes its link as it applies the drop, ahead of
 	// this run applying it: the loss is the dismissal's, nothing to redial for.
@@ -2604,17 +2613,14 @@ func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped 
 	authorityLost := peerID == s.authorityParticipant() && !s.isCoordinator()
 	message := fmt.Sprintf("Participant %d disconnected", peerID)
 	if peerID == s.relay && !authorityLost {
-		message = "Relay connection lost; looking for another path to the authority"
+		message = "Relay connection lost; looking for another path to the host"
 	}
 	if authorityLost {
-		// The badge and the message are the fallback's, and the session layer may
-		// clear both: a succession that finds an eligible successor ends with an
-		// authority rather than a fork. What it may not do is leave the loss
-		// unsaid while it tries, so the honest state is published first and
-		// withdrawn only once a handoff has actually been adopted.
+		// The loss alone: whether it ends in the host's return, a next host or a fork is
+		// the session layer's to find out and to say.
 		s.statHostLost.Store(true)
 		s.statHostLosses.Add(1)
-		message = "Host connection lost; continuing locally from the last authoritative state"
+		message = "Host connection lost"
 	}
 	// Every departure reaches the session layer, not only the authority's: a
 	// survivor's own reach is what the succession rule counts, and it changes
@@ -2797,36 +2803,11 @@ func (s *NetworkSystem) participantSlot(peerID uint32) (uint8, bool) {
 
 // publishConnectionTelemetry exposes the poll endpoint and D-14 latch state.
 func (s *NetworkSystem) publishConnectionTelemetry(p engine.NetworkPort) {
-	peers := 0
-	state := "off"
+	peers, state := 0, "off"
 	if session := s.world.Session(); p == nil && s.world.FollowsJournal() && s.world.SessionShared() {
-		peers, state = int(session.Peers), "down"
-		if session.Live {
-			state = "connected"
-		}
+		peers, state = int(session.Peers), session.Link
 	} else if p != nil {
-		peers = p.PeerCount()
-		if statePort, ok := p.(interface{ ConnectionState() link.ConnState }); ok {
-			switch statePort.ConnectionState() {
-			case link.StateConnected:
-				state = "connected"
-			case link.StateConnecting:
-				state = "waiting"
-			case link.StateIdle:
-				state = "idle"
-			default:
-				state = "down"
-			}
-		} else {
-			switch {
-			case !p.IsRunning():
-				state = "down"
-			case peers == 0:
-				state = "waiting"
-			default:
-				state = "connected"
-			}
-		}
+		peers, state = p.PeerCount(), engine.LinkState(p, session.SeatsOnly)
 	}
 	latched := s.world.SessionShared()
 	s.statPeers.Store(int64(peers))
@@ -3020,8 +3001,8 @@ func (s *NetworkSystem) receiveSessionRestart(from uint32, addr []byte) {
 		return
 	}
 	to := string(addr)
-	if link.PlainLine(to, network.MaxSessionName) != to {
-		s.statDrop.Add(1) // an address, which prints on a line
+	if link.PlainLine(to, link.PlainLineMax) != to {
+		s.statDrop.Add(1) // a host's doors, which print on a line
 		return
 	}
 	r.OnSessionRestart(from, to)
@@ -4103,9 +4084,6 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 		switch p := payload.(type) {
 		case *event.ParticipantJoinedPayload:
 			s.dueFor(p.Participant).arrivals++
-			if p.Participant == localSource && p.Record == nil {
-				p.Record = s.ownRecord // written ahead of the push, so a replay takes it too
-			}
 		case *event.ParticipantDepartedPayload:
 			s.dueFor(p.Participant).departures++
 		case *event.GameSpeedPayload:
@@ -4392,20 +4370,12 @@ func (s *NetworkSystem) publishStaleness(nextTick uint64) {
 // holding up the others.
 func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 	s.syncSeq++
-	r := s.world.Resources.Network
 	for i := range parameter.MaxPlayers {
 		cursor := s.world.Resources.Player.Slot(uint8(i))
 		if cursor == 0 || !s.world.SimulatesLocally(cursor) {
 			continue
 		}
 		state := s.readCursorState(cursor, uint8(i))
-		if uint8(i) == s.world.Resources.Player.LocalSlot() {
-			record := state.Record(s.localRun())
-			s.ownRecord = &record
-			if r != nil && r.OnOwnState != nil {
-				r.OnOwnState(state)
-			}
-		}
 		// The authority's own sync is committed as sent, to its next tick; a guest's
 		// goes raw, for the authority to commit.
 		f := event.ScheduledWireFrame{Frame: stateFrame(state)}
@@ -4698,8 +4668,8 @@ func (s *NetworkSystem) stateInRange(p *event.CursorStatePayload) bool {
 }
 
 // heldInRange reports whether a cursor's heat, health and charges are values play
-// produces: the part of a sync its player's record keeps, which a return is held to
-// as the sync was (CursorSystem.restore).
+// produces: the part of a sync its Wraith keeps, which the record of its return is
+// held to as the sync was (CursorSystem.restore).
 func heldInRange(heat, hitPoints int, charges []int) bool {
 	if !upTo(heat, parameter.HeatMax) || !upTo(hitPoints, parameter.CombatInitialHPCursor) {
 		return false

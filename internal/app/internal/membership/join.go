@@ -382,7 +382,6 @@ func (m *Membership) BindSessionHooks(r *engine.NetworkResource) {
 	r.OnReturn = m.participantHeard
 	// Read as each artifact arrives, since the context is built after the world.
 	r.Relaying = func() bool { return m.ctx.Relaying.Load() }
-	r.OnOwnState = m.keepRecord
 	r.OnPlayerFrame = m.receivePlayerFrame
 }
 
@@ -442,17 +441,8 @@ func (m *Membership) restartWaitsLocked() {
 	}
 }
 
-// keepRecord keeps what this run's own cursor holds as its sync sends it, which is
-// what its player brings back should the run leave the session, under the game the
-// run was playing: a reset starts another, which takes none of it.
-func (m *Membership) keepRecord(p *event.CursorStatePayload) {
-	if c := m.place.Load(); c != nil {
-		m.places.keep(c, p.Record(m.run.Position().Run), m.sessionChain)
-	}
-}
-
-// LeavePlace gives up the place this run is in its session under, which keeps the
-// record its last sync left.
+// LeavePlace gives up the place this run is in its session under, which its key takes
+// back.
 func (m *Membership) LeavePlace() {
 	if p := m.place.Swap(nil); p != nil {
 		m.places.release(p)

@@ -300,14 +300,14 @@ the speed and the D-14 map latch. `configForJoin` runs before `newApp`, so
 participant IDs and roster slots; every instance creates the roster in slot order
 and marks only its own cursor human-controlled.
 
-The status bar draws one network badge, chosen by severity: `Migrating`, then
-`Host lost`, then `Net: down` or `Net: wait`, otherwise `<players>P` with this
-instance's slot when it has one and the round trip to its slowest link (§9); a
-spectator's reads `Spectating <slot> of <players>P`, its feed having no round trip
-to read. The D-14 latch is not on it: a session run holds the latch from before its first
-joiner to after its last one leaves, and a solo run never does, so it is a fact
-about the run that `:session` names and the `network.session` card exposes beside
-state, peer count and connected state.
+The status bar draws one network badge, chosen by severity: `Migrating`, then `Relay
+lost`, then `Host lost`, then `Net: down` or `Net: wait`, otherwise `<players>P` with
+this instance's slot when it has one and the round trip to its slowest link (§9); a
+spectator's reads `Spectating <slot> of <players>P`, its feed having no round trip to
+read. The D-14 latch is not on it: a session run holds the latch from before its first
+joiner to after its last one leaves, and a solo run never does, so it is a fact about
+the run that `:session` names and the `network.session` card exposes beside state, peer
+count and connected state.
 
 ## 7. Transport roles and lifecycle
 
@@ -468,17 +468,15 @@ names, and the same name may cover an edit. The anchor's `scenario_id` is a look
 hint and what the log records say. The corpus is player domain and not compared.
 
 `MsgSessionRestart` is the coordinator saying the session is rebuilding on another
-scenario. Its payload is the address to redial — the doors the authority listens at,
-or the address it declared when it inherited the session, so a restart follows a
-migrated authority — and the offer a participant is given when it redials names what
-is being played. A host's own doors are bind addresses with no host, and a guest
-reads them as the session staying where it joined it: it redials the address it came
-in by, whichever door that was, as it does for what is no door a session is dialed
-at; an address that names a host, a successor's under its own `-listen`, is where it
-goes ([todo](todo.md#bring-a-restarted-sessions-guests-back-to-its-door)). It is
+scenario. Its payload is the doors the authority reopens, those it opened or the
+address it declared for taking the session over, and the offer a participant is given
+when it redials names what is being played. The first host's doors stay where each
+guest joined, whatever they bind, so a guest redials the address it came in by. A
+successor is nowhere its guests joined: a guest dials the host the chain names for it,
+as a redial does, at the first door listed. It is
 taken only from the participant the term names, because one that could make its peers
-tear down and redial on demand could empty a session, and only where the address prints,
-no longer than a session's name (`MaxSessionName`), since it is dialed and shown. See
+tear down and redial on demand could empty a session, and only where the list prints
+within a line (`link.PlainLineMax`), since it is dialed and shown. See
 [Runtime and concurrency](runtime.md) for the restart itself.
 
 A joiner whose own roots and downloads hold no scenario with that digest asks
@@ -938,7 +936,7 @@ nothing.
 
 - `MsgAuthorityReport` (0x2C)
   - Payload: term, sender, the participant lost, the link it follows its host through,
-    and what its player brings back to a place whose arrival the lost host never flushed
+    and whether its arrival in a place it took back went with the lost host
   - Sent by: every survivor, flooded once: a notice at the lost term, a membership
     report at the term it joined
 - `MsgAuthorityHandoff` (0x2E)
@@ -1128,7 +1126,7 @@ disagree between corrections under an authoritative host, so a disagreement is a
 repair, not a verdict. A guest that loses the authority runs the succession (§8);
 one that reaches no candidate goes on from the last authoritative state, a
 person's run in a session of its own and any other as a local fork that keeps
-`Host lost` visible.
+`Host lost` visible, or `Relay lost`.
 
 The host publishes its world as a whole capture and a delta against the last whole
 one in between, chunked under `MsgStateCorrection` and reassembled once per node,
@@ -1168,23 +1166,23 @@ unrecoverable operating condition mid-session, on the host from its estimate and
 on the guest from `snapshot.cadence_keyframe_age_ticks`, which is how long since one
 was installed or proved there.
 
-Beside them the authority surface says who is publishing at all.
-`network.authority` groups the term this instance holds, the participant it
-believes is authoring, how many handoffs it has adopted and what their records
-cost, how many artifacts the term gate ignored or refused, how many participants
-it evicted and how many it shed to keep its own tick, and the run-level facts:
-`network.fork`, set when this instance is a local continuation rather than part of
-a session; `network.host_lost`, raised when
-a guest loses its link to the authority or a succession ends as a fork, which draws
-`Host lost` unless `Migrating` stands over it; both clear once a handoff is adopted or
-the run opens a session of its own; and
-`network.migrating`, which draws `Migrating` over it while a succession is open in a
-session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is adopted — carrying
-`network.rejoin_attempts` beside it while a survivor with no link is walking the
-succession list. `:session` prints the term, the authority when it is somebody
-else, the handoff count once there has been one, a succession in progress, the
-fork state, how many succession candidates the chain holds and whether this one is
-listening.
+Beside them the authority surface says who is publishing at all. `network.authority`
+groups the term this instance holds, the participant it believes is authoring, how many
+handoffs it has adopted and what their records cost, how many artifacts the term gate
+ignored or refused, how many participants it evicted and how many it shed to keep its
+own tick, and the run-level facts: `network.fork`, set when this instance is a local
+continuation rather than part of a session; `network.host_lost`, raised when a guest
+loses its link to the authority or a succession ends as a fork, which draws `Host lost`
+unless `Migrating` stands over it; both clear once a handoff is adopted or the run
+opens a session of its own; `network.relay_lost`, which draws `Relay lost` over it
+while a run has no path to its authority, its relay gone, and has heard nothing of its
+host; and `network.migrating`, which draws `Migrating` over it while a succession is
+open in a session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is
+adopted — carrying `network.rejoin_attempts` beside it while a survivor with no link is
+walking the succession list. `:session` prints the term, the authority when it is
+somebody else, the handoff count once there has been one, the fork state, how many
+succession candidates the chain holds, whether this one is listening, and, for a run
+off its host, what it waits on or lost, as its status line says it.
 
 Reachability has a surface of its own: `network.listening` says this instance bound
 a port for the session to dial back, `network.chain` how many candidates it holds,
@@ -1383,25 +1381,25 @@ for the deadlock a direct call cannot see. `TestSnapshotChunksRoundTrip` and
 ./bin/vif -join 127.0.0.1:7777
 ```
 
-Both sides should show `2P` with their own slot and a green round trip, display
-two cursors and agree on shared actors, scoring and progression while both
-participants move/type/fire; a healthy run never qualifies the badge with `desync`
-or `loss`. Give the two terminals different sizes and resize one mid-run: the map
-must not move and neither side may fall behind. The host's `:new` resets both
-rosters and a guest's is refused. Quit the guest; the host must show a
-participant-disconnected message and continue at `Net: down`. Quit the host; under
-`-authority migrate` a guest that takes over (`:takeover on` before it joined, or
-`-listen`) shows `Migrating`, takes the term and keeps the host's cursor as a
-Wraith for its wait, and under the default `-authority host` it says its host
-connection was lost and plays on in a session of its own — `:session` reads
-`Session hosting` under the same participant and the next term, the host's cursor
-is gone and no network badge shows. Restarting the host and rejoining with `:join`
-is a *new* session, not a merge.
-`-players <n>` caps the roster a host admits, `-host` or a later `:host` alike, and
-so does the scenario's `max_players`; unset, both are `MaxPlayers`. Bind the host to `:7777` for a LAN, where `:lan on` lets players find it with no address typed. Internet routing
-uses the same TCP path: a tcp door is plaintext and admits any key, so it is for
-trusted peers, and a `wss://` door with `-passphrase` authenticates both ends
-([Auth and session design §3.5](auth-session-design.md#35-passphrase-doors)).
+Both sides should show `2P` with their own slot and a green round trip, display two
+cursors and agree on shared actors, scoring and progression while both participants
+move/type/fire; a healthy run never qualifies the badge with `desync` or `loss`. Give
+the two terminals different sizes and resize one mid-run: the map must not move and
+neither side may fall behind. The host's `:new` resets both rosters and a guest's is
+refused. Quit the guest; the host must show a participant-disconnected message and
+continue at `Net: down`. Quit the host; under `-authority migrate` a guest that takes
+over (`:takeover on` before it joined, or `-listen`) shows `Migrating`, takes the term
+and keeps the host's cursor as a Wraith for its wait, and under the default `-authority
+host` it says its host connection was lost and plays on in a session of its own —
+`:session` reads `Session of its own, no door open` under the same participant and the
+next term, the host's cursor is gone and no network badge shows. Restarting the host
+and rejoining with `:join` is a *new* session, not a merge. `-players <n>` caps the
+roster a host admits, `-host` or a later `:host` alike, and so does the scenario's
+`max_players`; unset, both are `MaxPlayers`. Bind the host to `:7777` for a LAN, where
+`:lan on` lets players find it with no address typed. Internet routing uses the same
+TCP path: a tcp door is plaintext and admits any key, so it is for trusted peers, and a
+`wss://` door with `-passphrase` authenticates both ends ([Auth and session design
+§3.5](auth-session-design.md#35-passphrase-doors)).
 
 Use an unmodified loadout when checking for duplicated presentation. `:god` is an
 intentional stress mode: it sets the invoking cursor's energy to 100 billion,

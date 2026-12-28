@@ -2,7 +2,6 @@ package event
 
 import (
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -162,8 +161,8 @@ type NetworkConnectPayload struct {
 // ParticipantJoinedPayload names the roster slot a participant arriving mid-run takes:
 // a crossing, as a departure is, since every instance must add the cursor at the same
 // tick or their shared entity creation order diverges (D-11). Key is the participant
-// key the cursor carries for its participant's return; Record is what one coming back
-// to its Wraith brings of the game it left.
+// key the cursor carries for its participant's return; Record is what the session holds
+// of the cursor of one coming back to it, which the authority alone writes.
 type ParticipantJoinedPayload struct {
 	Record      *CursorRecord `toml:"record"`
 	Key         string        `toml:"key,omitempty"`
@@ -198,7 +197,8 @@ type PlayoutLeadPayload struct {
 	Ticks uint64 `toml:"ticks"`
 }
 
-// SessionStatePayload is the session a world's simulation reads (engine.SessionState).
+// SessionStatePayload is the session a world's simulation reads, and its badge
+// (engine.SessionState).
 type SessionStatePayload struct {
 	Live        bool   `toml:"live"`
 	Participant uint32 `toml:"participant"`
@@ -207,6 +207,7 @@ type SessionStatePayload struct {
 	Peers       uint32 `toml:"peers"`
 	Superseding bool   `toml:"superseding"`
 	Bot         bool   `toml:"bot"`
+	Link        string `toml:"link"`
 }
 
 // NetworkDisconnectPayload signals peer disconnection
@@ -1061,13 +1062,6 @@ type CursorStatePayload struct {
 	ShieldActive bool      `toml:"shield_active,omitempty"`
 }
 
-// Record is the part of an owner's sync its player brings back to its Wraith, made
-// in the game run counts.
-func (p *CursorStatePayload) Record(run uint64) CursorRecord {
-	return CursorRecord{Charges: slices.Clone(p.WeaponCharges), Run: run, Energy: p.Energy, Heat: p.Heat,
-		HitPoints: p.HitPoints}
-}
-
 // CursorSpawnRequestPayload asks for a cursor entity
 // X and Y count from Origin; Auto overrides Slot with the lowest free index. A request
 // for a slot its participant's own Wraith holds takes the Wraith back, at its cell
@@ -1093,15 +1087,15 @@ type CursorSpawnRequestPayload struct {
 // the boot's request placed its cursor, on whatever map stands then
 func (p *CursorSpawnRequestPayload) SetOrigin(a MapAnchor) { p.Origin = a }
 
-// CursorRecord is what a player brings back to its Wraith of the game it left: the
-// energy, heat, health and loadout its cursor last synced there, and the game that
-// sync was made in (Stamp.Run). A reset starts another game, which takes none of it.
+// CursorRecord is what a player comes back to its Wraith with: the energy, heat, health
+// and loadout the last sync the session committed of its cursor held, and the game that
+// was in (Stamp.Run). A reset starts another game, which takes none of it.
 type CursorRecord struct {
-	Charges   []int  `toml:"charges" json:"charges,omitempty"`
-	Run       uint64 `toml:"run" json:"run"`
-	Energy    int64  `toml:"energy" json:"energy"`
-	Heat      int    `toml:"heat" json:"heat"`
-	HitPoints int    `toml:"hit_points" json:"hit_points"`
+	Charges   []int  `toml:"charges"`
+	Run       uint64 `toml:"run"`
+	Energy    int64  `toml:"energy"`
+	Heat      int    `toml:"heat"`
+	HitPoints int    `toml:"hit_points"`
 }
 
 // CursorArmRequestPayload sets heat, energy and the ember on the cursor this instance

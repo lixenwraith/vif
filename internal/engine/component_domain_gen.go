@@ -16,6 +16,7 @@ var componentDomains = map[ComponentBit]componentRule{
 	NuggetBit:       {"Nugget", core.DomainPlayer},
 	CursorBit:       {"Cursor", core.DomainShared},
 	WraithBit:       {"Wraith", core.DomainShared},
+	WraithStatsBit:  {"WraithStats", core.DomainShared},
 	WallBit:         {"Wall", core.DomainShared},
 	LootBit:         {"Loot", core.DomainPlayer},
 	GatewayBit:      {"Gateway", core.DomainShared},

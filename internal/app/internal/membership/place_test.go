@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -111,9 +110,6 @@ func (m *memoryPlaces) Release(name string) {
 // keptAt is the door they were taken at.
 const kept, keptAt = "the session", "host.example:7777"
 
-// noChain is a session that names no host.
-func noChain() network.SuccessionChain { return nil }
-
 // proved is the roster form of the keys a dial of the kind proves a door of kept, the
 // dial dropped once it has.
 func proved(k *PlaceKeeper, bot bool) []string {
@@ -183,44 +179,49 @@ func TestADialProvesTheKeysNoRunHoldsOfItsKind(t *testing.T) {
 	}
 }
 
-// TestAPlayerBringsBackWhatItLeftWith: a place keeps its run's syncs while the run
-// is in its session under it, and what the last one held once the run leaves.
-func TestAPlayerBringsBackWhatItLeftWith(t *testing.T) {
-	k := NewPlaceKeeper(nil)
-	p := placed(k, false, 1, kept)
-	left := event.CursorRecord{Energy: 500, Heat: 3, HitPoints: 61}
-	k.keep(p, event.CursorRecord{Energy: 100}, noChain)
-	k.keep(p, left, noChain)
-	k.release(p)
-	k.keep(p, event.CursorRecord{Energy: 9999}, noChain)
-	if p.Record == nil || p.Record.Energy != left.Energy || p.Record.HitPoints != left.HitPoints {
-		t.Fatalf("the place brings back %+v, want what the run left with, %+v", p.Record, left)
+// TestAPlaceIsWrittenAgainAsItsRunPlays: the age of a place's last write says when it was
+// last played, so the one a run holds is written again as its ticks close, an interval
+// apart, and no more once the run lets it go.
+func TestAPlaceIsWrittenAgainAsItsRunPlays(t *testing.T) {
+	t.Parallel()
+	store := newPlaces()
+	m := wraithWorld()()
+	m.places, m.wiring = NewPlaceKeeper(store), &Wiring{}
+	played := placed(m.places, false, 1, kept)
+	m.place.Store(played)
+	written := func() bool { // since another was, whose write is then the newest
+		person(m.places, 2)
+		m.tickClosed(1)
+		return store.user.order[len(store.user.order)-1] == played.name()
+	}
+	if first, again := written(), written(); !first || again {
+		t.Fatalf("the place is written on its run's first tick %t and on the next %t; want once an interval", first, again)
+	}
+	if played.stored = played.stored.Add(-parameter.PlaceStoreInterval); !written() {
+		t.Fatal("the place is not written again once the interval passed")
+	}
+	m.places.lend(played)
+	if played.stored = played.stored.Add(-parameter.PlaceStoreInterval); written() {
+		t.Fatal("a place its run let go is written as though it played on")
 	}
 }
 
-// TestAPlaceCarriedOnKeepsTheRecordItLeftWith: the key a place goes on under in its
-// run's next session starts from the record it left with, and what it plays there
-// is kept on that place alone, so the one it left brings back the record as it
-// stood. Only a place a run gave up is carried.
-func TestAPlaceCarriedOnKeepsTheRecordItLeftWith(t *testing.T) {
+// TestAPlaceCarriedOnGoesUnderAKeyOfItsOwn: a bot's place goes on in its run's next
+// session under a key of its own, the one it left under staying the left session's.
+// Only a place a run gave up is carried.
+func TestAPlaceCarriedOnGoesUnderAKeyOfItsOwn(t *testing.T) {
 	k := NewPlaceKeeper(nil)
 	left := placed(k, true, 1, kept)
-	k.keep(left, event.CursorRecord{Energy: 500, Charges: []int{2, 1}}, noChain)
 	if k.carry(left.id()) != nil {
 		t.Fatal("a place its run still holds was carried")
 	}
 	k.release(left)
 	carried := k.carry(left.id())
-	if carried == nil || carried.id() == left.id() || !carried.Bot || carried.Record == nil || carried.Record.Energy != 500 {
-		t.Fatalf("the place goes on under %+v; want a bot's key of its own over the record it left with", carried)
+	if carried == nil || carried.id() == left.id() || !carried.Bot {
+		t.Fatalf("the place goes on under %+v; want a bot's key of its own", carried)
 	}
-	carried.Record.Charges[0] = 8
-	if k.take(offerOf(carried), true) != carried {
-		t.Fatal("the place's offer did not hand the run the place it goes on under")
-	}
-	k.keep(carried, event.CursorRecord{Energy: 7}, noChain)
-	if left.Record.Energy != 500 || !slices.Equal(left.Record.Charges, []int{2, 1}) {
-		t.Fatalf("the place left brings back %+v, want the record it left with", *left.Record)
+	if k.take(offerOf(carried), true) != carried || left.held || !left.keptFor(kept) {
+		t.Fatal("the place's offer did not hand the run the place it goes on under, the one it left staying its session's")
 	}
 	if k.carry(network.NewKey().ID()) != nil {
 		t.Fatal("a place this process never held was carried")
@@ -228,20 +229,20 @@ func TestAPlaceCarriedOnKeepsTheRecordItLeftWith(t *testing.T) {
 }
 
 // TestAStoreKeepsItsPlacesAcrossARestart: a process's next one proves and takes
-// back what the store kept, the keys signing as they did, a document of another form
-// left out; the store keeps at most PlacesKept, the longest unwritten that no run
-// holds giving way.
+// back what the store kept, the keys signing as they did, a record an older build wrote
+// beside them passed over and a document of another form left out; the store keeps at
+// most PlacesKept, the longest unwritten that no run holds giving way.
 func TestAStoreKeepsItsPlacesAcrossARestart(t *testing.T) {
 	store := newPlaces()
 	k := NewPlaceKeeper(store)
 	bot := placed(k, true, 1, kept)
-	k.keep(bot, event.CursorRecord{Energy: 77}, noChain)
 	k.release(bot)
+	store.user.docs[bot.name()] = append([]byte(`{"record":{"run":1,"energy":77},`), store.user.docs[bot.name()][1:]...)
 	store.end()
 	reloaded := NewPlaceKeeper(store.process())
 	back := reloaded.take(offerOf(bot), true)
-	if got := proved(NewPlaceKeeper(store.process()), true); len(got) != 0 || back == nil || back.Record.Energy != 77 {
-		t.Fatalf("after a restart the store gives back %+v and another process proves %q; want the bot's place and record, held", back, got)
+	if got := proved(NewPlaceKeeper(store.process()), true); len(got) != 0 || back == nil {
+		t.Fatalf("after a restart the store gives back %+v and another process proves %q; want the bot's place, held", back, got)
 	}
 	nonce := network.NewNonce()
 	proof := back.Key.Prove(nonce, nil)
@@ -272,16 +273,12 @@ func TestAStoreKeepsItsPlacesAcrossARestart(t *testing.T) {
 
 // TestAPlaceOneProcessHoldsIsProvedByNoOther: a place stays with the process that
 // made or took it while that one runs, left or not, and no other proves or writes over
-// it; once that process ends, another of the user's proves it and takes it back with
-// what it left with.
+// it; once that process ends, another of the user's proves it and takes it back.
 func TestAPlaceOneProcessHoldsIsProvedByNoOther(t *testing.T) {
 	user := newPlaces()
 	host, guest := NewPlaceKeeper(user), NewPlaceKeeper(user.process())
-	own := placed(host, false, 0, kept)
-	left := placed(guest, false, 1, kept)
-	guest.keep(left, event.CursorRecord{Energy: 41}, noChain)
-	guest.release(left)
-	host.keep(own, event.CursorRecord{Energy: 9}, noChain)
+	placed(host, false, 0, kept)
+	left := person(guest, 1)
 	if got := proved(host, false); len(got) != 0 {
 		t.Fatalf("the host proves %q, a place another process holds", got)
 	}
@@ -294,8 +291,8 @@ func TestAPlaceOneProcessHoldsIsProvedByNoOther(t *testing.T) {
 	if got := proved(k, false); !slices.Equal(got, []string{left.id()}) {
 		t.Fatalf("once its process ended a new one proves %q; want the place it left, not the host's", got)
 	}
-	if p := k.take(offerOf(left), false); p == nil || p.Record == nil || p.Record.Energy != 41 {
-		t.Fatalf("the place taken back is %+v; want what it left with", p)
+	if p := k.take(offerOf(left), false); p == nil || p.id() != left.id() {
+		t.Fatalf("the place taken back is %+v; want the one left", p)
 	}
 	if got := proved(NewPlaceKeeper(user.process()), false); len(got) != 0 {
 		t.Fatalf("a third process proves %q, the place the second took", got)
@@ -419,7 +416,7 @@ func TestAPlaceIsNotProvedToAnotherHostUnasked(t *testing.T) {
 	gone := NewPlaceKeeper(user.process())
 	free := gone.issue(false, network.NewKey(), nil, 1, kept)
 	gone.joinedBy(free, "vifs://Site.example:7777/0123", "wss://listed.example/vif/ws/0123")
-	gone.keep(free, event.CursorRecord{}, func() network.SuccessionChain {
+	gone.keep(free, func() network.SuccessionChain {
 		return network.SuccessionChain{{ID: 2, Addr: "10.0.0.2:7001"}, {ID: 3, Door: "vifs://relay.example:7777/4567"}, {ID: 4, Addr: "no address"}}
 	})
 	gone.release(free)
@@ -534,18 +531,20 @@ func TestAPlaceIsLentForItsRedialAlone(t *testing.T) {
 
 // TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo: a fork goes on
 // under another name with its roster's keys, so the session a lent place is given
-// back in is the one this process's other places of the session it left are kept for.
+// back in is the one this process's other places of the session it left are kept for,
+// and not one another fork of that session gave back before.
 func TestASessionThatGivesAKeyItsPlaceBackTakesTheProcesssOthersToo(t *testing.T) {
-	const fork = "the fork"
+	const fork, other = "the fork", "another fork"
 	k := NewPlaceKeeper(nil)
 	own, bot := placed(k, false, 1, kept), placed(k, true, 2, kept)
-	elsewhere := placed(k, false, 3, "another session")
+	elsewhere := placed(k, false, 3, other)
+	elsewhere.Left = kept
 	k.release(bot)
 	k.release(elsewhere)
 	k.lend(own)
 	o := offerOf(own)
 	o.TermKeys = []string{fork}
-	if k.take(o, false) != own || own.Session != fork || bot.Session != fork || elsewhere.Session == fork {
+	if k.take(o, false) != own || own.Session != fork || bot.Session != fork || elsewhere.Session != other {
 		t.Fatalf("after the fork gave the place back the sessions are %q, %q and %q; want the bot's carried to the fork, the third left",
 			own.Session, bot.Session, elsewhere.Session)
 	}
@@ -601,10 +600,9 @@ func TestAnOfferGivesBackOnlyAPlaceItsDialProved(t *testing.T) {
 	}
 }
 
-// TestAForkLetsItsPlaceGo: what a fork plays is not what its player brings back, so
-// the place it was in its session under is let go as it stood, whether its loop
-// takes it into a session of its own or it plays on where it stood; the loop is
-// asked to take it on before the place goes.
+// TestAForkLetsItsPlaceGo: a fork is out of the session it was in, so the place it held
+// there is let go, whether its loop takes it into a session of its own or it plays on
+// where it stood; the loop is asked to take it on before the place goes.
 func TestAForkLetsItsPlaceGo(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []config.Mode{config.ModePlay, config.ModeHeadless} {

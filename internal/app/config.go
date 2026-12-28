@@ -244,7 +244,8 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.Notice, c.wiring.dialed, c.Membership.Bots, c.Play = next.Notice, nil, next.Bots, next.Play
 	c.wiring.membership.BotsCarried = c.wiring.membership.BotsCarried || next.Seated
 	c.Membership.JoinPlace = next.Place
-	c.Membership.Passphrase, c.wiring.membership.Door = next.Passphrase, next.Door
+	c.Membership.Passphrase, c.Membership.PhraseKeys = next.Passphrase, next.PhraseKeys
+	c.wiring.membership.Door, c.wiring.membership.KeepsGate = next.Door, next.KeepsGate
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
 	c.wiring.console, c.wiring.keys = next.Console, next.keys
 	if next.Fitted != (screen{}) { // a map fixed to fit keeps its size, whatever the screen is by now
@@ -282,7 +283,9 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 			solo.Notice = "Join failed: " + err.Error()
 			return *solo, nil
 		}
-		joined.DoorPin = next.DoorPin
+		if joined.DoorPin = next.DoorPin; next.JoinPhrase != "" {
+			joined.PhraseKeys = next.JoinKeys
+		}
 		if next.Watch {
 			// A viewer's run holds nothing of its own: the bots and the journal of the
 			// run it replaces end with that run
@@ -320,8 +323,8 @@ func (c *runConfig) keepSignIns() {
 }
 
 // Normalize is Config's, noting a size it supplied (geometryDefaulted), and gives a
-// run with none a place keeper and a sign-in keeper of its own, and a peer-link gate
-// its reach binds once built.
+// run with none a place keeper and a sign-in keeper of its own, a peer-link gate its
+// reach binds once built, and a phrase it was launched with somewhere to keep its keys.
 func (c *runConfig) Normalize() {
 	if c.wiring.membership.Places == nil {
 		c.wiring.membership.Places = membership.NewPlaceKeeper(c.Membership.PlaceStore)
@@ -331,6 +334,9 @@ func (c *runConfig) Normalize() {
 	}
 	if c.wiring.membership.SignIns == nil {
 		c.keepSignIns()
+	}
+	if c.Membership.Passphrase != "" && c.Membership.PhraseKeys == nil {
+		c.Membership.GivePhrase(c.Membership.Passphrase)
 	}
 	width, height := c.Width, c.Height
 	if c.Config.Normalize(); c.Width != width || c.Height != height {

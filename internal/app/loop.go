@@ -148,6 +148,8 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 // moments: it reports a host that is not there at once, which is what an operator dialing
 // by hand wants.
 func openRun(cfg runConfig, rejoin bool) (*App, error) {
+	// Once, so each dial proves its phrase with the keys the one before derived
+	cfg.Normalize()
 	deadline := time.Now().Add(parameter.SessionRejoinWindow) // [wall] a link bound
 	var pace network.Redial
 	for {
@@ -157,6 +159,7 @@ func openRun(cfg runConfig, rejoin bool) (*App, error) {
 		case err == nil:
 			return a, nil
 		case retry == network.RetryNever || !rejoin && retry != network.RetrySoon || !time.Now().Before(deadline):
+			cfg.Membership.ForgetKeys()
 			return nil, err
 		}
 		// A dial the run before handed over ends with the attempt that failed on it,
@@ -312,6 +315,9 @@ func (a *App) Loop() (*restartRequest, error) {
 		}
 		if a.membership.Leaving() {
 			a.membership.LeaveSession()
+			if away {
+				a.setAway(true) // the session left would not pause for them
+			}
 			continue // a replacement latched while it ran is taken first
 		}
 		a.scribe.ServeJournal()
@@ -673,8 +679,11 @@ func (a *App) joinAnew(err error, place JoinPlace) (*restartRequest, error) {
 		return nil, err
 	}
 	a.log.Info("session", "msg", "joining the session's new game", "join", link.Shown(a.cfg.Membership.JoinAddress))
-	return &restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true, Follow: a.cfg.Membership.Follow},
-		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots, Passphrase: a.cfg.Membership.Passphrase, Place: place}, nil
+	next := &restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true, Follow: a.cfg.Membership.Follow},
+		provided: a.cfg.Resources.Provided, Bots: a.cfg.Membership.Bots, Passphrase: a.cfg.Membership.Passphrase,
+		PhraseKeys: a.cfg.Membership.PhraseKeys, Place: place}
+	a.restart.Store(next) // for Close to read, which forgets the keys nobody takes up
+	return next, nil
 }
 
 // joinPressed reports whether ev is the press that seats a waiting join: one that

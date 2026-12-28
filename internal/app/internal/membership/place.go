@@ -9,16 +9,15 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // PlaceKeeper is what one process comes back to its sessions with: the key each of
-// its runs and seats holds its place under, and what its cursor held when it left.
-// Every run of the process and every seat it holds shares one; its store keeps the
-// places past the process, each held by the process that made or took it.
+// its runs and seats holds its place under; what the cursor there held is its session's
+// to keep. Every run of the process and every seat it holds shares one; its store keeps
+// the places past the process, each held by the process that made or took it.
 type PlaceKeeper struct {
 	mu     sync.Mutex
 	places []*place       // this process's, held in the store until forgotten, oldest first
@@ -35,20 +34,21 @@ type place struct {
 	Slot uint8       `json:"slot"`
 	// Session names the session the place is kept for, its first authority key as a
 	// door names it: a dial proves the place to that session's doors and no other's.
+	// Left is the one its relay left as it forked, which that door still names (leftSession).
 	Session string `json:"session,omitempty"`
+	Left    string `json:"left,omitempty"`
 	// Link is the link its run joined that session by (joinedLink), which tells a
 	// host's start screen whose game the place is in before anything is dialed.
 	Link string `json:"link,omitempty"`
 	// Hosts are the others that session was found at while its run was in it: where a
 	// listing led the dial, and each its chain named (foundAt).
-	Hosts  []string            `json:"hosts,omitempty"`
-	Record *event.CursorRecord `json:"record,omitempty"`
+	Hosts []string `json:"hosts,omitempty"`
 	// Pass is the admission the place's last seat gave it, shown at a door that
 	// names its session's first authority key (network.ChoosePass).
 	Pass   *network.Signed `json:"pass,omitempty"`
 	held   bool
 	lent   bool      // let go for its run's redial, which proves it whatever session the door names
-	stored time.Time // [wall] the last write a sync made
+	stored time.Time // [wall] the last write its run's play made (keep)
 }
 
 // placeHosts is how many hosts a place is kept at beside its link's: a chain's every
@@ -160,7 +160,9 @@ func (d *proving) doneLocked() {
 
 // keptFor reports whether p is a place of the session a door names; none is of a
 // session unnamed.
-func (p *place) keptFor(session string) bool { return session != "" && p.Session == session }
+func (p *place) keptFor(session string) bool {
+	return session != "" && (p.Session == session || p.Left == session)
+}
 
 // keptAt reports whether door is at the host p's run joined its session by, or at
 // another that session was found at: its key is shown elsewhere at its player's word
@@ -270,12 +272,12 @@ func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 	p.held, p.lent, p.Slot = true, false, entry.Slot
 	if s := sessionOf(o); s != "" && s != p.Session {
 		for _, q := range k.places {
-			if q != p && q.keptFor(p.Session) {
+			if q != p && q.Session == p.Session {
 				q.Session = s
 				k.storeLocked(q)
 			}
 		}
-		p.Session = s
+		p.Session, p.Left = s, p.Session
 	}
 	if s := passFor(o, p.Key); s != nil {
 		p.Pass = s
@@ -334,9 +336,8 @@ func passFor(o network.SessionOffer, key network.Key) *network.Signed {
 }
 
 // carry is the place a bot's seat goes on under in the session its run opens next: a
-// new key over the record the place left with, so the key it left under keeps that
-// record for a return to the session it left. Nil when no place a run gave up has
-// that key. It is kept for no session until that one is open (keepFor).
+// new key, as the one it left under stays the session's it left. Nil when no place a run
+// gave up has that key. It is kept for no session until that one is open (keepFor).
 func (k *PlaceKeeper) carry(key string) *place {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -345,11 +346,6 @@ func (k *PlaceKeeper) carry(key string) *place {
 		return nil
 	}
 	p := &place{Key: network.NewKey(), Bot: k.places[i].Bot, Slot: parameter.NoPlayerSlot, Link: k.places[i].Link}
-	if r := k.places[i].Record; r != nil {
-		record := *r
-		record.Charges = slices.Clone(r.Charges)
-		p.Record = &record
-	}
 	k.addLocked(p)
 	return p
 }
@@ -407,26 +403,21 @@ func (k *PlaceKeeper) trimLocked() {
 	}
 }
 
-// keep records the cursor a held place's run plays as its last sync sent it, which is
-// what the player brings back should it leave, and as it stores it the hosts its
-// session's chain names.
-func (k *PlaceKeeper) keep(p *place, r event.CursorRecord, chain func() network.SuccessionChain) {
+// keep writes a held place as its run plays on, PlaceStoreInterval apart, with the hosts
+// its session's chain names by then, which a process started again offers its key at. The
+// write's age is what a page reads of when the place was last played (web/vif.js keptHere).
+func (k *PlaceKeeper) keep(p *place, chain func() network.SuccessionChain) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if !p.held {
-		return
-	}
-	p.Record = &r
-	if now := time.Now(); now.Sub(p.stored) >= parameter.PlaceStoreInterval { // [wall] see PlaceStoreInterval
+	if now := time.Now(); p.held && now.Sub(p.stored) >= parameter.PlaceStoreInterval { // [wall] see PlaceStoreInterval
 		p.stored = now
 		p.foundIn(chain())
 		k.storeLocked(p)
 	}
 }
 
-// release gives a place up once its run is out of the session, its record as it was
-// then: what the run plays afterwards, alone or elsewhere, is not what it brings back.
-// The process keeps it until it forgets it or ends.
+// release gives a place up once its run is out of the session. The process keeps it
+// until it forgets it or ends.
 func (k *PlaceKeeper) release(p *place) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -462,8 +453,8 @@ func (k *PlaceKeeper) found(p *place, chain network.SuccessionChain) {
 	p.foundIn(chain)
 }
 
-// hold takes a place back for the run that let it go to redial its host, its record
-// as it was: false once a dial took it or newer places pushed it out.
+// hold takes a place back for the run that let it go to redial its host: false once a
+// dial took it or newer places pushed it out.
 func (k *PlaceKeeper) hold(p *place) bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()

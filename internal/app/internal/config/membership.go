@@ -5,7 +5,9 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -67,7 +69,7 @@ type Membership struct {
 	// RelayAddress is where a joined run admits participants that cannot reach the
 	// host, carrying their artifacts on its own link: an address to bind, or, with the
 	// vif:// or vifs:// scheme kept, a router to publish the door through
-	// (RelayRouter). Empty relays only its bots.
+	// (RelayRouter). Empty relays only its bots; a run in no session keeps it for its next.
 	RelayAddress string
 
 	// Migrate lets a session this run opens move to a guest that allowed it when
@@ -103,13 +105,18 @@ type Membership struct {
 	// join the session the run is in, and a run in none opens one with no listener.
 	Bots []string
 
-	// Passphrase is what this run's own doors take, -passphrase or :host's, derived
-	// once into the credential every door serves, and what its dials show a door that
-	// asks for one. Empty opens its doors and shows none. PassphraseForJoin says it was
+	// Passphrase is what the doors of a session this run opens take, -passphrase or
+	// :host's, derived once into the credential every door serves, and what its dials show
+	// a door that asks for one; empty opens them and shows none. PassphraseForJoin says it was
 	// given for the session JoinAddress names, with -join or :join, whose door must
 	// prove it holds it (network.Config.PassphraseForJoin).
 	Passphrase        string
 	PassphraseForJoin bool
+
+	// PhraseKeys keeps what Passphrase derived for the dials that showed it, and goes
+	// where it goes: a phrase is given with GivePhrase, which starts its own
+	// (network.Config.PhraseKeys), or taken on by a run built next with both.
+	PhraseKeys *auth.KeyCache
 
 	// TicketKeys are the router's public keys a dedicated host's doors take the site's
 	// tickets under (-admit ticket), in place of a bare key; none admits keys as any
@@ -130,6 +137,20 @@ type Membership struct {
 	// its life, a document a door under its name, as PlaceStore keeps places, so a host
 	// restarted within its router's window resumes the game's link; nil keeps none.
 	DoorStore PlaceStore
+}
+
+// GivePhrase has s's doors take phrase and its dials show it, no key derived of it yet;
+// "" opens the doors and has the dials show none.
+func (s *Membership) GivePhrase(phrase string) {
+	s.Passphrase, s.PhraseKeys = phrase, network.NewPhraseKeys()
+}
+
+// ForgetKeys clears what s's phrase derived: nobody dials under it again, or one who
+// does derives anew.
+func (s *Membership) ForgetKeys() {
+	if s.PhraseKeys != nil {
+		s.PhraseKeys.Clear()
+	}
 }
 
 // PlaceStore keeps a process's places past the process, a document a place under its

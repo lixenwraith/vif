@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -28,7 +29,20 @@ type doorRouter struct {
 	addr   string
 	hub    *TunnelHub
 	open   time.Duration
-	leaves [][]byte // what it says a dial's route shows it
+	leaves [][]byte   // what it says a dial's route shows it
+	unread sync.Mutex // held, it reads nothing its doors' runs send
+}
+
+// heldRead is a control connection of a router that reads nothing while unread is held.
+type heldRead struct {
+	net.Conn
+	unread *sync.Mutex
+}
+
+func (c heldRead) Read(p []byte) (int, error) {
+	c.unread.Lock()
+	c.unread.Unlock()
+	return c.Conn.Read(p)
 }
 
 func startDoorRouter(t *testing.T, max int) *doorRouter {
@@ -62,7 +76,7 @@ func (r *doorRouter) place(conn net.Conn) {
 	case MsgSessionPublish:
 		var req PublishRequest
 		_ = json.Unmarshal(first.Payload, &req)
-		if d, err := r.hub.Publish(conn, "", req); err == nil {
+		if d, err := r.hub.Publish(heldRead{conn, &r.unread}, "", req); err == nil {
 			r.hub.Serve(d)
 		}
 	case MsgSessionRoute:
@@ -455,7 +469,7 @@ func TestAResumeTurnsNoRelaysDoorIntoAGame(t *testing.T) {
 		}
 	}
 	live, lost, dropped := publish(PublishRequest{}), publish(PublishRequest{}), publish(PublishRequest{})
-	hub.remove(lost)
+	hub.remove(lost, false)
 	hub.Drop(dropped.id, "")
 	refused("a relay's live door", live, live.resume, ErrNoDoorToResume)
 	refused("a relay's lost door", lost, lost.resume, ErrNoDoorToResume)
@@ -471,7 +485,7 @@ func TestAResumeTurnsNoRelaysDoorIntoAGame(t *testing.T) {
 		t.Fatalf("the relay resumed its lost door as %q, want %q", back.id, lost.id)
 	}
 	hosted := publish(PublishRequest{Game: game})
-	hub.remove(hosted)
+	hub.remove(hosted, false)
 	if back := publish(PublishRequest{ID: hosted.id, Resume: hosted.resume, Game: game}); back.id != hosted.id {
 		t.Fatalf("a game resumed its own name as %q, want %q", back.id, hosted.id)
 	}
@@ -566,7 +580,7 @@ func TestAnAddressPublishesAsManyDoorsAsItMay(t *testing.T) {
 	if _, err := publish("10.0.0.2"); err != nil {
 		t.Fatalf("another address: %v", err)
 	}
-	hub.remove(doors[0])
+	hub.remove(doors[0], false)
 	if _, err := publish("10.0.0.1"); err != nil {
 		t.Fatalf("after one of its doors went: %v", err)
 	}
@@ -745,25 +759,142 @@ func TestARunTakesItsDoorsLinksAsAddresses(t *testing.T) {
 	}
 }
 
-// TestADoorItsRunEndedKeepsNoName: a run that ends its door has it forgotten at once,
-// its game listed no longer, and its name resumed by nobody.
+// TestADoorItsRunEndedKeepsNoName: a door its run ends is closed by its router, so by
+// the time its run is over its name is resumed by nobody and its game listed no longer;
+// and each guest reads the last its stream was sent, on its way as the door ended behind
+// more than the connection holds, whatever the guest was still sending.
 func TestADoorItsRunEndedKeepsNoName(t *testing.T) {
 	t.Parallel()
 	r := startDoorRouter(t, 2)
-	tunnel := &DoorTunnel{Router: r.addr, Public: true, Game: func() GameState { return GameState{Phase: "waiting"} }}
+	tunnel := &DoorTunnel{Router: r.addr, Public: true, Game: func() GameState { return GameState{Phase: "waiting"} },
+		Dial: func(addr string) (net.Conn, error) {
+			conn, err := net.Dial("tcp", addr)
+			if err == nil {
+				_ = conn.(*net.TCPConn).SetWriteBuffer(1 << 20) // the goodbyes, which the router reads late
+			}
+			return conn, err
+		}}
 	ctx, cancel := context.WithCancel(t.Context())
-	published := make(chan string, 1)
-	go tunnel.Run(ctx, func(door string) { published <- door }, nil, nil)
+	defer cancel()
+	published, taken := make(chan string, 1), make(chan net.Conn, 1)
+	over := pending(func() error {
+		return tunnel.Run(ctx, func(door string) { published <- door }, func(conn net.Conn) { taken <- conn }, nil)
+	})
 	<-published
 	held := tunnel.Held()
+	var guests, links []net.Conn
+	for range 4 {
+		guest, _ := dialDoor(t, r.addr, held.ID)
+		defer guest.Close()
+		back := <-taken
+		if _, err := ReadSessionRoute(back); err != nil {
+			t.Fatal(err)
+		}
+		guests, links = append(guests, guest), append(links, back)
+	}
+	r.unread.Lock()
 	tunnel.End()
 	cancel()
-	eventually(t, "the ended door gone", func() bool { return !r.hub.Has(held.ID) && len(r.hub.Games()) == 0 })
+	time.Sleep(50 * time.Millisecond) // [wall] a door that did not wait for its streams is over by now
+	goodbye := bytes.Repeat([]byte("goodbye."), parameter.NetworkTunnelStreamWindow/8)
+	for i, back := range links {
+		_, err := back.Write(goodbye)
+		_ = back.Close()
+		if _, sent := guests[i].Write([]byte("still playing")); err != nil || sent != nil {
+			r.unread.Unlock()
+			t.Fatalf("the run's goodbye to guest %d ended %v, and the guest's own bytes %v", i, err, sent)
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // [wall] a close that did not wait for the router is made by now
+	r.unread.Unlock()
+	for i, guest := range guests {
+		_ = guest.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if got, err := io.ReadAll(guest); err != nil || !bytes.Equal(got, goodbye) {
+			t.Errorf("guest %d read %d bytes of the run's goodbye, %v; want its %d", i, len(got), err, len(goodbye))
+		}
+	}
+	if err := within(t, "the run that ended its door", over); err != nil {
+		t.Fatal(err)
+	}
+	if r.hub.Has(held.ID) || len(r.hub.Games()) != 0 || r.hub.Number(held.ID) != 0 {
+		t.Fatal("the router kept the name of a door its run ended")
+	}
+}
+
+// TestAStreamOpenAsItsDoorEndsIsReadToItsEnd: what a run sent on a stream it never
+// closed is read whole by the router's end of it, and then the end, though the door
+// ended behind it before any of it was read.
+func TestAStreamOpenAsItsDoorEndsIsReadToItsEnd(t *testing.T) {
+	t.Parallel()
+	r := startDoorRouter(t, 1)
+	control, ans := publishByHand(t, r.addr, PublishRequest{Session: "match"})
 	r.hub.mu.Lock()
-	_, kept := r.hub.lost[held.ID]
+	door := r.hub.doors[ans.ID].mux
 	r.hub.mu.Unlock()
-	if kept {
-		t.Fatal("the router kept the name of a door its run ended, for a resume")
+	run := rawPeer{t, control}
+	s := run.take(door)
+	run.send(MsgTunnelData, s.id, []byte("goodbye")...)
+	_ = link.NewMessage(MsgTunnelEnd, nil).Encode(control)
+	<-door.done
+	if got, err := io.ReadAll(s); err != nil || string(got) != "goodbye" {
+		t.Fatalf("the router's end read %q, %v; want what the run sent, then its end", got, err)
+	}
+}
+
+// TestAnEndedDoorWaitsForItsRouterWithinItsBound: a run whose router answers nothing is
+// over at once as its context ends, and where it ended its door NetworkTunnelEndWait
+// later, though that router reads nothing; one that reads is told of the end, though a
+// stream nobody closed stands. Meanwhile the run takes no stream more.
+func TestAnEndedDoorWaitsForItsRouterWithinItsBound(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		ended, stream, read bool
+		want                time.Duration
+	}{{false, true, true, 0}, {true, false, true, parameter.NetworkTunnelEndWait},
+		{true, true, true, parameter.NetworkTunnelEndWait}, {true, false, false, parameter.NetworkTunnelEndWait}} {
+		synctest.Test(t, func(t *testing.T) {
+			near, router := net.Pipe()
+			defer router.Close()
+			tunnel := &DoorTunnel{Dial: func(string) (net.Conn, error) { return near, nil }}
+			ctx, cancel := context.WithCancel(t.Context())
+			var taken, told atomic.Int32
+			over := pending(func() error { return tunnel.Run(ctx, nil, func(net.Conn) { taken.Add(1) }, nil) })
+			_, _ = link.DecodeWithin(router, MaxTunnelFrame)
+			body, _ := json.Marshal(Published{ID: "0123456789abcdef", Link: "vif://router.example:7777/0123456789abcdef"})
+			_ = link.NewMessage(MsgSessionPublished, body).Encode(router)
+			if tt.stream {
+				rawPeer{t, router}.send(MsgTunnelOpen, 1)
+			}
+			if tt.read { // and answered nothing
+				go func() {
+					for msg, err := link.Decode(router); err == nil; msg, err = link.Decode(router) {
+						if msg.Type == MsgTunnelEnd {
+							told.Add(1)
+						}
+					}
+				}()
+			}
+			synctest.Wait()
+			began := time.Now()
+			if tt.ended {
+				tunnel.End()
+			}
+			cancel()
+			synctest.Wait()
+			if held := taken.Load(); tt.ended && tt.read {
+				rawPeer{t, router}.send(MsgTunnelOpen, 2)
+				if synctest.Wait(); taken.Load() != held {
+					t.Error("a run that ended its door took a stream opened on it since")
+				}
+			}
+			if err := <-over; err != nil || time.Since(began) != tt.want {
+				t.Errorf("with its door ended %t, a stream open %t and its router reading %t the run was over %v later, %v; want %v",
+					tt.ended, tt.stream, tt.read, time.Since(began), err, tt.want)
+			}
+			if synctest.Wait(); (told.Load() == 1) != (tt.ended && tt.read) {
+				t.Errorf("with its door ended %t and a stream open %t the router was told %d times", tt.ended, tt.stream, told.Load())
+			}
+		})
 	}
 }
 
@@ -959,9 +1090,8 @@ func TestRoutedGamesAreListedAPageAtATimeTheOldestFirst(t *testing.T) {
 	if !slices.Equal(ticks(first), []uint64{1, 3}) || !more {
 		t.Fatalf("the first page of two holds %v, more %t", ticks(first), more)
 	}
-	public[2].ended = true
-	hub.remove(public[2]) // tick 5 ends
-	hub.remove(public[3]) // tick 6's host goes away
+	hub.remove(public[2], true)  // tick 5 ends
+	hub.remove(public[3], false) // tick 6's host goes away
 	rest, more := hub.GamesAfter(first[1].Place, 8)
 	if !slices.Equal(ticks(rest), []uint64{6, 7}) || more || rest[0].Away.IsZero() || !rest[1].Away.IsZero() {
 		t.Fatalf("the page after it holds %v, more %t, away %v", ticks(rest), more, rest[0].Away)
@@ -980,7 +1110,7 @@ func TestARunTurnedAwayByAFullHubKeepsItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hub.remove(away)
+	hub.remove(away, false)
 	other, err := publishTo(t, hub, "", PublishRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -990,8 +1120,7 @@ func TestARunTurnedAwayByAFullHubKeepsItsName(t *testing.T) {
 	if _, err := publishTo(t, hub, "", resume); !errors.As(err, &refused) || refused.Code != RefusalFull {
 		t.Fatalf("a resume into a full hub: %v", err)
 	}
-	other.ended = true
-	hub.remove(other)
+	hub.remove(other, true)
 	if back, err := publishTo(t, hub, "", resume); err != nil || back.id != away.id {
 		t.Fatalf("the resume once a door had gone: %v", err)
 	}
@@ -1008,7 +1137,7 @@ func TestAHubKeepsNoMoreLostNamesThanItsLeast(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hub.remove(d)
+		hub.remove(d, false)
 		lost = append(lost, d)
 	}
 	if n := len(hub.lost); n != lostKept {
@@ -1039,7 +1168,7 @@ func TestAnAddressAgesOutItsOwnLostNamesFirst(t *testing.T) {
 			}
 			return d
 		}
-		lose := func(from string) *PublishedDoor { d := publish(from); hub.remove(d); return d }
+		lose := func(from string) *PublishedDoor { d := publish(from); hub.remove(d, false); return d }
 		drop := func(d *PublishedDoor) *PublishedDoor { hub.Drop(d.id, ""); return d }
 		kept := func(what string, d *PublishedDoor, want bool) {
 			t.Helper()

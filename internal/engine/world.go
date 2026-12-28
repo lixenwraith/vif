@@ -767,6 +767,8 @@ type SessionState struct {
 	Superseding bool
 	// Bot: a bot plays this run, so the cursor it boots for itself is a bot's.
 	Bot bool
+	// Link is what the port's links read (LinkState), for a replay's badge alone.
+	Link string
 }
 
 // Pausable reports whether this instance may pause: a solo run, or an authority
@@ -844,8 +846,8 @@ func (w *World) LatchSession() {
 	if r := w.Resources.Network; r != nil && r.Port != nil {
 		s.Participant, s.Authority = r.ParticipantID, r.Authority.Load()
 		s.Live = r.Port.IsRunning() && r.Port.PeerCount() > 0
-		s.Peers = uint32(r.Port.PeerCount())
 		s.SeatsOnly = s.Live && s.Coordinator() && r.SeatsOnly != nil && r.SeatsOnly()
+		s.Peers, s.Link = uint32(r.Port.PeerCount()), LinkState(r.Port, s.SeatsOnly)
 		s.Superseding = r.Superseding.Load()
 	}
 	if s == w.Session() {
@@ -855,7 +857,7 @@ func (w *World) LatchSession() {
 	if w.Resources.Event != nil && w.Resources.Event.Queue != nil {
 		w.Resources.Event.Queue.Note(event.GameEvent{
 			Type: event.EventSessionState, Payload: &event.SessionStatePayload{Live: s.Live, Participant: s.Participant,
-				Authority: s.Authority, SeatsOnly: s.SeatsOnly, Peers: s.Peers, Superseding: s.Superseding, Bot: s.Bot},
+				Authority: s.Authority, SeatsOnly: s.SeatsOnly, Peers: s.Peers, Superseding: s.Superseding, Bot: s.Bot, Link: s.Link},
 			Origin: event.OriginSession, Domain: core.DomainPlayer,
 		})
 	}
@@ -944,7 +946,7 @@ func (w *World) recordEvent(rec event.JournalRecord, payload any) (event.GameEve
 		}
 	case *event.SessionStatePayload:
 		w.latch(SessionState{Live: p.Live, Participant: p.Participant, Authority: p.Authority,
-			SeatsOnly: p.SeatsOnly, Peers: p.Peers, Superseding: p.Superseding, Bot: p.Bot})
+			SeatsOnly: p.SeatsOnly, Peers: p.Peers, Superseding: p.Superseding, Bot: p.Bot, Link: p.Link})
 		return event.GameEvent{}, false
 	}
 	return event.GameEvent{
@@ -1159,6 +1161,38 @@ func (w *World) ResolveOwnedCursor(e core.Entity) core.Entity {
 		return 0
 	}
 	return e
+}
+
+// CursorStats is what e's cells hold of its owner's last committed sync (D-13), false
+// where it has none, off the map or turned Wraith. Caller MUST hold updateMutex.
+func (w *World) CursorStats(e core.Entity) (component.WraithStatsComponent, bool) {
+	energy, ok := w.Components.Energy.GetComponent(e)
+	if !ok {
+		return component.WraithStatsComponent{}, false
+	}
+	heat, _ := w.Components.Heat.GetComponent(e)
+	combat, _ := w.Components.Combat.GetComponent(e)
+	weapon, _ := w.Components.Weapon.GetComponent(e)
+	return component.WraithStatsComponent{Run: w.Resources.Event.Queue.Stamp().Run, Energy: energy.Current,
+		Heat: heat.Current, HitPoints: combat.HitPoints, Charges: weapon.Charges}, true
+}
+
+// CursorRecord is what the session holds of participant's cursor on slot, for its
+// arrival to bring back: what its Wraith kept, else its cells, where its departure is
+// still to apply or a repair brought the Wraith alone. Nil for a newcomer and for a
+// cursor that held nothing. Caller MUST hold updateMutex.
+func (w *World) CursorRecord(participant uint32, slot uint8) *event.CursorRecord {
+	e := w.Resources.Player.Slot(slot)
+	if c, ok := w.Components.Cursor.GetComponent(e); !ok || c.PeerID != participant {
+		return nil
+	}
+	held, ok := w.Components.WraithStats.GetComponent(e)
+	if !ok {
+		if held, ok = w.CursorStats(e); !ok {
+			return nil
+		}
+	}
+	return &event.CursorRecord{Charges: held.Charges[:], Run: held.Run, Energy: held.Energy, Heat: held.Heat, HitPoints: held.HitPoints}
 }
 
 // LocalCursor includes this owner's predicted cell; Shared systems use stored positions.

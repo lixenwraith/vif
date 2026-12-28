@@ -33,8 +33,9 @@ type mux struct {
 
 	mu      sync.Mutex
 	streams map[uint32]*muxStream
-	last    uint32 // the highest id opened: ids rise, and none is used twice
-	err     error  // why the connection ended
+	last    uint32        // the highest id opened: ids rise, and none is used twice
+	err     error         // why the connection ended
+	empty   chan struct{} // set as it takes no more streams, closed once it holds none (finish)
 
 	owed chan owed     // what the reader owes its peer, which settle writes
 	done chan struct{} // closed as the connection ends
@@ -189,9 +190,9 @@ func (m *mux) take(msg *link.Message, control func(*link.Message) error, taken f
 }
 
 // opened takes the stream the peer opened under id, at a run's end alone, and hands
-// it to taken once the peer is told; past the most a door carries it is reset
-// instead. An id that does not rise is no stream's, which ends the connection, as leaves
-// of another form do.
+// it to taken once the peer is told; past the most a door carries, or in one its run
+// ended (finish), it is reset instead. An id that does not rise is no stream's, which
+// ends the connection, as leaves of another form do.
 func (m *mux) opened(id uint32, leaves []byte, taken func(net.Conn)) error {
 	if taken == nil {
 		return nil
@@ -204,7 +205,7 @@ func (m *mux) opened(id uint32, leaves []byte, taken func(net.Conn)) error {
 	}
 	m.last = id
 	var s *muxStream
-	if m.err == nil && len(m.streams) < parameter.NetworkTunnelStreams {
+	if m.err == nil && m.empty == nil && len(m.streams) < parameter.NetworkTunnelStreams {
 		s = m.addLocked(id)
 		s.accepted, s.leaves = true, shown
 	}
@@ -275,12 +276,27 @@ func (m *mux) addLocked(id uint32) *muxStream {
 // forget frees a stream's place: its frames are dropped from here.
 func (m *mux) forget(id uint32) {
 	m.mu.Lock()
-	delete(m.streams, id)
-	m.mu.Unlock()
+	defer m.mu.Unlock()
+	held := len(m.streams)
+	if delete(m.streams, id); m.empty != nil && held == 1 && len(m.streams) == 0 {
+		close(m.empty)
+	}
+}
+
+// finish has a run's end take no more streams; what it returns is closed once it
+// holds none.
+func (m *mux) finish() <-chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.empty = make(chan struct{}); len(m.streams) == 0 {
+		close(m.empty)
+	}
+	return m.empty
 }
 
 // fail ends the connection for cause, or for the first that ended it, which it
-// returns: every stream on it fails at once and is forgotten.
+// returns: every stream on it fails at once and is forgotten. In a door its run ended
+// each ends as the run's own close ends it, what it was sent still read.
 func (m *mux) fail(cause error) error {
 	m.mu.Lock()
 	if m.err != nil {
@@ -294,6 +310,10 @@ func (m *mux) fail(cause error) error {
 	m.mu.Unlock()
 	_ = m.conn.Close()
 	for _, s := range streams {
+		if cause == errDoorEnded {
+			s.took(MsgTunnelClose, nil)
+			continue
+		}
 		s.mu.Lock()
 		s.failLocked(errControlEnded)
 		s.mu.Unlock()

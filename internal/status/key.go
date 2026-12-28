@@ -121,7 +121,7 @@ func splitKey(key string) (group, name, playerSlot string) {
 		// this instance is a local fork of it rather than part of it, and whom its
 		// authority evicted or shed.
 		case name == "term", name == "authority", name == "migrations",
-			name == "fork", name == "host_lost", name == "migrating",
+			name == "fork", name == "host_lost", name == "relay_lost", name == "migrating",
 			name == "term_refused", name == "term_stale", name == "handoff_bytes",
 			name == "evicted", name == "shed":
 			return "network.authority", name, ""

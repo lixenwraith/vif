@@ -395,18 +395,19 @@ func (p *SocketPort) PeerCount() int { return p.transport.PeerCount() }
 func (p *SocketPort) IsRunning() bool { return p.transport.IsRunning() }
 
 // ConnectionState distinguishes initial wait from a lost established peer, and both
-// from a host nobody can dial, which waits for nobody.
-func (p *SocketPort) ConnectionState() ConnState {
+// from a host nobody can dial, which waits for nobody. ownOnly says every peer is on a
+// stream of this process's own, so the port waits as one that never had any.
+func (p *SocketPort) ConnectionState(ownOnly bool) ConnState {
 	if !p.IsRunning() {
 		return StateDisconnected
 	}
-	if p.PeerCount() > 0 {
+	if p.PeerCount() > 0 && !ownOnly {
 		return StateConnected
 	}
 	if p.unreachable() {
 		return StateIdle
 	}
-	if p.ever.Load() {
+	if p.ever.Load() && !ownOnly {
 		return StateDisconnected
 	}
 	return StateConnecting

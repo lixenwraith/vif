@@ -18,64 +18,65 @@ const (
 	NuggetBit       ComponentBit = 2
 	CursorBit       ComponentBit = 3
 	WraithBit       ComponentBit = 4
-	ProtectionBit   ComponentBit = 5
-	KineticBit      ComponentBit = 6
-	WallBit         ComponentBit = 7
-	LootBit         ComponentBit = 8
-	GatewayBit      ComponentBit = 9
-	EnergyBit       ComponentBit = 10
-	HeatBit         ComponentBit = 11
-	ShieldBit       ComponentBit = 12
-	BoostBit        ComponentBit = 13
-	WeaponBit       ComponentBit = 14
-	OrbBit          ComponentBit = 15
-	PingBit         ComponentBit = 16
-	CursorViewBit   ComponentBit = 17
-	ParticleBit     ComponentBit = 18
-	TracerBit       ComponentBit = 19
-	NavigationBit   ComponentBit = 20
-	CombatBit       ComponentBit = 21
-	GenotypeBit     ComponentBit = 22
-	LightningBit    ComponentBit = 23
-	MissileBit      ComponentBit = 24
-	MountBit        ComponentBit = 25
-	RayBit          ComponentBit = 26
-	PulseBit        ComponentBit = 27
-	SpiritBit       ComponentBit = 28
-	ChainBit        ComponentBit = 29
-	MaterializeBit  ComponentBit = 30
-	TargetBit       ComponentBit = 31
-	TargetAnchorBit ComponentBit = 32
-	DrainBit        ComponentBit = 33
-	QuasarBit       ComponentBit = 34
-	SwarmBit        ComponentBit = 35
-	StormBit        ComponentBit = 36
-	StormCircleBit  ComponentBit = 37
-	BulletBit       ComponentBit = 38
-	PylonBit        ComponentBit = 39
-	SnakeBit        ComponentBit = 40
-	SnakeHeadBit    ComponentBit = 41
-	SnakeBodyBit    ComponentBit = 42
-	SnakeMemberBit  ComponentBit = 43
-	EyeBit          ComponentBit = 44
-	TowerBit        ComponentBit = 45
-	SquareBit       ComponentBit = 46
-	KrakenBit       ComponentBit = 47
-	DevourerBit     ComponentBit = 48
-	DevourerGutBit  ComponentBit = 49
-	BehaviorBit     ComponentBit = 50
-	HeaderBit       ComponentBit = 51
-	MemberBit       ComponentBit = 52
-	GoldBit         ComponentBit = 53
-	FlashBit        ComponentBit = 54
-	FadeoutBit      ComponentBit = 55
-	SplashBit       ComponentBit = 56
-	VisionBit       ComponentBit = 57
-	MarkerBit       ComponentBit = 58
-	ButtonBit       ComponentBit = 59
-	DeathBit        ComponentBit = 60
-	TimerBit        ComponentBit = 61
-	PositionBit     ComponentBit = 62 // the position store's
+	WraithStatsBit  ComponentBit = 5
+	ProtectionBit   ComponentBit = 6
+	KineticBit      ComponentBit = 7
+	WallBit         ComponentBit = 8
+	LootBit         ComponentBit = 9
+	GatewayBit      ComponentBit = 10
+	EnergyBit       ComponentBit = 11
+	HeatBit         ComponentBit = 12
+	ShieldBit       ComponentBit = 13
+	BoostBit        ComponentBit = 14
+	WeaponBit       ComponentBit = 15
+	OrbBit          ComponentBit = 16
+	PingBit         ComponentBit = 17
+	CursorViewBit   ComponentBit = 18
+	ParticleBit     ComponentBit = 19
+	TracerBit       ComponentBit = 20
+	NavigationBit   ComponentBit = 21
+	CombatBit       ComponentBit = 22
+	GenotypeBit     ComponentBit = 23
+	LightningBit    ComponentBit = 24
+	MissileBit      ComponentBit = 25
+	MountBit        ComponentBit = 26
+	RayBit          ComponentBit = 27
+	PulseBit        ComponentBit = 28
+	SpiritBit       ComponentBit = 29
+	ChainBit        ComponentBit = 30
+	MaterializeBit  ComponentBit = 31
+	TargetBit       ComponentBit = 32
+	TargetAnchorBit ComponentBit = 33
+	DrainBit        ComponentBit = 34
+	QuasarBit       ComponentBit = 35
+	SwarmBit        ComponentBit = 36
+	StormBit        ComponentBit = 37
+	StormCircleBit  ComponentBit = 38
+	BulletBit       ComponentBit = 39
+	PylonBit        ComponentBit = 40
+	SnakeBit        ComponentBit = 41
+	SnakeHeadBit    ComponentBit = 42
+	SnakeBodyBit    ComponentBit = 43
+	SnakeMemberBit  ComponentBit = 44
+	EyeBit          ComponentBit = 45
+	TowerBit        ComponentBit = 46
+	SquareBit       ComponentBit = 47
+	KrakenBit       ComponentBit = 48
+	DevourerBit     ComponentBit = 49
+	DevourerGutBit  ComponentBit = 50
+	BehaviorBit     ComponentBit = 51
+	HeaderBit       ComponentBit = 52
+	MemberBit       ComponentBit = 53
+	GoldBit         ComponentBit = 54
+	FlashBit        ComponentBit = 55
+	FadeoutBit      ComponentBit = 56
+	SplashBit       ComponentBit = 57
+	VisionBit       ComponentBit = 58
+	MarkerBit       ComponentBit = 59
+	ButtonBit       ComponentBit = 60
+	DeathBit        ComponentBit = 61
+	TimerBit        ComponentBit = 62
+	PositionBit     ComponentBit = 63 // the position store's
 )
 
 // Component provides typed component store pointers
@@ -86,6 +87,7 @@ type Component struct {
 	Nugget       *Store[component.NuggetComponent]
 	Cursor       *Store[component.CursorComponent]
 	Wraith       *Store[component.WraithComponent]
+	WraithStats  *Store[component.WraithStatsComponent]
 	Protection   *Store[component.ProtectionComponent]
 	Kinetic      *Store[component.KineticComponent]
 	Wall         *Store[component.WallComponent]
@@ -153,6 +155,7 @@ func initComponents(w *World) {
 	w.Components.Nugget = NewStore[component.NuggetComponent](w, NuggetBit)
 	w.Components.Cursor = NewStore[component.CursorComponent](w, CursorBit)
 	w.Components.Wraith = NewStore[component.WraithComponent](w, WraithBit)
+	w.Components.WraithStats = NewStore[component.WraithStatsComponent](w, WraithStatsBit)
 	w.Components.Protection = NewStore[component.ProtectionComponent](w, ProtectionBit)
 	w.Components.Kinetic = NewStore[component.KineticComponent](w, KineticBit)
 	w.Components.Wall = NewStore[component.WallComponent](w, WallBit)
@@ -235,6 +238,9 @@ func (w *World) removeEntity(e core.Entity) {
 		}
 		if m&(1<<(WraithBit&63)) != 0 {
 			w.Components.Wraith.RemoveEntity(e, true)
+		}
+		if m&(1<<(WraithStatsBit&63)) != 0 {
+			w.Components.WraithStats.RemoveEntity(e, true)
 		}
 		if m&(1<<(ProtectionBit&63)) != 0 {
 			w.Components.Protection.RemoveEntity(e, true)
@@ -439,6 +445,9 @@ func (w *World) removeEntitiesBatch(entities []core.Entity) {
 		if u&(1<<(WraithBit&63)) != 0 {
 			w.Components.Wraith.RemoveBatch(entities, true)
 		}
+		if u&(1<<(WraithStatsBit&63)) != 0 {
+			w.Components.WraithStats.RemoveBatch(entities, true)
+		}
 		if u&(1<<(ProtectionBit&63)) != 0 {
 			w.Components.Protection.RemoveBatch(entities, true)
 		}
@@ -627,6 +636,7 @@ func (w *World) wipeAll() {
 	w.Components.Nugget.ClearAllComponents()
 	w.Components.Cursor.ClearAllComponents()
 	w.Components.Wraith.ClearAllComponents()
+	w.Components.WraithStats.ClearAllComponents()
 	w.Components.Protection.ClearAllComponents()
 	w.Components.Kinetic.ClearAllComponents()
 	w.Components.Wall.ClearAllComponents()
@@ -695,6 +705,7 @@ type componentCopies struct {
 	Nugget       storeCopy[component.NuggetComponent]
 	Cursor       storeCopy[component.CursorComponent]
 	Wraith       storeCopy[component.WraithComponent]
+	WraithStats  storeCopy[component.WraithStatsComponent]
 	Protection   storeCopy[component.ProtectionComponent]
 	Kinetic      storeCopy[component.KineticComponent]
 	Wall         storeCopy[component.WallComponent]
@@ -762,6 +773,7 @@ func (w *World) copyComponentsOut(reuse *componentCopies) (c componentCopies) {
 	c.Nugget = w.Components.Nugget.copyOut(reuse.Nugget)
 	c.Cursor = w.Components.Cursor.copyOut(reuse.Cursor)
 	c.Wraith = w.Components.Wraith.copyOut(reuse.Wraith)
+	c.WraithStats = w.Components.WraithStats.copyOut(reuse.WraithStats)
 	c.Protection = w.Components.Protection.copyOut(reuse.Protection)
 	c.Kinetic = w.Components.Kinetic.copyOut(reuse.Kinetic)
 	c.Wall = w.Components.Wall.copyOut(reuse.Wall)
@@ -830,6 +842,7 @@ func (w *World) copyComponentsIn(c componentCopies) {
 	w.Components.Nugget.copyIn(c.Nugget)
 	w.Components.Cursor.copyIn(c.Cursor)
 	w.Components.Wraith.copyIn(c.Wraith)
+	w.Components.WraithStats.copyIn(c.WraithStats)
 	w.Components.Protection.copyIn(c.Protection)
 	w.Components.Kinetic.copyIn(c.Kinetic)
 	w.Components.Wall.copyIn(c.Wall)

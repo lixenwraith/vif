@@ -5,12 +5,12 @@ package membership
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
@@ -74,8 +74,8 @@ func TestAWraithWaitsUnderTheKeyItsRosterNames(t *testing.T) {
 // TestASuccessorOrdersWhoIsAwayByTheirWaits: a session taken over gives a newcomer
 // the place of whoever has waited longest, read off the Wraiths, not the roster: an
 // entry away whose cursor is no Wraith, or that has no slot, is nobody's to give, nor
-// is one the roster does not count away. Who was on the way back, or in through a
-// relay, was so to the host before.
+// is one the roster does not count away or whose arrival back is still to apply. Who was
+// on the way back, or in through a relay, was so to the host before.
 func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 	t.Parallel()
 	m := wraithWorld(
@@ -83,13 +83,16 @@ func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 		component.CursorComponent{Slot: 1, PeerID: 2},
 		component.CursorComponent{Slot: 2, PeerID: 3},
 		component.CursorComponent{Slot: 3, PeerID: 4},
-	)(30*time.Second, 4*time.Second, 9*time.Second, -1)
+		component.CursorComponent{Slot: 4, PeerID: 6},
+	)(30*time.Second, 4*time.Second, 9*time.Second, -1, 12*time.Second)
+	m.world.AddSystem(arriving{{Participant: 6, Slot: 4}}, engine.SystemProfile{})
 	roster := []network.RosterEntry{
 		{ID: 1, Slot: 0}, // not away, whatever its cursor
 		{ID: 2, Slot: 1, Away: true},
 		{ID: 3, Slot: 2, Away: true},
 		{ID: 4, Slot: 3, Away: true}, // back in its cursor, which no longer waits
 		{ID: 5, Slot: parameter.NoPlayerSlot, Away: true},
+		{ID: 6, Slot: 4, Away: true}, // its lost host crossed it back
 	}
 	m.returning = map[link.PeerID]returnPlace{3: {}}
 	m.relayed = map[link.PeerID]*relayedJoin{3: {relay: 1}, 6: {relay: 1}}
@@ -98,6 +101,15 @@ func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 		t.Fatalf("away longest first reads %v, %d on the way back and %d in through a relay; want %v and nobody", m.awayOrder, len(m.returning), len(m.relayed), want)
 	}
 }
+
+// arriving is a network system whose barrier holds the arrivals named.
+type arriving []event.ParticipantJoinedPayload
+
+func (arriving) Init()                                        {}
+func (arriving) Priority() int                                { return 0 }
+func (arriving) Name() string                                 { return "arriving" }
+func (arriving) Update()                                      {}
+func (a arriving) Arriving() []event.ParticipantJoinedPayload { return a }
 
 // TestASessionARunOpensIsAwayOnlyFromWhomItKept: whom a run kept a place for is who
 // is away from the session it opens, longest first; who was away from the one it
@@ -124,7 +136,8 @@ func TestASessionARunOpensIsAwayOnlyFromWhomItKept(t *testing.T) {
 // method short it would find none and answer every question about paths as if alone.
 var _ relayLinks = (*system.NetworkSystem)(nil)
 
-// behind is a network system passing on the raw artifacts of the participants named.
+// behind is a network system that passed on the raw artifacts of the participants named a
+// moment ago, their links gone since.
 type behind []uint32
 
 func (behind) Init()                   {}
@@ -147,6 +160,19 @@ func (behind) HearAuthority(snapshot.CaptureHeader, *engine.TimeControl) (landed
 	return false, false
 }
 
+// carrying is one that carries the participants named too, each on a link that stands.
+type carrying struct {
+	behind
+	linked []uint32
+}
+
+func (c carrying) Carrier(id uint32) uint32 {
+	if slices.Contains(c.linked, id) {
+		return id
+	}
+	return 0
+}
+
 // leaving is a network system whose barrier holds a departure of each participant named,
 // one dropped's a dismissal, and none of anyone else's changes: a Wraith's place waits,
 // and so will theirs.
@@ -166,9 +192,8 @@ func (l *leaving) Waits(id uint32) bool { return id != l.dropped && l.Gone(id) }
 
 // TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt: a participant given its place back brings
 // the seats its departure takes, or took, one that arrived since included, and not one that
-// left before it, whose run ended, or that it dropped. Its run back in another's stead, with
-// what it held, brings none. A place a dial has taken back, or one promised to a newcomer,
-// is not given.
+// left before it, whose run ended, or that it dropped. Its run back in another's stead
+// brings none. A place a dial has taken back, or one promised to a newcomer, is not given.
 func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 	t.Parallel()
 	const live = -1
@@ -176,7 +201,7 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 		person, seat, late, before time.Duration
 		departs                    bool
 		dropped                    uint32
-		brings                     *event.CursorRecord
+		superseding                bool
 		held                       func(*Membership)
 		want                       []uint32
 	}{
@@ -184,7 +209,7 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 		"its departure to apply":                 {person: live, seat: live, late: live, before: time.Second, departs: true, want: []uint32{2, 3, 4}},
 		"its departure to apply, a seat dropped": {person: live, seat: live, late: live, before: time.Second, departs: true, dropped: 3, want: []uint32{2, 4}},
 		"in play":                                {person: live, seat: live, late: live, before: time.Second},
-		"away, for a run in its stead":           {person: 4 * time.Second, seat: 4 * time.Second, late: time.Second, before: 9 * time.Second, brings: &event.CursorRecord{}, want: []uint32{2}},
+		"away, for a run in its stead":           {person: 4 * time.Second, seat: 4 * time.Second, late: time.Second, before: 9 * time.Second, superseding: true, want: []uint32{2}},
 		"taken back by a dial":                   {person: 4 * time.Second, held: func(m *Membership) { m.returning = map[link.PeerID]returnPlace{2: {}} }},
 		"promised to a newcomer":                 {person: 4 * time.Second, held: func(m *Membership) { m.yielding = 2 }},
 	} {
@@ -203,7 +228,7 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 		if tc.held != nil {
 			tc.held(m)
 		}
-		back := m.CrossReturn(2, tc.brings)
+		back := m.CrossReturn(2, tc.superseding)
 		var got []uint32
 		for _, ev := range m.world.Resources.Event.Queue.Consume() {
 			if p, ok := ev.Payload.(*event.ParticipantJoinedPayload); ok {
@@ -216,27 +241,44 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 	}
 }
 
-// TestAPinnedForkTakesAlongThePeopleBehindIt: whom a fork from a pinned session takes
-// along is each person behind it at a -relay door it serves, linked to it or one
-// whose artifacts it passes on: not the host it lost, the relay it came in through, a
-// bot or anyone else, and nobody at all when it serves no door.
-func TestAPinnedForkTakesAlongThePeopleBehindIt(t *testing.T) {
+// TestARunGoesOnWithThePlacesOfThoseBehindIt: whose places a run leaving its session keeps.
+// On :leave its own bots' alone; as a fork, those of each person behind it at a door it
+// serves too, carried on a link here or heard a moment ago, with their bots, and not the
+// host it lost, the relay it came in through, anyone else or a bot it never seated; and
+// every player's where the session migrates, for its :host to give back.
+func TestARunGoesOnWithThePlacesOfThoseBehindIt(t *testing.T) {
 	t.Parallel()
-	mesh := network.NewMesh()
-	for _, id := range []link.PeerID{engine.CoordinatorParticipant, 3, 4, 5} {
-		mesh.Link(2, id)
-	}
-	roster := []network.RosterEntry{{ID: engine.CoordinatorParticipant}, {ID: 2}, {ID: 3}, {ID: 4},
-		{ID: 5, Holder: 2}, {ID: 6, Holder: 4}, {ID: 7}, {ID: 8}}
-	m := wraithWorld()()
-	m.joinedThrough = 3
-	m.world.AddSystem(behind{7}, engine.SystemProfile{})
-	if got := m.relayedLocked(mesh.Node(2), roster, 2); len(got) != 0 {
-		t.Fatalf("a fork serving no door takes %v along; want nobody", got)
-	}
-	m.relayBound = "127.0.0.1:1"
-	if got, want := m.relayedLocked(mesh.Node(2), roster, 2), map[link.PeerID]bool{4: true, 7: true}; !maps.Equal(got, want) {
-		t.Fatalf("a fork at its door takes %v along; want the person linked to it there and the one behind that, %v", got, want)
+	for name, tt := range map[string]struct {
+		door    string
+		migrate bool
+		lost    bool
+		want    []link.PeerID
+		behind  bool
+	}{
+		":leave":                         {door: "127.0.0.1:1", want: []link.PeerID{5}},
+		"a fork":                         {door: "127.0.0.1:1", lost: true, want: []link.PeerID{4, 5, 6, 7, 8}, behind: true},
+		"a fork serving no door":         {lost: true, want: []link.PeerID{5}},
+		"a fork of one that migrates":    {door: "127.0.0.1:1", lost: true, migrate: true, want: []link.PeerID{1, 3, 4, 5, 6, 7, 8, 9}},
+		":leave of a session that moves": {door: "127.0.0.1:1", migrate: true, want: []link.PeerID{5}},
+	} {
+		m := wraithWorld()()
+		m.cfg, m.places = &config.Membership{Migrate: tt.migrate}, NewPlaceKeeper(nil)
+		m.joinedThrough, m.relayBound = 3, tt.door
+		m.world.AddSystem(carrying{behind{7}, []uint32{engine.CoordinatorParticipant, 3, 4, 5, 8}}, engine.SystemProfile{})
+		bot := m.places.issue(true, network.NewKey(), nil, 4, "left")
+		m.places.release(bot)
+		kept, carried, behind := m.keptLocked([]network.RosterEntry{{ID: engine.CoordinatorParticipant}, {ID: 2}, {ID: 3}, {ID: 4},
+			{ID: 5, Holder: 2, Key: bot.id()}, {ID: 6, Holder: 4}, {ID: 7}, {ID: 8}, {ID: 9}, {ID: 10, Holder: 2, Key: network.NewKey().ID()}}, 2, tt.lost)
+		var got []link.PeerID
+		for _, p := range kept {
+			got = append(got, p.ID)
+			if !p.Away || p.ID == 5 && (len(carried) != 1 || p.Key != carried[0].id() || p.Key == bot.id()) {
+				t.Errorf("%s keeps %+v; want each place away, its bot's under a key of its own", name, p)
+			}
+		}
+		if !slices.Equal(got, tt.want) || behind != tt.behind {
+			t.Errorf("%s keeps the places of participants %v, somebody behind it %t; want %v, %t", name, got, behind, tt.want, tt.behind)
+		}
 	}
 }
 
@@ -676,7 +718,7 @@ func TestTheRelaysOnOneLinkShareTheirChallenges(t *testing.T) {
 	})
 }
 
-// TestTheDoorAForkKeptTakesBackPeopleAlone: the -relay door a pinned fork keeps gives
+// TestTheDoorAForkKeptTakesBackPeopleAlone: the -relay door a fork keeps gives
 // a key the place of a person it holds and never a bot's, which comes back through
 // its holder, whoever the roster names that holder.
 func TestTheDoorAForkKeptTakesBackPeopleAlone(t *testing.T) {

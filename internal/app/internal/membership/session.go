@@ -321,12 +321,8 @@ func (m *Membership) noteJoinerReport(id link.PeerID, report network.JoinerRepor
 		return errors.New("participant left during admission")
 	}
 	// A participant taking its place back comes back as what it left as.
-	if r, back := m.returning[id]; back {
-		if report.Holder != r.entry.Holder {
-			return errors.New("a participant comes back with the holder it left with")
-		}
-		r.record = report.Record
-		m.returning[id] = r
+	if r, back := m.returning[id]; back && report.Holder != r.entry.Holder {
+		return errors.New("a participant comes back with the holder it left with")
 	}
 	// A held participant is a bot whatever it reports; any other is one if it says so.
 	m.sessionRoster[i].Holder, m.sessionRoster[i].Bot = report.Holder, report.Holder != 0 || report.Bot
@@ -463,7 +459,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	netCfg.SessionName = cfg.SessionName
 	netCfg.Dial = wire.Relay
 	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
-	netCfg.Passphrase, netCfg.PassphraseForJoin = cfg.Passphrase, cfg.PassphraseForJoin
+	netCfg.Passphrase, netCfg.PhraseKeys, netCfg.PassphraseForJoin = cfg.Passphrase, cfg.PhraseKeys, cfg.PassphraseForJoin
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
 	netCfg.TLS, netCfg.DoorPin = cfg.Trust, cfg.DoorPin
 	if cfg.Watch {
@@ -866,15 +862,16 @@ func (m *Membership) previewParticipant(a network.Admission) (network.SessionOff
 // previewSeat is previewParticipant at a door that seats as seats says.
 func (m *Membership) previewSeat(a network.Admission, seats seating) (network.SessionOffer, error) {
 	anchor := m.JoinAnchor()
+	m.passphraseDoor() // whose verifier the offer carries, derived off the lock it is written under
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	if err := m.refusedLocked(seats); err != nil {
+	if err := m.refusedLocked(seats == seatKept); err != nil {
 		return network.SessionOffer{}, err
 	}
 	if k := m.keptOutLocked(a.Keys()); k != "" {
 		return network.SessionOffer{}, m.droppedRefusalLocked(k)
 	}
-	if seats == seatReturning && !m.holdsPersonLocked(a.Keys()) {
+	if seats == seatKept && !m.holdsPersonLocked(a.Keys()) {
 		return network.SessionOffer{}, errNotReturning
 	}
 	// Counted as the seat counts it, the coordinator's own entry among them, with no
@@ -901,15 +898,14 @@ func (m *Membership) assignParticipant(a network.Admission) (network.SessionOffe
 	return m.assignWith(a, seatAnyone)
 }
 
-// seating is whom a door seats: anyone the session has room for; through one of the
-// players of a session a pinned fork kept, a key's own place alone; or at the -relay
-// door that fork kept, the place of a player it relayed alone (returnAcceptor).
+// seating is whom a way in seats: anyone the session has room for, or a kept place alone,
+// under its key: a person's at a fork's -relay door (returnAcceptor), and their bots' too
+// through one of the players it kept (relaySeatingLocked).
 type seating uint8
 
 const (
 	seatAnyone seating = iota
-	seatKeyed
-	seatReturning
+	seatKept
 )
 
 // assignWith is assignParticipant at a door that seats as seats says.
@@ -990,10 +986,9 @@ func (m *Membership) departingLocked() (departing []uint32) {
 }
 
 // returnPlace is a place a dial took back with its key, until its arrival
-// crosses: the entry as it waited and what its player brings back.
+// crosses: the entry as it waited.
 type returnPlace struct {
-	entry  network.RosterEntry
-	record *event.CursorRecord
+	entry network.RosterEntry
 }
 
 // staleLink refuses a dial whose key holds a place still linked: whoever proves the
@@ -1039,7 +1034,8 @@ func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 func (m *Membership) assignFor(anchor event.JoinAnchor, via relayedJoin, departing []uint32, proved []string, seat network.SeatChoice, shown *network.PassBody, ticket *network.TicketBody, seats seating) (network.SessionOffer, error) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	if err := m.refusedLocked(seats); err != nil {
+	returning := seats == seatKept && via.relay == 0 // at the door itself
+	if err := m.refusedLocked(returning); err != nil {
 		return network.SessionOffer{}, err
 	}
 	if k := m.keptOutLocked(proved); k != "" {
@@ -1061,7 +1057,7 @@ func (m *Membership) assignFor(anchor event.JoinAnchor, via relayedJoin, departi
 			return network.SessionOffer{}, errors.New("a bot's holder must be a participant that is not itself a bot")
 		}
 	}
-	if entry, err := m.keyedLocked(keys, holder, departing, seats == seatReturning); err != nil || entry.ID != 0 {
+	if entry, err := m.keyedLocked(keys, holder, departing, returning); err != nil || entry.ID != 0 {
 		if err != nil {
 			return network.SessionOffer{}, err
 		}
@@ -1093,6 +1089,9 @@ func (m *Membership) assignFor(anchor event.JoinAnchor, via relayedJoin, departi
 		return network.SessionOffer{}, m.fullLocked()
 	}
 	assigned := m.nextParticipantLocked()
+	if assigned.ID == 0 {
+		return network.SessionOffer{}, errSessionHandoff
+	}
 	assigned.Holder, assigned.Bot, assigned.Account, assigned.Name = holder, holder != 0, account, name
 	if len(keys) > 0 {
 		assigned.Key = keys[0]
@@ -1275,7 +1274,7 @@ func (m *Membership) issuePassLocked(entry network.RosterEntry, shown *network.P
 	case entry.Key == "" || len(termKeys) == 0:
 		return nil
 	case shown != nil && shown.Term == term && network.EncodeKey(shown.Key) == entry.Key && !shown.Renewable(now),
-		shown == nil && entry.Holder != 0 && m.passAloneLocked():
+		shown == nil && entry.Holder != 0 && m.passAloneLocked(entry.Holder):
 		return nil
 	}
 	body := network.PassBody{Session: m.cfg.SessionName, Authority: network.DecodeKey(network.SessionKey(termKeys)),
@@ -1289,8 +1288,9 @@ func (m *Membership) issuePassLocked(entry network.RosterEntry, shown *network.P
 }
 
 // refusedLocked is why this session takes no dial now, whoever dials: what a preview
-// and a seat both refuse before anything is allocated. Caller holds sessionMu.
-func (m *Membership) refusedLocked(seats seating) error {
+// and a seat both refuse before anything is allocated; returning is a dial at a fork's
+// -relay door (returnAcceptor). Caller holds sessionMu.
+func (m *Membership) refusedLocked(returning bool) error {
 	// A dial mid-succession is refused: the offer would name a term that is about to
 	// end, so the participant would hold a roster slot the successor's record does
 	// not carry. The refusal is distinguishable, so the joiner retries against
@@ -1306,11 +1306,16 @@ func (m *Membership) refusedLocked(seats seating) error {
 	if m.lobbyClosing.Load() {
 		return errSessionStarting
 	}
+	// An offer carries the credential :host is deriving, and waits for it here rather than
+	// deriving one more under this lock.
+	if m.opening != nil && m.door == nil {
+		return errSessionStarting
+	}
 	// A dial while this run leaves its session would be offered a term that ends with
-	// it, on a door about to shut; its bots go back in once the run has left. The door
-	// a pinned fork keeps opens before the session it left has closed, which is what
-	// drops the links of the players it takes back, so each retries until that is done.
-	if m.leaving.Load() && seats == seatReturning {
+	// it, on a door about to shut; its bots go back in once the run has left. A fork's
+	// -relay door opens before the session it left has closed, which is what drops the
+	// links of the players it takes back, so each retries until that is done.
+	if m.leaving.Load() && returning {
 		return errSessionStarting
 	}
 	if m.leaving.Load() {
@@ -1356,8 +1361,7 @@ func (m *Membership) holdsPlaceLocked(keys []string) bool {
 }
 
 // holdsPersonLocked is holdsPlaceLocked for a person's place, which a bot's is not:
-// what the -relay door a pinned fork kept takes back (returnAcceptor). Caller holds
-// sessionMu.
+// what a fork's -relay door takes back (returnAcceptor). Caller holds sessionMu.
 func (m *Membership) holdsPersonLocked(keys []string) bool {
 	return slices.ContainsFunc(keys, func(k string) bool {
 		return k != "" && slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k && p.Holder == 0 })
@@ -1462,8 +1466,11 @@ func (m *Membership) LocalKey() network.Key {
 }
 
 // nextParticipantLocked takes the lowest free identity and the lowest free slot, so
-// a lobby that loses a joiner reuses its place rather than exhausting the roster.
+// a lobby that loses a joiner reuses its place rather than exhausting the roster. One the
+// chain alone names may be held by an arrival that a survivor heard and this successor did
+// not, until its floor drops the entry (Authority.reconcile); with no other free it is 0.
 func (m *Membership) nextParticipantLocked() network.RosterEntry {
+	chain := m.sessionChain()
 	taken := func(pick func(network.RosterEntry) int, want int) bool {
 		return slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool {
 			return pick(p) == want
@@ -1471,7 +1478,8 @@ func (m *Membership) nextParticipantLocked() network.RosterEntry {
 	}
 	var out network.RosterEntry
 	for id := 1; id <= parameter.MaxPlayers+1; id++ {
-		if !taken(func(p network.RosterEntry) int { return int(p.ID) }, id) {
+		if !taken(func(p network.RosterEntry) int { return int(p.ID) }, id) &&
+			!slices.ContainsFunc(chain, func(e network.ChainEntry) bool { return int(e.ID) == id }) {
 			out.ID = link.PeerID(id)
 			break
 		}
@@ -1716,6 +1724,13 @@ func (m *Membership) offerLocked(anchor event.JoinAnchor, assigned link.PeerID) 
 	if term == 0 {
 		term = network.FirstTerm
 	}
+	verifier := m.doorVerifierLocked()
+	if assigned != 0 { // a preview is nobody's
+		if m.offered == nil {
+			m.offered = make(map[link.PeerID]*network.PassphraseDoor)
+		}
+		m.offered[assigned] = m.door
+	}
 	return network.SessionOffer{
 		Anchor:   anchor,
 		Host:     m.authorityID(),
@@ -1728,7 +1743,7 @@ func (m *Membership) offerLocked(anchor event.JoinAnchor, assigned link.PeerID) 
 		TermKeys:       m.termKeysLocked(),
 		KeepOut:        slices.Clone(m.keepOut),
 		Gated:          m.gatedLocked(),
-		Door:           m.doorVerifierLocked(),
+		Door:           verifier,
 		FixedAuthority: m.fixedAuthority(),
 		Players:        m.playersSet(),
 		NoCheats:       m.cfg.NoCheats || m.wiring.SessionNoCheats,

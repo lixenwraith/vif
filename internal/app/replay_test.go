@@ -1034,6 +1034,46 @@ func TestAJournalReplaysAcrossALeave(t *testing.T) {
 	}
 }
 
+// TestAReplaysBadgeReadsWhatItsRunsDid: with nobody linked, a replay's badge has the word
+// its run's had, a door that waits for its first guest or a session nobody can reach, and
+// not a link that went down.
+func TestAReplaysBadgeReadsWhatItsRunsDid(t *testing.T) {
+	// Not parallel: hosting binds a real socket.
+	a := mustHeadless(t, fixtureSeed, 120, 40)
+	defer a.Close()
+	tickUntilCursor(t, a)
+	rec := journal.NewCapture()
+	a.cfg.JournalSink = rec
+	if _, err := a.scribe.OpenJournal(); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	reads := func(a *App) (state []string) {
+		a.World().RunSafe(func() { state = []string{a.world.Resources.Status.Strings.Get("network.state").Load()} })
+		return state
+	}
+	want := map[event.Stamp][]string{}
+	play := func(state string) {
+		t.Helper()
+		for range 40 {
+			a.Tick(1)
+			p := a.Position()
+			want[event.Stamp{Run: p.Run, Tick: p.Tick}] = reads(a)
+		}
+		if got := reads(a); got[0] != state {
+			t.Fatalf("the run's link reads %q, want %q", got[0], state)
+		}
+	}
+	if err := a.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	play("waiting")
+	leaveAs(t, a)
+	play("idle")
+	a.World().RunSafe(func() { _ = a.scribe.StopJournalLocked(-1) })
+	a.scribe.ServeJournal()
+	replayMatches(t, rec, want, reads)
+}
+
 // TestAHeldSessionReplaysOnEitherSide: a session's hold and its end replay on host
 // and guest alike, from a journal opened before the hold and one opened on it. Only
 // the host's :pause asked for either; the guest's end came with the host's next tick,
