@@ -796,7 +796,7 @@ func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 		if got := a.Context().GetStatusMessage(); !strings.Contains(got, "Join failed") || !strings.Contains(got, join.want) {
 			t.Fatalf("status bar says %q; want the refusal, %q", got, join.want)
 		}
-		if got := a.membership.Passphrase(); got != otherPhrase {
+		if got, _ := a.membership.Passphrase(); got != otherPhrase {
 			t.Fatalf("after a refused join this run's doors take %q; want its own passphrase", got)
 		}
 	}

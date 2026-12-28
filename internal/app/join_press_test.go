@@ -667,8 +667,9 @@ func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 
 	t.Cleanup(tickInBackground(host))
 	next, err := guest.Loop()
-	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) || next.Passphrase != doorPhrase {
-		t.Fatalf("a gate handing over another game ended its run with %+v, %v; want a rejoin, unpressed, with its bot and its passphrase", next, err)
+	if err != nil || next == nil || !next.Rejoin || next.Press || !slices.Equal(next.Bots, []string{"default"}) || next.Passphrase != doorPhrase ||
+		next.PhraseKeys == nil || next.PhraseKeys != guest.cfg.Membership.PhraseKeys {
+		t.Fatalf("a gate handing over another game ended its run with %+v, %v; want a rejoin, unpressed, with its bot, its passphrase and the keys kept of it", next, err)
 	}
 	leave()
 	again, _ := guest.cfg.restarted(next)

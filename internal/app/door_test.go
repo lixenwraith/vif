@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/mode"
@@ -535,13 +536,17 @@ func ex(a *App, line string) string {
 
 // previewWith dials the link at as a newcomer showing phrase, and says how the door
 // answered.
-func previewWith(at, phrase string) error {
+func previewWith(at, phrase string) error { return previewKept(at, phrase, nil) }
+
+// previewKept is previewWith as a run keeping keys dials, which shows the phrase itself
+// at a door it keeps none for.
+func previewKept(at, phrase string, keys *auth.KeyCache) error {
 	e, err := link.ParseEndpoint(at)
 	if err != nil {
 		return err
 	}
 	cfg := network.DebugConfig(link.RolePeer, "")
-	cfg.SessionName, cfg.Keys, cfg.Passphrase = e.Name, []network.Key{network.NewKey()}, phrase
+	cfg.SessionName, cfg.Keys, cfg.Passphrase, cfg.PhraseKeys = e.Name, []network.Key{network.NewKey()}, phrase, keys
 	pending, _, err := network.PreviewSession(e.Dialable(), cfg)
 	if err == nil {
 		_ = pending.Close()
@@ -584,7 +589,7 @@ func gatedHost(t *testing.T) *App {
 // run holds as the dial arrives. One opened after the run's bots, whose port was
 // made and whose offers were written under the launch's phrase, takes the one
 // :host set; one opened after leaving a gated session takes the run's own, not
-// the session's it left.
+// the session's it left, which the run keeps no keys to go back in by.
 func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	wrong := &network.Refusal{Code: network.RefusalCredential}
@@ -620,7 +625,17 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 		waitForCursors(t, host, 2) // both runs tick behind the test, which only reads them
 		waitForCursors(t, guest, 2)
 		leaveAs(t, guest)
+		_, left := guest.membership.Passphrase()
+		if err := previewKept(host.HostAddr(), otherPhrase, left); err != nil {
+			t.Fatalf("the keys the guest's join derived: %v; want them admitted", err)
+		}
 		ex(guest, "host 127.0.0.1:0 passphrase "+otherPhrase)
+		phrase, keys := guest.membership.Passphrase()
+		for name, keys := range map[string]*auth.KeyCache{"the phrase it left": left, "the one it set": keys} {
+			if err := previewKept(host.HostAddr(), phrase, keys); !errors.Is(err, wrong) {
+				t.Fatalf("the session it left, on the keys of %s: %v; want it refused", name, err)
+			}
+		}
 		if err := previewWith(guest.HostAddr(), otherPhrase); err != nil {
 			t.Fatalf("the door refused the passphrase :host set: %v", err)
 		}
@@ -654,8 +669,9 @@ func TestARefusedCommandSetsNoPassphrase(t *testing.T) {
 
 // TestARestartKeepsThePassphraseItsPlayerTyped: the phrase :host set is the next
 // run's too, so a door a scenario change reopens takes it, and the one :join was
-// given is the joined run's, which each door of its session must prove; the run it
-// falls back to keeps its own.
+// given is the joined run's, which each door of its session must prove, with the keys
+// its dial derived; the run it falls back to, and a later :join given another, show
+// their own and none of those keys.
 func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	root := t.TempDir()
@@ -683,14 +699,26 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	joined := guest.restart.Load()
 	defer joined.Dialed.Abandon(errors.New("the test is over"))
 	next, solo := line.restarted(joined)
-	again, _ := next.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true}, Passphrase: next.Membership.Passphrase})
+	again, _ := next.restarted(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true},
+		Passphrase: next.Membership.Passphrase, PhraseKeys: next.Membership.PhraseKeys})
+	guest.Close()
 	for name, run := range map[string]Membership{"the run that joined": next.Membership, "its rejoin": again.Membership} {
 		if run.Passphrase != doorPhrase || !run.PassphraseForJoin {
 			t.Fatalf("%s shows %q, its session's doors to prove it %t; want the phrase its player typed, proved", name, run.Passphrase, run.PassphraseForJoin)
 		}
+		if err := previewKept(host.HostAddr(), otherPhrase, run.PhraseKeys); err != nil {
+			t.Fatalf("%s dials on the keys its join derived: %v; want them admitted", name, err)
+		}
 	}
-	if solo.Membership.Passphrase != otherPhrase {
-		t.Fatalf("the run that join falls back to takes %q; want its own phrase", solo.Membership.Passphrase)
+	other, err := membership.Joining(next.Membership, host.HostAddr(), otherPhrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, run := range map[string]Membership{"the run that join falls back to": solo.Membership, "a :join given another phrase": other} {
+		if err := previewKept(host.HostAddr(), run.Passphrase, run.PhraseKeys); run.Passphrase != otherPhrase ||
+			!errors.Is(err, &network.Refusal{Code: network.RefusalCredential}) {
+			t.Fatalf("%s shows %q: %v; want its own phrase, refused", name, run.Passphrase, err)
+		}
 	}
 
 	host.World().RunSafe(func() { host.cfg.Mode = ModePlay }) // a scenario change serves Run's loop
@@ -702,6 +730,65 @@ func TestARestartKeepsThePassphraseItsPlayerTyped(t *testing.T) {
 	if next, _ := line.restarted(changed); next.Membership.Passphrase != doorPhrase {
 		t.Fatalf("the reopened door takes %q; want the phrase :host set", next.Membership.Passphrase)
 	}
+}
+
+// TestAPhrasesKeysAreForgottenByTheLastToHoldThem: the keys a run's dials derived of its
+// phrase go on to the run built next under it, a dial of that run's that fails and is
+// made again included, and are forgotten by a run nobody replaces and by a join that
+// fails for good.
+func TestAPhrasesKeysAreForgottenByTheLastToHoldThem(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host := gatedHost(t)
+	joined := func() (*App, *auth.KeyCache) {
+		run, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, BotWidth, BotHeight,
+			func(c *Config) { c.Membership.Passphrase = doorPhrase })
+		_, keys := run.membership.Passphrase()
+		return run, keys
+	}
+	kept := func(what string, keys *auth.KeyCache, want bool) {
+		t.Helper()
+		if err := previewKept(host.HostAddr(), otherPhrase, keys); (err == nil) != want {
+			t.Fatalf("%s: a dial on the keys the join derived ended %v; want them kept %t", what, err, want)
+		}
+	}
+	over, keys := joined()
+	kept("a run in play", keys, true)
+	over.Close()
+	kept("a run nobody replaced", keys, false)
+
+	for what, replace := range map[string]func(*App) (*restartRequest, error){
+		"a run its session replaced": func(a *App) (*restartRequest, error) {
+			a.replaceWith(&restartRequest{RestartAsk: membership.RestartAsk{Rejoin: true}})
+			return a.restart.Load(), nil
+		},
+		"a join of its session's new game": func(a *App) (*restartRequest, error) {
+			return a.joinAnew(membership.ErrSessionMoved, JoinPlace{})
+		},
+	} {
+		replaced, derived := joined()
+		ask, err := replace(replaced)
+		if err != nil || ask == nil || ask.Passphrase != doorPhrase {
+			t.Fatalf("%s is followed by %+v, %v; want its phrase taken up", what, ask, err)
+		}
+		replaced.Close()
+		if keys = ask.PhraseKeys; keys != derived {
+			t.Fatalf("%s hands on %p of the keys %p", what, keys, derived)
+		}
+		kept(what, keys, true)
+	}
+
+	next := joinerConfig(host.HostAddr(), false)
+	next.Membership.Passphrase, next.Membership.PhraseKeys = doorPhrase, keys
+	next.Membership.JoinPlace = JoinPlace{Named: true, Slot: 7}
+	if _, err := newSessionApp(next); !errors.Is(err, membership.ErrPlaceGone) {
+		t.Fatalf("a seat asking for a place that waits nowhere: %v", err)
+	}
+	kept("a dial that is made again", keys, true)
+	next.Membership.JoinAddress = freeAddress(t)
+	if _, err := openRun(next, false); err == nil {
+		t.Fatal("a join of nobody's address opened a run")
+	}
+	kept("a join that failed for good", keys, false)
 }
 
 // TestADoorReopenedWithoutItsPhraseKeepsItsGate: a scenario change carries the

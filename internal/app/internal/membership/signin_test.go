@@ -25,6 +25,7 @@ import (
 	lconfig "github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -626,10 +627,11 @@ func TestJoiningKeepsTheSecureScheme(t *testing.T) {
 // TestARejoinTakesACandidatesDoorAsAJoinDoes: a candidate's door is dialed by the name
 // its link carries, or the session's own at a bare address, and a phrase is asked of it
 // where one was given for the join, never for a phrase the run holds for doors of its own.
-// The pin its site gave holds: the session is the one it joined.
+// The pin its site gave holds and the keys kept of the phrase serve: the session is the
+// one it joined.
 func TestARejoinTakesACandidatesDoorAsAJoinDoes(t *testing.T) {
 	joined := config.Membership{JoinAddress: "example.com:7777", SessionName: "arena", Passphrase: "door-phrase-one",
-		DoorPin: link.DoorPin{Addr: "vifs://router.example:7777"}}
+		PhraseKeys: network.NewPhraseKeys(), DoorPin: link.DoorPin{Addr: "vifs://router.example:7777"}}
 	for _, joined.PassphraseForJoin = range []bool{false, true} {
 		for door, want := range map[string][2]string{
 			"vifs://router.example:7777/0123456789abcdef": {"vifs://router.example:7777", "0123456789abcdef"},
@@ -637,7 +639,8 @@ func TestARejoinTakesACandidatesDoorAsAJoinDoes(t *testing.T) {
 		} {
 			s, err := rejoining(joined, door)
 			if err != nil || [2]string{s.JoinAddress, s.SessionName} != want ||
-				s.PassphraseForJoin != joined.PassphraseForJoin || s.Passphrase != joined.Passphrase || s.DoorPin != joined.DoorPin {
+				s.PassphraseForJoin != joined.PassphraseForJoin || s.Passphrase != joined.Passphrase ||
+				s.PhraseKeys != joined.PhraseKeys || s.DoorPin != joined.DoorPin {
 				t.Errorf("%s: %+v, %v; want %q dialed by the name %q, a phrase asked %t", door, s, err, want[0], want[1], joined.PassphraseForJoin)
 			}
 		}

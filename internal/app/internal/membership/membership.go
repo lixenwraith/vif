@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
@@ -288,9 +289,10 @@ type RestartAsk struct {
 
 	// DoorPin is the pin of Join's door, where a site made its session, and
 	// JoinPhrase the passphrase given for it, which the next run's dials of that
-	// session read too.
+	// session read too, with the keys Dialed derived of it.
 	DoorPin    link.DoorPin
 	JoinPhrase string
+	JoinKeys   *auth.KeyCache
 
 	// Press says the next run's player started its join, so its seat waits for
 	// their press.
@@ -389,7 +391,7 @@ func Joining(s config.Membership, target, phrase string) (config.Membership, err
 		return s, err
 	}
 	if s.PassphraseForJoin = phrase != ""; s.PassphraseForJoin {
-		s.Passphrase = phrase
+		s.GivePhrase(phrase)
 	}
 	s.HostAddress, s.Participants, s.Migrate = "", 0, false
 	s.JoinAddress, s.SessionName, s.DoorPin = e.Dialable(), e.Name, link.DoorPin{}

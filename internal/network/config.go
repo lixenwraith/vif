@@ -1,6 +1,7 @@
 package network
 
 import (
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -37,6 +38,11 @@ type Config struct {
 	// Passphrase is what the dial shows a door that takes one and no bare key, in the
 	// SCRAM exchange whose KDF runs here; empty shows none, and such a door refuses it.
 	Passphrase string
+
+	// PhraseKeys keeps what Passphrase derived at each door that proved it holds it too,
+	// so a dial there again derives nothing; nil keeps none. It is one phrase's
+	// (NewPhraseKeys): kept keys get in where they were kept whatever Passphrase says.
+	PhraseKeys *auth.KeyCache
 
 	// PassphraseForJoin says Passphrase was given for the session this dial joins, whose
 	// door must then prove it holds it: one that names no exchange is refused, and none is

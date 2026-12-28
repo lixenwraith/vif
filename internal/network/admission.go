@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net"
 	"runtime/debug"
+	"runtime/metrics"
 	"slices"
 	"strings"
 	"sync"
@@ -449,15 +450,19 @@ var (
 
 // finishPassphrase is the dial's half of the exchange past its first step: the
 // challenge in, the proof out, the door's final in and verified, then the frame the
-// door answers with. The KDF runs here, once a join, at the cost the door names
-// within the dial's own bounds (dialCost); a refusal in place of any step comes back as it is.
+// door answers with. The KDF runs here, once a door while its keys are kept, at the cost
+// it names within the dial's own bounds (dialCost); a refusal in place of any step comes
+// back as it is.
 func finishPassphrase(conn net.Conn, client *auth.ScramClient, binding []byte) (*link.Message, error) {
 	var challenge auth.ServerFirstMessage
 	if refused, err := readStep(conn, &challenge); refused != nil || err != nil {
 		return refused, err
 	}
+	before := allocated()
 	proof, err := client.ProcessServerFirstMessage(challenge, auth.WithChannelBinding(binding))
-	debug.FreeOSMemory() // the KDF's memory, garbage now, goes back at once
+	if allocated()-before >= parameter.DoorArgonMemory<<10 {
+		debug.FreeOSMemory() // the KDF ran: its memory, garbage now, goes back at once
+	}
 	if err != nil {
 		return nil, &Refusal{Code: RefusalCredential, Reason: "the door's passphrase challenge was refused: " + err.Error()}
 	}
@@ -476,6 +481,13 @@ func finishPassphrase(conn net.Conn, client *auth.ScramClient, binding []byte) (
 		return nil, errDoorUnproven
 	}
 	return link.Decode(conn)
+}
+
+// allocated is how many bytes the process has allocated since it started.
+func allocated() uint64 {
+	read := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
+	metrics.Read(read)
+	return read[0].Value.Uint64()
 }
 
 // readStep reads the door's next step of the exchange into step, or returns the refusal
@@ -578,6 +590,10 @@ func CheckPassphrase(phrase string) error {
 	}
 	return nil
 }
+
+// NewPhraseKeys keeps what a passphrase given now derives (Config.PhraseKeys): each
+// phrase takes one of its own.
+func NewPhraseKeys() *auth.KeyCache { return auth.NewKeyCache(parameter.DoorKeysKept) }
 
 // GeneratePassphrase is a door's made secret: 16 characters of crypto/rand's text
 // alphabet, 80 bits, shown once by the host that made it.

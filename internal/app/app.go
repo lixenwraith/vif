@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
@@ -48,10 +49,11 @@ type restartRequest struct {
 
 	// Bots are the graphs of the seats this run held, which the next one seats again,
 	// or with Seated unset those it was still to seat. Passphrase is the phrase its
-	// doors took and its dials showed, the next one's too.
+	// doors took and its dials showed, the next one's too, with the keys kept of it.
 	Bots       []string
 	Seated     bool
 	Passphrase string
+	PhraseKeys *auth.KeyCache
 
 	// Place is what a join that was not seated asked its session for, which the next
 	// run asks again; its player's word is for that join alone (JoinPlace).
@@ -80,7 +82,8 @@ type restartRequest struct {
 // may be the session closing, which ends them before this run is replaced. The
 // first request stands; a later one is refused.
 func (a *App) replaceWith(req *restartRequest) bool {
-	req.Bots, req.Seated, req.Passphrase = a.membership.SeatGraphs(), true, a.membership.Passphrase()
+	req.Bots, req.Seated = a.membership.SeatGraphs(), true
+	req.Passphrase, req.PhraseKeys = a.membership.Passphrase()
 	return a.restart.CompareAndSwap(nil, req)
 }
 
@@ -702,7 +705,7 @@ func (a *App) Close() {
 	// so what the run told them on its way out goes before the door ends.
 	a.membership.CloseDoor(req != nil && req.Host != "")
 	a.membership.AwaitDoors()
-	a.membership.ClosePassphraseDoor()
+	a.membership.ClosePassphraseDoor(req != nil && req.PhraseKeys != nil && req.JoinPhrase == "")
 	a.scribe.CloseAtExit()
 	// What the process's runs set of the settings, written before it may end; a writer
 	// holding their store holds the end no longer than a lock is waited for

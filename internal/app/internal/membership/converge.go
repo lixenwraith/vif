@@ -918,15 +918,15 @@ func (m *Membership) rejoinThrough(cfg config.Membership, wire Wiring, base Join
 
 // rejoining is s pointed at a candidate's door, taken as a :join takes its target
 // (Joining) but in the session s joined: under the phrase given for that join, where one
-// was, by the session's name where the door is an address and names none, and with the
-// pin its site gave, which binds at that site's own door alone.
+// was, with the keys kept of it, by the session's name where the door is an address and
+// names none, and with the pin its site gave, which binds at that site's own door alone.
 func rejoining(s config.Membership, door string) (config.Membership, error) {
 	phrase := ""
 	if s.PassphraseForJoin {
 		phrase = s.Passphrase
 	}
 	dial, err := Joining(s, door, phrase)
-	dial.SessionName, dial.DoorPin = cmp.Or(dial.SessionName, s.SessionName), s.DoorPin
+	dial.SessionName, dial.DoorPin, dial.PhraseKeys = cmp.Or(dial.SessionName, s.SessionName), s.DoorPin, s.PhraseKeys
 	return dial, err
 }
 

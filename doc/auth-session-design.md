@@ -483,22 +483,29 @@ bytes an entry.
 
 [Multiplayer §5.4](multi-player.md#54-wraiths) states it where it is used.
 `-passphrase` and `:host ... passphrase` take a passphrase or make one (D14:
-`GeneratePassphrase`, 16 characters of `crypto/rand`'s text alphabet, 80 bits,
-printed once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The
-host derives one SCRAM credential from it when its first door opens
-(`PassphraseDoor`, `auth.NewCredential` under the fixed name `door`, Argon2id at
-`parameter.DoorArgon*`) and serves its `ScramServer` at every door of its own until
-the run ends (`Membership.ClosePassphraseDoor`), each reading the credential as a
-dial arrives (`Coordinator.Passphrase`), so a phrase typed once the port stands gates
-the door it was typed for; the question names `scram` alone, with `pass`. A dial that
-holds the passphrase opens the exchange in its answer beside its proofs, the
-challenge comes back in the door's second question, the proof in the dial's second
-answer and the door's final in a third question, which the dial verifies before it
-reads the preview; the dial's KDF runs once a join, at the door's cost, no lower than
-its own and no higher than twice it (`dialCost`: 6 passes and 128 MiB at most, as a
-site's sign-in takes), and the memory is returned to the system as each derivation
-ends. One with none is refused `RefusalSignIn`, whose advice names the passphrase:
-the refusal is the prompt, a dial retries with the phrase. A wrong one is refused
+`GeneratePassphrase`, 16 characters of `crypto/rand`'s text alphabet, 80 bits, printed
+once and shown by `:session`), eight bytes at least (`CheckPassphrase`). The host
+derives one SCRAM credential from it when its first door opens (`PassphraseDoor`,
+`auth.NewCredential` under the fixed name `door`, Argon2id at `parameter.DoorArgon*`)
+and serves its `ScramServer` at every door of its own until the run ends
+(`Membership.ClosePassphraseDoor`), each reading the credential as a dial arrives
+(`Coordinator.Passphrase`), so a phrase typed once the port stands gates the door it
+was typed for; the question names `scram` alone, with `pass`. A dial that holds the
+passphrase opens the exchange in its answer beside its proofs, the challenge comes back
+in the door's second question, the proof in the dial's second answer and the door's
+final in a third question, which the dial verifies before it reads the preview; the
+dial's KDF runs once a salt, at the door's cost, no lower than its own and no higher
+than twice it (`dialCost`: 6 passes and 128 MiB at most, as a site's sign-in takes),
+and the memory is returned to the system as each derivation ends. The run keeps what it
+derived beside the phrase (`Config.PhraseKeys`, `DoorKeysKept` of them), so a redial,
+one at a relay's door or a successor's included, proves with the keys its join derived,
+the door still proving its half: a whole exchange in one process takes 0.3 ms against
+170 to 290 ms natively, and 1.2 ms against 320 to 600 as js/wasm under Node. Kept keys
+get in where they were kept whatever phrase is beside them, so they go where the phrase
+goes: a new one, `:join`'s or `:host`'s, starts with none, a run built next under the
+same phrase takes them on, and a run nobody replaces or a join that failed forgets
+them. One with none is refused `RefusalSignIn`, whose advice names the passphrase: the
+refusal is the prompt, a dial retries with the phrase. A wrong one is refused
 `RefusalCredential`, saying no more. A pass spares the exchange on a redial, but for a
 run given the phrase for its join.
 
@@ -783,11 +790,12 @@ unauthenticated on the wire, where a passphrase door authenticates the handshake
 ## 5. Requirements and threats
 
 - Anonymous play stays possible (D12).
-- A dropped link, a crash, a restart or a reboot authenticates nothing again: a
-  redial within the pass's life proves its key, with no prompt, no KDF and no request
-  to the site (D1, D13), but that a run given its session's passphrase has the door
-  prove it again, at one KDF (§3.5). Starting the game again on a signed-in device
-  asks for no password within 30 days of its last use and 90 of its sign-in (D11).
+- A dropped link, a crash, a restart or a reboot authenticates nothing again: a redial
+  within the pass's life proves its key, with no prompt, no KDF and no request to the
+  site (D1, D13), but that a run given its session's passphrase has the door prove it
+  again, with the keys its join derived (§3.5). Starting the game again on a signed-in
+  device asks for no password within 30 days of its last use and 90 of its sign-in
+  (D11).
 - Least privilege: a ticket admits one kind of admission to one session, once, for
   one key; a pass admits one key to one session, seating its holder once at a time
   where the session is gated. Pods and player hosts hold no key that mints a ticket;
@@ -1001,7 +1009,7 @@ The session layer, `internal/network`:
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,
   `DoorVerifier`, `OpenDoor`, `LeafBinding`, `leavesOf`, `exchangeBinding`,
-  `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`.
+  `DoorBinding`, `GeneratePassphrase`, `CheckPassphrase`, `NewPhraseKeys`.
 - `protocol.go`: the kinds, `MsgAuthRequest`, `MsgAuthResponse`, `MsgSessionRoute`,
   `MsgConnect`/`MsgAck`, the tunnel's kinds.
 - `session.go`: `RosterEntry` (`Key`, `Account`, `Name`), `SessionOffer` (`Pass`,
@@ -1070,8 +1078,8 @@ Membership, `internal/app/internal/membership`:
 - `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
   `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
 - `internal/app/internal/config/membership.go`: `Membership`, its `DoorPin` among
-  what it holds, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase`,
-  `TicketKeys`.
+  what it holds, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase` and
+  its `PhraseKeys`, `TicketKeys`.
 
 Parameters, paths, settings and commands:
 
@@ -1080,7 +1088,7 @@ Parameters, paths, settings and commands:
   `NetworkAdmitTracked`, `NetworkTunnelResumeWindow`,
   `NetworkSessionRequestTimeout`, `AuthNonceBytes`, `TicketLifetime`,
   `SpentTicketsKept`, `PassLifetime`, `AuthClockLeeway`, `DoorArgonMemory`,
-  `DoorArgonTime`, `DoorArgonThreads`.
+  `DoorArgonTime`, `DoorArgonThreads`, `DoorKeysKept`.
 - `internal/paths/paths.go` (`Places`, `PlacesDir`, `PlaceDir`, `SignInsFile`,
   `PrivateFile`, `stateDir`) and `lock_*.go` (the place's lock)
   and `settings.go` (`Session`, `resume_after_restart`).

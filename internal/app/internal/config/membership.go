@@ -5,7 +5,9 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/converge"
+	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -111,6 +113,11 @@ type Membership struct {
 	Passphrase        string
 	PassphraseForJoin bool
 
+	// PhraseKeys keeps what Passphrase derived for the dials that showed it, and goes
+	// where it goes: a phrase is given with GivePhrase, which starts its own
+	// (network.Config.PhraseKeys), or taken on by a run built next with both.
+	PhraseKeys *auth.KeyCache
+
 	// TicketKeys are the router's public keys a dedicated host's doors take the site's
 	// tickets under (-admit ticket), in place of a bare key; none admits keys as any
 	// door does.
@@ -130,6 +137,19 @@ type Membership struct {
 	// its life, a document a door under its name, as PlaceStore keeps places, so a host
 	// restarted within its router's window resumes the game's link; nil keeps none.
 	DoorStore PlaceStore
+}
+
+// GivePhrase has s's doors take phrase and its dials show it, no key derived of it yet.
+func (s *Membership) GivePhrase(phrase string) {
+	s.Passphrase, s.PhraseKeys = phrase, network.NewPhraseKeys()
+}
+
+// ForgetKeys clears what s's phrase derived: nobody dials under it again, or one who
+// does derives anew.
+func (s *Membership) ForgetKeys() {
+	if s.PhraseKeys != nil {
+		s.PhraseKeys.Clear()
+	}
 }
 
 // PlaceStore keeps a process's places past the process, a document a place under its

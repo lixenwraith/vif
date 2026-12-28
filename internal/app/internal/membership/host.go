@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/scribe"
 	"github.com/lixenwraith/vif/internal/core"
@@ -91,18 +92,20 @@ func (c Control) SetPassphrase(phrase string) (string, error) {
 	}
 	c.m.sessionMu.Lock()
 	defer c.m.sessionMu.Unlock()
-	c.m.cfg.Passphrase = phrase
+	c.m.cfg.ForgetKeys()
+	c.m.cfg.GivePhrase(phrase)
 	c.m.door.Close()
 	c.m.door = nil
 	return phrase, nil
 }
 
 // Passphrase is the phrase this run's doors take and its dials show as it stands,
-// the launch's or one its player typed since, which the run built next takes up.
-func (m *Membership) Passphrase() string {
+// the launch's or one its player typed since, and the keys kept of it, which the run
+// built next takes up.
+func (m *Membership) Passphrase() (string, *auth.KeyCache) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	return m.cfg.Passphrase
+	return m.cfg.Passphrase, m.cfg.PhraseKeys
 }
 
 // passphraseDoor is the credential this run's doors take, derived once: its own
@@ -142,12 +145,16 @@ func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 }
 
 // ClosePassphraseDoor stops the credential this run's doors took a passphrase
-// against, as the run ends. It stays the run's, so a dial still in its exchange is
-// refused by it, not served by one derived anew.
-func (m *Membership) ClosePassphraseDoor() {
+// against, as the run ends, and forgets the keys its dials derived of it, unless the run
+// built next takes the phrase up. The credential stays the run's, so a dial still in its
+// exchange is refused by it, not served by one derived anew.
+func (m *Membership) ClosePassphraseDoor(taken bool) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	m.door.Close()
+	if !taken {
+		m.cfg.ForgetKeys()
+	}
 }
 
 // gated reports a session whose doors take no bare key: this run's passphrase, or
@@ -799,13 +806,18 @@ func (m *Membership) joinSessionLocked(target, phrase string, players, bots int,
 		if err == nil {
 			d, err = DialJoin(next, wire, base, m.log)
 		}
-		ask.Join, ask.Dialed, ask.DoorPin = door, d, next.DoorPin
+		ask.Join, ask.Dialed, ask.DoorPin, ask.JoinKeys = door, d, next.DoorPin, next.PhraseKeys
 		switch {
 		case err != nil:
 			m.log.Warn("session", "msg", "join failed; playing on", "target", target, "error", err.Error())
 			m.ctx.SetStatusMessage(failed+err.Error(), parameter.StatusAlert)
 		case !m.run.ReplaceWith(&ask):
 			d.Abandon(errors.New("the run that dialed is being replaced"))
+		default:
+			return
+		}
+		if phrase != "" {
+			next.ForgetKeys() // the join's own, which nobody takes up
 		}
 	})
 	return nil

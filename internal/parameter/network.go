@@ -557,10 +557,17 @@ const (
 	// DoorArgonMemory (KiB), DoorArgonTime and DoorArgonThreads are the Argon2id cost
 	// a passphrase door's credential is derived at, and the least a dial accepts in
 	// a challenge: 64 MiB three times over, on one lane, since a page and a phone run
-	// one and the work is the same. A dial pays it once a join; a pass spares it.
+	// one and the work is the same. A dial pays it once a join: a pass spares it, or the
+	// keys that join derived (DoorKeysKept).
 	DoorArgonMemory  = 64 * 1024
 	DoorArgonTime    = 3
 	DoorArgonThreads = 1
+
+	// DoorKeysKept is how many salts a run keeps what its passphrase derived at, the one
+	// longest unused giving way, so a redial derives nothing: the doors of one session
+	// serve one, and another is a session opened anew under the phrase, as a scenario
+	// change opens it.
+	DoorKeysKept = 4
 
 	// SiteArgonMemory (KiB), SiteArgonTime and SiteArgonThreads are an account's
 	// Argon2id cost and the least a sign-in accepts: auth's defaults, named so a
