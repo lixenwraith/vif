@@ -2305,6 +2305,9 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
   - A joiner's `LocalSlot` stays `NoPlayerSlot` until its arrival crosses on its own
     world, which takes the joiner's own ticks: a test waiting on it ticks the joiner
     (`arrival` in `host_test.go`).
+  - Two barriers a unit test hands each other's epochs before the next tick have no
+    link between them: what a departure, an arrival or a handoff drops in flight shows
+    only over latencies, each side opening the tick first (`comesBack`).
   - A guest reads its world for an index as the tick that index, or the one before it,
     named closes (`Corrections.TickClosed`). So a cell a test moves to be repaired moves
     before that tick, and one it moves for a correction to leave alone, after.

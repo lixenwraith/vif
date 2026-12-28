@@ -75,12 +75,9 @@ func (a *App) newStagingApp(cap snapshot.SharedCapture) (*App, error) {
 	} else {
 		cfg.MapWidth, cfg.MapHeight = a.cfg.MapWidth, a.cfg.MapHeight
 	}
-	// CropOnResize is not in the capture: it decides how *this* instance answers a
-	// resize, which a staging world never receives. It is copied from the live
-	// world rather than from the flag so the staging world reports the same context
-	// record, which is what a comparison against it is for.
-	// A live run owns the terminal; the staging world only needs a viewport large
-	// enough to hold the latched map, which is what the live instance already runs.
+	// CropOnResize is not in the capture: it decides how this instance answers a resize,
+	// which a staging world never receives, and is copied so a comparison reads one context
+	// record. The viewport need only hold the latched map, as the live instance's does.
 	a.world.RunSafe(func() {
 		cfg.CropOnResize = a.world.Resources.Config.CropOnResize
 		cfg.Width, cfg.Height = a.ctx.Width, a.ctx.Height

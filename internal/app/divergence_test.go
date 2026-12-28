@@ -212,12 +212,11 @@ func fightInReach(host, guest *App, fight func(rate, ticks int), rate, ticks int
 	return r
 }
 
-// TestAGuestOfASlowHostIsCorrected: beside a host at half its rate a guest stays as near it
-// as a correction reaches, over a steady link and one that spikes, so its world is
-// corrected throughout, and goes on with it once it is back at its rate, whatever it had
-// yet to stand out; and one stop of a host at its rate is stood out in one step. With
-// VIF_DIVERGENCE=1 it reads every rate and link of netcode design §3.5 instead, and holds
-// each down to half to the same.
+// TestAGuestOfASlowHostIsCorrected: beside a host at half its rate a guest stays in a
+// correction's reach, over a steady link and one that spikes, and goes on with it once it is
+// back at its rate, whatever it had yet to stand out; one stop of a host at its rate is stood
+// out in one step. With VIF_DIVERGENCE=1 it reads every rate and link of netcode design §3.5
+// instead, and holds each down to half to the same.
 func TestAGuestOfASlowHostIsCorrected(t *testing.T) {
 	t.Parallel()
 	steady, spiked := link.LinkShape{LatencyTicks: 1}, link.LinkShape{LatencyTicks: 2, JitterTicks: 3, JitterEvery: 7}

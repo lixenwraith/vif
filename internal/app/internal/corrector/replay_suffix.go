@@ -31,12 +31,11 @@ type replaySink interface {
 	ScheduleReplay(fresh bool, frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin)
 }
 
-// feedProjectionLocked schedules on the projection world what this instance applied
-// after the capture and the capture lacks: its own crossings past the authority's fence
-// for its source and the agreed artifacts due after its tick, each at its own tick, so the
-// projection is the world this instance would have reached (multi-player.md §3.3), and none
-// of what an earlier hold fed. Own ones with a gap are fed no further, and not at all where
-// the first feed met it. Caller MUST hold updateMutex.
+// feedProjectionLocked schedules on the projection world what this instance applied after
+// the capture and the capture lacks, its own crossings past its fence and the agreed
+// artifacts due after its tick (multi-player.md §3.3), less what an earlier hold fed. Own
+// ones with a gap are fed no further, and none where the first feed met it. Caller MUST hold
+// updateMutex.
 func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.CaptureHeader, fed *projectionFeed) {
 	src, local := c.replaySourceLocked()
 	if src == nil {
