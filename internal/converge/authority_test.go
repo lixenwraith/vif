@@ -1523,8 +1523,10 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	// The host's list without the first candidate goes round to one walking down the list
 	// that has it, whom another cut off then follows
 	seed(6, []byte{1, 2, 2}, nil, 1<<2|1<<4|1<<6, 0, 1<<1, 1<<6, stepCut|0o61, stepRead, stepRead, stepGo|2)
-	// And to the one cut off, which then follows the walker down the list it left
-	seed(6, []byte{1, 2, 3}, []byte{0o46, 0o45}, 1<<2|1<<4|1<<6, 0, 1, 1<<1|1<<2|1<<5, stepCut|0o61, stepRead, stepRead, stepGo|2)
+	// And to a candidate cut off, whose record one that lost the host before that list reads
+	seed(6, []byte{1, 2, 3, 1}, []byte{0o54}, 1<<2|1<<4|1<<6, 0, 1<<2|1<<4|1<<5, 1<<1|1<<3|1<<4, stepCut|0o15, stepRead|5, stepGo|2, stepRead|3, stepRead|4)
+	// A relay follows its host's next into a later term than the one behind it
+	seed(6, []byte{1, 1, 2, 1, 2}, nil, 1<<2|1<<3|1<<6, 1<<3|1<<6, 0, 1<<2|1<<3|1<<5, stepGo|1, stepCut|0o24, stepWait|2, stepWait|5, stepRead, stepGo|2)
 	f.Fuzz(func(t *testing.T, size uint8, joined, peers []byte, listed, relays, far, refused uint8, script []byte) {
 		newParty(t, 2+(int(size)+3)%5, joined, peers[:min(len(peers), 15)], listed, relays, far, refused).play(script[:min(len(script), 24)])
 	})
@@ -1716,10 +1718,16 @@ func (p *party) round(who ...*walker) {
 	}
 }
 
-// keep is what a run does beside its succession: cut off, it takes a neighbor that carries
-// it to a host which commits its epochs, but none it let go; on a way up it plays in step
-// with that host and applies the departures that one crossed, each closing a link.
+// keep is what a run does beside its succession: it lets go of a way up whose epochs name a
+// later term than its own (NetworkSystem.otherTerm); cut off, it takes a neighbor that
+// carries it to a host which commits its epochs, but none it let go; on a way up it plays in
+// step with that host and applies the departures that one crossed, each closing a link.
 func (p *party) keep(w *walker) {
+	if by := p.up(w); by != nil && by.u.Term() > w.u.Term() {
+		if h := p.host(by); h != nil && !h.world.frozen {
+			w.world.LetGo(by.world.local)
+		}
+	}
 	for _, id := range w.node.Peers() {
 		by := p.runs[id-1]
 		if w.u.Migrating() || w.world.Reaches() || slices.Contains(w.world.letGo, id) {
@@ -1745,7 +1753,7 @@ func (p *party) keep(w *walker) {
 // check holds what w's last round came to against what a walk promises: down one list a
 // term has one host, which left each above it a window past the first's redial, and a loss
 // one host (rivals); whoever gives a walk up is not on its list, whose turns have all passed;
-// and nobody hosts, or goes on alone, beside a host in its own's place it could hear from.
+// and nobody hosts, or goes on alone, with a way to its own host or beside one in its place.
 func (p *party) check(w *walker) {
 	hosts, news, walked := false, w.world.handoffs[w.read:], time.Since(w.hosted)
 	if !w.walking && (w.u.Migrating() || len(news) != 0) {
@@ -1813,7 +1821,7 @@ func (w *walker) list() []link.PeerID {
 }
 
 // settled reports that everyone still there has a living host that plays, itself or one its
-// way up ends at, and reads that one's list where it holds a place there.
+// way up ends at, and reads that one's list.
 func (p *party) settled() bool {
 	return !slices.ContainsFunc(p.runs, func(w *walker) bool {
 		h := p.host(w)
@@ -1853,8 +1861,12 @@ func (p *party) up(w *walker) *walker {
 	return nil
 }
 
-// behind lists who sends w its raw artifacts, which nobody walking does.
+// behind lists who sends w its raw artifacts, which nobody walking does, and at a host every
+// link (NetworkSystem.Downstream).
 func (p *party) behind(w *walker) []uint32 {
+	if w.u.isAuthority() {
+		return w.node.Peers()
+	}
 	return slices.DeleteFunc(w.node.Peers(), func(id uint32) bool { return p.up(p.runs[id-1]) != w || p.runs[id-1].u.Migrating() })
 }
 

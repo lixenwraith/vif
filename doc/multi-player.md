@@ -2204,8 +2204,9 @@ repeats it to. It also forces a capture to enter and retire a quasar while the
 receiver skips the release transition, and round-trips a delayed transition action
 by compiled identity. The list survivors walk is checked over every session of four
 (`TestSuccessionReadsTheChain`), and the walk is fuzzed over links cut, participants
-gone and redials refused or unanswered, for one host a group and one for a loss its
-survivors heard of at once (`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
+gone and redials refused or unanswered, for one host a group, one for a loss its
+survivors heard of at once, and nobody hosting or alone with a way to its own living host
+(`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
 repository gates after focused network tests:
 
 ```sh

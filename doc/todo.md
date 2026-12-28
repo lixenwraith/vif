@@ -1485,6 +1485,20 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
+### Tell a loss notice from the membership report of its term
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/converge/authority.go` (`reportKey`, `recordReport`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
+
+A report is read once a participant and a term. A notice names the term lost and a
+membership report the term joined, so from a session's second host on, the report each
+survivor sent as it joined stands for the notice it sends as that host goes, which is
+passed over as read. Whoever is behind that survivor opens no walk on its word, and a
+candidate there takes no turn, until a record or the relay's own going reaches it. Closes
+with the two read apart, and the walk's tests losing a second host behind a relay.
+
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3
@@ -1514,8 +1528,9 @@ behind. What those rules leave:
 - **A survivor that applied a newcomer's arrival** its next host had yet to, or the
   reverse, refuses that host's record as naming other surviving players
   (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
-- **A survivor whose relay moved to a later term** is told by an epoch in play, and the
-  walk's fuzz, which sends none, stops there (`FuzzAWalkEndsWithOneHostAGroup`).
+- **An author whose list is newer than its roster** names a term early: the host's list
+  dropped a player the author's roster still holds, and a survivor on the older list
+  refuses its record as that player's turn (read, not reproduced).
 - **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.
