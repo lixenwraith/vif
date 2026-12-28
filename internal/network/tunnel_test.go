@@ -843,20 +843,21 @@ func TestAStreamOpenAsItsDoorEndsIsReadToItsEnd(t *testing.T) {
 
 // TestAnEndedDoorWaitsForItsRouterWithinItsBound: a run whose router answers nothing is
 // over at once as its context ends, and where it ended its door NetworkTunnelEndWait
-// later, a stream nobody closed holding it no longer than that; meanwhile it takes no
-// stream more.
+// later, though that router reads nothing; one that reads is told of the end, though a
+// stream nobody closed stands. Meanwhile the run takes no stream more.
 func TestAnEndedDoorWaitsForItsRouterWithinItsBound(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		ended, stream bool
-		want          time.Duration
-	}{{false, true, 0}, {true, false, parameter.NetworkTunnelEndWait}, {true, true, parameter.NetworkTunnelEndWait}} {
+		ended, stream, read bool
+		want                time.Duration
+	}{{false, true, true, 0}, {true, false, true, parameter.NetworkTunnelEndWait},
+		{true, true, true, parameter.NetworkTunnelEndWait}, {true, false, false, parameter.NetworkTunnelEndWait}} {
 		synctest.Test(t, func(t *testing.T) {
 			near, router := net.Pipe()
 			defer router.Close()
 			tunnel := &DoorTunnel{Dial: func(string) (net.Conn, error) { return near, nil }}
 			ctx, cancel := context.WithCancel(t.Context())
-			var taken atomic.Int32
+			var taken, told atomic.Int32
 			over := pending(func() error { return tunnel.Run(ctx, nil, func(net.Conn) { taken.Add(1) }, nil) })
 			_, _ = link.DecodeWithin(router, MaxTunnelFrame)
 			body, _ := json.Marshal(Published{ID: "0123456789abcdef", Link: "vif://router.example:7777/0123456789abcdef"})
@@ -864,7 +865,15 @@ func TestAnEndedDoorWaitsForItsRouterWithinItsBound(t *testing.T) {
 			if tt.stream {
 				rawPeer{t, router}.send(MsgTunnelOpen, 1)
 			}
-			go io.Copy(io.Discard, router) // read, and answered nothing
+			if tt.read { // and answered nothing
+				go func() {
+					for msg, err := link.Decode(router); err == nil; msg, err = link.Decode(router) {
+						if msg.Type == MsgTunnelEnd {
+							told.Add(1)
+						}
+					}
+				}()
+			}
 			synctest.Wait()
 			began := time.Now()
 			if tt.ended {
@@ -872,15 +881,18 @@ func TestAnEndedDoorWaitsForItsRouterWithinItsBound(t *testing.T) {
 			}
 			cancel()
 			synctest.Wait()
-			if held := taken.Load(); tt.ended {
+			if held := taken.Load(); tt.ended && tt.read {
 				rawPeer{t, router}.send(MsgTunnelOpen, 2)
 				if synctest.Wait(); taken.Load() != held {
 					t.Error("a run that ended its door took a stream opened on it since")
 				}
 			}
 			if err := <-over; err != nil || time.Since(began) != tt.want {
-				t.Errorf("with its door ended %t and a stream open %t the run was over %v later, %v; want %v",
-					tt.ended, tt.stream, time.Since(began), err, tt.want)
+				t.Errorf("with its door ended %t, a stream open %t and its router reading %t the run was over %v later, %v; want %v",
+					tt.ended, tt.stream, tt.read, time.Since(began), err, tt.want)
+			}
+			if synctest.Wait(); (told.Load() == 1) != (tt.ended && tt.read) {
+				t.Errorf("with its door ended %t and a stream open %t the router was told %d times", tt.ended, tt.stream, told.Load())
 			}
 		})
 	}

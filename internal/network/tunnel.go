@@ -833,24 +833,21 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 // release ends the control connection as Run's context does: at once, or where the run
 // ended the door (End) once the router, told so, closed it, the reader reading on, since
 // a close over unread bytes would reset it and drop what is still to be sent. The
-// streams end first, each with what its holder still sends; one bound holds both waits.
+// streams end first, each with what its holder still sends; one bound holds it all.
 func (t *DoorTunnel) release(m *mux) {
 	defer m.fail(net.ErrClosed)
 	if !t.over.Load() {
 		return
 	}
-	bound, cancel := context.WithTimeout(context.Background(), parameter.NetworkTunnelEndWait)
-	defer cancel()
+	// Closed by it, so a router that reads nothing holds no write past it
+	defer time.AfterFunc(parameter.NetworkTunnelEndWait, func() { _ = m.fail(net.ErrClosed) }).Stop()
 	select {
 	case <-m.finish():
 	case <-m.done:
-	case <-bound.Done():
+	case <-time.After(parameter.NetworkTunnelEndWait / 2): // the router is told, whoever holds a stream open
 	}
 	_ = m.send(MsgTunnelEnd, nil, nil)
-	select {
-	case <-m.done:
-	case <-bound.Done():
-	}
+	<-m.done
 }
 
 // keep says the run is there until ctx or the connection ends, and reports a host's
