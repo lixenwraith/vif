@@ -2040,7 +2040,7 @@ the price of play without a server; then plug the holes found, one PR each.
 - Priority: P2, an audit
 - Status: backlog
 - Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
-  `leaveSessionLocked`, `relayedLocked`, `sessionRoleLocked`),
+  `leaveSessionLocked`, `keptLocked`, `sessionRoleLocked`),
   `internal/app/internal/membership/relay.go` (`reopenRelayDoor`, `returnAcceptor`,
   `relaySeatingLocked`), `internal/app/internal/membership/converge.go` (`redialDoor`),
   `internal/converge/authority.go` (`beginSuccession`, `driveWalk`, `endFollow`,
@@ -2053,16 +2053,6 @@ the price of play without a server; then plug the holes found, one PR each.
 A relay in a session pinned to its host goes on hosting the people it relays once
 that host is gone, keeping their places and its `-relay` door for them alone
 (Multi-player §5.5, §5.6; `./script/test.sh tree` runs it over three terminals).
-Running `-relay` is its player's word for that, and the door asks no passphrase,
-taking back only proved keys of the people it kept. The one rule that says so is
-owed in the code: every run is the authority of what is behind it and follows what
-is ahead of it, a fork is that authority taking effect when the way up is lost, and
-a take-over is a run becoming the authority of runs that are not behind it, which
-alone needs an address shared and a player's word. Today the roles (`sessionRoles`:
-host, successor, kept, seats, left), `relaySeatingLocked`, `relayedLocked` and
-`leaveSessionLocked`'s `keepAll` each answer part of whose place a run keeps, whose
-door takes whom back and what a session advertises.
-
 What it still leaves:
 - Gaps seen while building it, none worse than before, when each person forked alone at
   once: a person whose link to the relay blipped as it forked is not kept, nor one

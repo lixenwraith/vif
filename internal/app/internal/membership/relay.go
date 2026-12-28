@@ -160,10 +160,9 @@ func (m *Membership) AwaitDoors() {
 }
 
 // doorHandshake is the port a connection at the -relay door a router publishes
-// joins and the handshake it runs there: the relay's, or once a pinned fork kept the
-// people it relayed, the one that takes them back (returnAcceptor). Neither spends a
-// budget, the router having charged each dialer, as a routed game's door spends none
-// at its host. Nil with no port.
+// joins and the handshake it runs there: the relay's, or a fork's (returnAcceptor).
+// Neither spends a budget, the router having charged each dialer, as a routed game's
+// door spends none at its host. Nil with no port.
 func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.PeerID, error)) {
 	port := m.joinPort()
 	if port == nil {
@@ -178,11 +177,10 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 	return port, m.relayAcceptor(nil, true)
 }
 
-// reopenRelayDoor moves the -relay door to the session a pinned fork goes on in, for
-// the people it relayed and kept the places of, who redial it once their links here
-// go and take those places back (returnAcceptor). It runs before the port it stood on
-// closes, which drops those links, so it is open at their first dial; one a router
-// publishes stays published, and takes them on whichever port the run holds.
+// reopenRelayDoor moves the -relay door to the session a fork goes on in, for the people
+// behind it to take their places back at (returnAcceptor). It runs before the port it
+// stood on closes, which drops their links, so it is open at their first dial; one a
+// router publishes stays published, and takes them on whichever port the run holds.
 func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	m.tunnelMu.Lock()
 	bound, name, tunnel := m.relayBound, m.returnDoor, m.tunnelStop != nil
@@ -210,18 +208,17 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	return nil
 }
 
-// returnAcceptor is the -relay door of the session a pinned fork goes on in: the
-// host's handshake, admit's budget first, for a dial whose key holds the place of a
-// person this run relayed into the session it left (reopenRelayDoor), under that
-// session's name, which they dial, and no passphrase: the key it proves is the
-// place's. Nobody new is let in at it; :host opens a door that lets them in.
+// returnAcceptor is the -relay door of the session a fork goes on in: the host's
+// handshake, admit's budget first, for a dial whose key holds the place of a person kept
+// (keptLocked), under the name of the session left, which they dial, and no passphrase:
+// the key it proves is the place's.
 func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) func(net.Conn) (link.PeerID, error) {
 	c := network.Coordinator{
 		Preview: func(a network.Admission) (network.SessionOffer, error) {
-			return m.previewSeat(a, seatReturning)
+			return m.previewSeat(a, seatKept)
 		},
 		Assign: func(a network.Admission) (network.SessionOffer, error) {
-			return m.assignWith(a, seatReturning)
+			return m.assignWith(a, seatKept)
 		},
 		Release: m.releaseParticipant,
 		Admit:   admit,
@@ -239,57 +236,30 @@ func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) fun
 	return network.HostAcceptor(c, network.DefaultConfig().ConnectTimeout)
 }
 
-// errNotReturning turns away a dial whose key holds no place in the session a pinned
-// fork goes on in for the players its run relayed, or that only watches it: at its
-// -relay door, or through one of theirs (relaySeatingLocked). It takes them back,
-// and nobody new.
+// errNotReturning turns away a dial whose key holds no place kept, or that only watches,
+// where a kept place alone is seated (seatKept).
 var errNotReturning = &network.Refusal{Code: network.RefusalUnknown,
 	Reason: "this session takes back only the players its host relayed before its own host left"}
 
-// relaySeatingLocked is whom a join this run's session takes through one of its
-// players may seat: anyone, but in the one a pinned fork goes on in for the players
-// it relayed a key's own place alone, theirs and their bots', as at its -relay door
-// (returnAcceptor), until its player opens it to others with :host. Caller MUST hold
-// updateMutex.
+// relaySeatingLocked is whom this run's session seats through one of its players, and
+// shows itself to: anyone, but in a fork's a kept place alone until its player's :host
+// (keptLocked). Caller MUST hold updateMutex.
 func (m *Membership) relaySeatingLocked() seating {
-	if m.cfg.HostAddress != "" || !m.keepsRelayed() {
-		return seatAnyone
-	}
-	return seatKeyed
-}
-
-// keepsRelayed reports that this run's session is the one a pinned fork went on in
-// for the players it relayed, whose -relay door takes back them alone.
-func (m *Membership) keepsRelayed() bool {
 	m.tunnelMu.Lock()
 	defer m.tunnelMu.Unlock()
-	return m.returnDoor != nil
+	if m.returnDoor == nil || m.cfg.HostAddress != "" {
+		return seatAnyone
+	}
+	return seatKept
 }
 
-// keptPlayersLocked reports that such a session still holds a place of a player it
-// relayed, linked or on the way back: what :join would drop, and a restart strand.
-// Caller MUST hold updateMutex.
-func (m *Membership) keptPlayersLocked() bool {
-	local := link.PeerID(m.world.LocalParticipant())
-	return m.keepsRelayed() && slices.ContainsFunc(m.worldRosterLocked(), func(p network.RosterEntry) bool {
-		return p.ID != local && p.Holder == 0
-	})
-}
-
-// newcomerDoors is every door port answers at but the -relay door a pinned fork
-// kept, which lets nobody new in: the doors :host names and the LAN beacon offers.
+// newcomerDoors is every door port answers at that lets a newcomer in, which a fork's
+// -relay door never does (keptLocked): those :host names and the LAN beacon offers.
 func (m *Membership) newcomerDoors(port *link.SocketPort) []net.Addr {
 	doors := port.Doors()
 	m.tunnelMu.Lock()
-	kept := m.relayBound
-	if m.returnDoor == nil {
-		kept = ""
-	}
-	m.tunnelMu.Unlock()
-	if kept == "" {
-		return doors
-	}
-	return slices.DeleteFunc(doors, func(d net.Addr) bool { return d.String() == kept })
+	defer m.tunnelMu.Unlock()
+	return slices.DeleteFunc(doors, func(d net.Addr) bool { return m.returnDoor != nil && d.String() == m.relayBound })
 }
 
 // relayAcceptor is the join handshake this run serves for its bots, whose streams

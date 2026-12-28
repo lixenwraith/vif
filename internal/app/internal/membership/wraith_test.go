@@ -5,12 +5,12 @@ package membership
 
 import (
 	"encoding/json"
-	"maps"
 	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
@@ -227,27 +227,49 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 	}
 }
 
-// TestAPinnedForkTakesAlongThePeopleBehindIt: whom a fork from a pinned session takes
-// along is each person behind it at a -relay door it serves, linked to it or one
-// whose artifacts it passes on: not the host it lost, the relay it came in through, a
-// bot or anyone else, and nobody at all when it serves no door.
-func TestAPinnedForkTakesAlongThePeopleBehindIt(t *testing.T) {
+// TestARunGoesOnWithThePlacesOfThoseBehindIt: whose places a run leaving its session keeps.
+// On :leave its own bots' alone; as a fork, those of each person behind it at a door it
+// serves too, linked to it or heard through one who is, with their bots, and not the host
+// it lost, the relay it came in through, anyone else or a bot it never seated; and every
+// player's where the session migrates, for its :host to give back.
+func TestARunGoesOnWithThePlacesOfThoseBehindIt(t *testing.T) {
 	t.Parallel()
 	mesh := network.NewMesh()
 	for _, id := range []link.PeerID{engine.CoordinatorParticipant, 3, 4, 5} {
 		mesh.Link(2, id)
 	}
-	roster := []network.RosterEntry{{ID: engine.CoordinatorParticipant}, {ID: 2}, {ID: 3}, {ID: 4},
-		{ID: 5, Holder: 2}, {ID: 6, Holder: 4}, {ID: 7}, {ID: 8}}
-	m := wraithWorld()()
-	m.joinedThrough = 3
-	m.world.AddSystem(behind{7}, engine.SystemProfile{})
-	if got := m.relayedLocked(mesh.Node(2), roster, 2); len(got) != 0 {
-		t.Fatalf("a fork serving no door takes %v along; want nobody", got)
-	}
-	m.relayBound = "127.0.0.1:1"
-	if got, want := m.relayedLocked(mesh.Node(2), roster, 2), map[link.PeerID]bool{4: true, 7: true}; !maps.Equal(got, want) {
-		t.Fatalf("a fork at its door takes %v along; want the person linked to it there and the one behind that, %v", got, want)
+	for name, tt := range map[string]struct {
+		door    string
+		migrate bool
+		lost    bool
+		want    []link.PeerID
+		behind  bool
+	}{
+		":leave":                         {door: "127.0.0.1:1", want: []link.PeerID{5}},
+		"a fork":                         {door: "127.0.0.1:1", lost: true, want: []link.PeerID{4, 5, 6, 7}, behind: true},
+		"a fork serving no door":         {lost: true, want: []link.PeerID{5}},
+		"a fork of one that migrates":    {door: "127.0.0.1:1", lost: true, migrate: true, want: []link.PeerID{1, 3, 4, 5, 6, 7, 8}},
+		":leave of a session that moves": {door: "127.0.0.1:1", migrate: true, want: []link.PeerID{5}},
+	} {
+		m := wraithWorld()()
+		m.cfg, m.places = &config.Membership{Migrate: tt.migrate}, NewPlaceKeeper(nil)
+		m.joinedThrough, m.relayBound = 3, tt.door
+		m.world.Resources.Network = engine.NewNetworkResource(mesh.Node(2))
+		m.world.AddSystem(behind{7}, engine.SystemProfile{})
+		bot := m.places.issue(true, network.NewKey(), nil, 4, "left")
+		m.places.release(bot)
+		kept, carried, behind := m.keptLocked([]network.RosterEntry{{ID: engine.CoordinatorParticipant}, {ID: 2}, {ID: 3}, {ID: 4},
+			{ID: 5, Holder: 2, Key: bot.id()}, {ID: 6, Holder: 4}, {ID: 7}, {ID: 8}, {ID: 9, Holder: 2, Key: network.NewKey().ID()}}, 2, tt.lost)
+		var got []link.PeerID
+		for _, p := range kept {
+			got = append(got, p.ID)
+			if !p.Away || p.ID == 5 && (len(carried) != 1 || p.Key != carried[0].id() || p.Key == bot.id()) {
+				t.Errorf("%s keeps %+v; want each place away, its bot's under a key of its own", name, p)
+			}
+		}
+		if !slices.Equal(got, tt.want) || behind != tt.behind {
+			t.Errorf("%s keeps the places of participants %v, somebody behind it %t; want %v, %t", name, got, behind, tt.want, tt.behind)
+		}
 	}
 }
 
@@ -687,7 +709,7 @@ func TestTheRelaysOnOneLinkShareTheirChallenges(t *testing.T) {
 	})
 }
 
-// TestTheDoorAForkKeptTakesBackPeopleAlone: the -relay door a pinned fork keeps gives
+// TestTheDoorAForkKeptTakesBackPeopleAlone: the -relay door a fork keeps gives
 // a key the place of a person it holds and never a bot's, which comes back through
 // its holder, whoever the roster names that holder.
 func TestTheDoorAForkKeptTakesBackPeopleAlone(t *testing.T) {

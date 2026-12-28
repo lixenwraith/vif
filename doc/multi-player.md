@@ -1546,34 +1546,39 @@ host that left run §5.1, which in a session that does not migrate is the fork.
 
 A person's fork leaves the same way. `converge.Instance.Forked` hands the run the
 roster it held, and its loop serves the fork as it serves `:leave` (`Membership.forked`,
-`Membership.LeaveSession`). A session pinned to its host has no next host, and nobody
-in it signed up to come back to this run, so its fork keeps its bots' places, as
-`:leave` does, and those of everyone behind it, and the rest go at once. Those people
-came in at its `-relay` door, or at the door of one who did, and lose their path with
-it, and its notice that the host went holds them (§5.1, step 2): the fork keeps the
-place of each person linked to it at a door it serves and of each whose artifacts it
-passed on for a relay behind it (`NetworkSystem.Relays`), with their bots', but not
-the relay it came in through, nor a place the host's roster named its bot that it
-never seated, and moves the door, at its address, onto the session it opens before
-the old port closes (`Membership.relayedLocked`, `Membership.reopenRelayDoor`; a door
-published through the router stays published). Each redials the door it came in at
-as its link drops, retried while the session left still closes or the run behind
-that door is itself on its way back (`Membership.redialDoor`), and takes its own
-place back, one behind another's door through that one's run, and the status bar says
-"Host connection lost; playing on in your relay's session", the relay's "playing on
-with the players you relay", or why the door could not be bound again, when it keeps
-nobody. Nobody else comes in: the door takes back a person's place alone, a bot coming
-back through its holder, and refuses any other dial (`returnAcceptor`), and no
-newcomer is seated through those players, their bots or a door of their own, and no
-spectator is shown the session (§5.8), until this run's player opens it with `:host`
-(`Membership.relaySeatingLocked`).
-While it holds a place of theirs, linked or on the way back, its role, kept, refuses
+`Membership.LeaveSession`).
+
+**Whose place a run keeps.** Every run is the authority of those behind it and follows who
+is ahead of it (`Membership.keptLocked`):
+
+- **`:leave`** keeps its own bots' places alone.
+- **A fork** is that authority taking effect once the way up is lost: it keeps the places
+  of everyone behind it too, with their bots', its `-relay` door takes back them alone by
+  their keys, and nobody else is let in or shown the session until its player's `:host`.
+  Running `-relay` is its player's word for hosting them, so nothing more is asked.
+- **A take-over** is a run authoring for those who are not behind it, which shares an
+  address and waits for a player's word. So a fork of a session that migrates keeps every
+  place, each player's cursor waiting as a Wraith for its player to take back once `:host`
+  opens the door, within its wait, which starts over at the door (§5.4).
+
+Behind a run is each person linked to it at a door it serves and each whose artifacts it
+passed on for a relay behind it (`NetworkSystem.Relays`): not the relay it came in
+through, nor a place the host's roster named its bot that it never seated. They lose their
+path with the run, and its notice that the host went holds them (§5.1, step 2): the fork
+moves the door, at its address, onto the session it opens before the old port closes
+(`Membership.reopenRelayDoor`; a door published through the router stays published).
+Each redials the door it came in at as its link drops, retried while the session left
+still closes or the run behind that door is itself on its way back
+(`Membership.redialDoor`), and takes its own place back, one behind another's door
+through that one's run, and the status bar says "Host connection lost; playing on in your
+relay's session", the relay's "playing on with the players you relay", or why the door
+could not be bound again, when it keeps nobody. The door takes back a person's place
+alone, a bot coming back through its holder, and refuses any other dial
+(`returnAcceptor`); no newcomer is seated through those players, their bots or a door of
+their own, and no spectator is shown the session (§5.8, `Membership.relaySeatingLocked`).
+While the run holds a place of theirs, linked or on the way back, its role, kept, refuses
 `:join`, which would drop them, and a scenario change, and takes `:leave` and `:host`.
-Whether a relay should host the people it relays without choosing to is open (todo,
-Review what a relay hosts once its host is gone). One that migrates keeps every
-place: each other player's cursor waits as a Wraith in the session the fork opens,
-for its player to take back once `:host` opens the door, within its wait, which
-starts over at the door (§5.4).
+
 A hold the lost host set stands there for this run's own `:pause`, and a freeze
 ends; the status bar says which. A seat under such a run ends only when the run
 halts it (`seatEnds`), never on its own fork or the run's, so the leave finds every
@@ -1674,11 +1679,11 @@ its own (`doorHandshake`), the router never dialing an address a caller named, a
 run never binding a port the world can reach. A browser relays nothing and publishes
 nothing, as before.
 
-**A fork keeps its door for its people.** A relay that forks from a session pinned
-to its host takes the people it relayed along (§5.5), and its door, at the address
-they joined at or as the router publishes it, goes on into the session it opens and
-takes back them alone: a dial whose key holds a person's place there, under the left
-session's name, with no passphrase, its key being the proof, and no newcomer
+**A fork keeps its door for its people.** A relay that forks from a session pinned to
+its host is the authority of those behind it from there (§5.5), and its door, at the
+address they joined at or as the router publishes it, goes on into the session it opens
+and takes back them alone: a dial whose key holds a person's place there, under the
+left session's name, with no passphrase, its key being the proof, and no newcomer
 (`returnAcceptor`, refused with `RefusalUnknown`). `:host` opens a door that takes
 newcomers; the `-relay` door stays the people's, and is not among the doors `:host`
 names or the local network beacon offers (`Membership.newcomerDoors`).
@@ -1865,7 +1870,7 @@ port a run opens serves the watch dial at every door it answers at, a second one
 included (`link.Config.AcceptWatch`), a routed game's on each stream of its door too
 (`SocketPort.ServeConn`), and `Membership.watchParticipant` decides
 whether the session is shown, so a door that must show it to nobody, as the one a
-pinned fork keeps for the players it relayed, is refused there, and a test of such
+fork keeps for the players it relayed, is refused there, and a test of such
 a door dials it with `network.WatchSession` as well as a join.
 
 **What a viewer is shown** is `SessionOffer.Watched()`: the game, and the roster's
