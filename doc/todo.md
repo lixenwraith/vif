@@ -2055,11 +2055,9 @@ What it still leaves:
   behind a door of theirs that passed nothing on within the epoch window; a relay
   that takes longer than a succession window to come back to its own relay leaves
   those behind it to fork alone, as does one redialing a host gone silent, which
-  holds on for the away window while they give it two succession windows; a host
+  holds on for the away window while they give it two succession windows; and a host
   that stalled rather than went takes its relay back, and the person redials that
-  relay's new run, whose host may still hold the person's place as linked; and a person
-  whose process restarts as its relay forks proves no place at the fork's door,
-  which names another session than its key was kept for, and is turned away.
+  relay's new run, whose host may still hold the person's place as linked.
 
 ### Derive a door's passphrase off the world lock
 

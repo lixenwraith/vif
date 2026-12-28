@@ -189,7 +189,7 @@ type Membership struct {
 	tunnelMu   sync.Mutex
 	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
 	relayBound string              // where the run bound one itself (serveRelay)
-	returnDoor *string             // the session a fork left, whose people its -relay door alone takes back (keptLocked)
+	returnDoor *leftSession        // the session a fork left, whose people its -relay door alone takes back (keptLocked)
 	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
 	gameStop   context.CancelFunc
 	doorKept   string         // the name of game's document (keepDoor)

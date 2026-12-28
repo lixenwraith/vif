@@ -1686,10 +1686,12 @@ nothing, as before.
 its host is the authority of those behind it from there (§5.5), and its door, at the
 address they joined at or as the router publishes it, goes on into the session it opens
 and takes back them alone: a dial whose key holds a person's place there, under the
-left session's name, with no passphrase, its key being the proof, and no newcomer
-(`returnAcceptor`, refused with `RefusalUnknown`). `:host` opens a door that takes
-newcomers; the `-relay` door stays the people's, and is not among the doors `:host`
-names or the local network beacon offers (`Membership.newcomerDoors`).
+left session's name and first authority key, which its people's places are kept for, so
+a process started again meanwhile proves its own (`leftSession`), with no passphrase
+and no pass read, its key being the proof, and no newcomer (`returnAcceptor`, refused
+with `RefusalUnknown`). `:host` opens a door that takes newcomers; the `-relay` door
+stays the people's, and is not among the doors `:host` names or the local network
+beacon offers (`Membership.newcomerDoors`).
 
 **A host's own door is a routed game.** A player's session reached through the
 site, the router neither allocating nor authoring: `-host vif://<site>:7777`

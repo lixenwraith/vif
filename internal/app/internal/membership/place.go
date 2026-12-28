@@ -34,7 +34,9 @@ type place struct {
 	Slot uint8       `json:"slot"`
 	// Session names the session the place is kept for, its first authority key as a
 	// door names it: a dial proves the place to that session's doors and no other's.
+	// Left is the one its relay left as it forked, which that door still names (leftSession).
 	Session string `json:"session,omitempty"`
+	Left    string `json:"left,omitempty"`
 	// Link is the link its run joined that session by (joinedLink), which tells a
 	// host's start screen whose game the place is in before anything is dialed.
 	Link string `json:"link,omitempty"`
@@ -158,7 +160,9 @@ func (d *proving) doneLocked() {
 
 // keptFor reports whether p is a place of the session a door names; none is of a
 // session unnamed.
-func (p *place) keptFor(session string) bool { return session != "" && p.Session == session }
+func (p *place) keptFor(session string) bool {
+	return session != "" && (p.Session == session || p.Left == session)
+}
 
 // keptAt reports whether door is at the host p's run joined its session by, or at
 // another that session was found at: its key is shown elsewhere at its player's word
@@ -273,7 +277,7 @@ func (k *PlaceKeeper) take(o network.SessionOffer, bot bool) *place {
 				k.storeLocked(q)
 			}
 		}
-		p.Session = s
+		p.Session, p.Left = s, p.Session
 	}
 	if s := passFor(o, p.Key); s != nil {
 		p.Pass = s

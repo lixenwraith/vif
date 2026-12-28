@@ -3259,14 +3259,18 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	}
 
 	var refusal *network.Refusal
-	newcomer := network.DebugConfig(link.RolePeer, "")
+	newcomer, named := network.DebugConfig(link.RolePeer, ""), ""
 	newcomer.Keys = []network.Key{network.NewKey()}
+	newcomer.Kept = func(_, session string) ([]network.Key, []*network.Signed) { named = session; return nil, nil }
 	pending, _, err := network.PreviewSession(relayAddr, newcomer) // turned away before it prepares
 	if pending != nil {
 		pending.Close()
 	}
 	if !errors.As(err, &refusal) || refusal.Code != network.RefusalUnknown {
 		t.Fatalf("a newcomer at the relay's door was answered %v; want it turned away, as the door takes back the players it relayed alone", err)
+	}
+	if left := network.SessionKey(person.authority.TermKeys()); named != left {
+		t.Fatalf("the relay's door names session %q; want the one it left, %q, which the players it relayed keep their places for", named, left)
 	}
 	// Nor is the session shown there: its player opened it to nobody.
 	spectating := func(addr string) error {

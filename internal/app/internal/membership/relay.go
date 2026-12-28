@@ -169,10 +169,10 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 		return nil, nil
 	}
 	m.tunnelMu.Lock()
-	name := m.returnDoor
+	left := m.returnDoor
 	m.tunnelMu.Unlock()
-	if name != nil {
-		return port, m.returnAcceptor(*name, nil)
+	if left != nil {
+		return port, m.returnAcceptor(*left, nil)
 	}
 	return port, m.relayAcceptor(nil, true)
 }
@@ -183,10 +183,10 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 // router publishes stays published, and takes them on whichever port the run holds.
 func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	m.tunnelMu.Lock()
-	bound, name, tunnel := m.relayBound, m.returnDoor, m.tunnelStop != nil
+	bound, left, tunnel := m.relayBound, m.returnDoor, m.tunnelStop != nil
 	m.relayBound = ""
 	m.tunnelMu.Unlock()
-	if tunnel || bound == "" || name == nil {
+	if tunnel || bound == "" || left == nil {
 		return nil
 	}
 	if p, ok := old.(interface{ CloseSession(string) bool }); ok {
@@ -194,7 +194,7 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	}
 	err := errors.New("the session it goes on in has no socket port")
 	if port := m.joinPort(); port != nil {
-		bound, err = port.ServeSession(bound, m.returnAcceptor(*name, m.admissions.Admit), m.releaseRelayedJoiner)
+		bound, err = port.ServeSession(bound, m.returnAcceptor(*left, m.admissions.Admit), m.releaseRelayedJoiner)
 	}
 	if err != nil {
 		m.log.Warn("session", "msg", "relay door not kept for the players it relayed", "error", err.Error())
@@ -208,11 +208,15 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	return nil
 }
 
+// leftSession is the session a fork left as its -relay door still goes by it: the name its
+// people dial, and the first authority key their places are kept for (place.Session).
+type leftSession struct{ name, key string }
+
 // returnAcceptor is the -relay door of the session a fork goes on in: the host's
-// handshake, admit's budget first, for a dial whose key holds the place of a person kept
-// (keptLocked), under the name of the session left, which they dial, and no passphrase:
+// handshake, admit's budget first, as the door of the session left, for a dial whose key
+// holds the place of a person kept (keptLocked). It asks no passphrase and reads no pass:
 // the key it proves is the place's.
-func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) func(net.Conn) (link.PeerID, error) {
+func (m *Membership) returnAcceptor(left leftSession, admit func(net.Addr) error) func(net.Conn) (link.PeerID, error) {
 	c := network.Coordinator{
 		Preview: func(a network.Admission) (network.SessionOffer, error) {
 			return m.previewSeat(a, seatKept)
@@ -226,9 +230,8 @@ func (m *Membership) returnAcceptor(name string, admit func(net.Addr) error) fun
 			return m.noteJoinerReport(id, r, m.wayHolder(true))
 		},
 		Prepared:    m.showJoinerPrepared,
-		Name:        name,
-		Authority:   m.firstTermKey,
-		Pass:        m.checkPass,
+		Name:        left.name,
+		Authority:   func() string { return left.key },
 		Scenario:    m.scenarioBody,
 		Binding:     network.LeafBinding(m.cfg.TLS),
 		PressWindow: m.wiring.ReadyPeriod,

@@ -223,7 +223,7 @@ func TestABotJoinsThroughItsHolderAlone(t *testing.T) {
 		}, []link.PeerID{host}, []link.PeerID{0, person}},
 		{"the door a pinned fork kept", func(h, _ *Membership, report network.JoinerReport) error {
 			h.sessionRoster = append(h.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
-			return joinAt(h.returnAcceptor("", nil), report, nil, away)
+			return joinAt(h.returnAcceptor(leftSession{}, nil), report, nil, away)
 		}, []link.PeerID{0}, []link.PeerID{host, person}},
 		{"a relay's door", func(_, r *Membership, report network.JoinerReport) error {
 			return joinAt(r.relayAcceptor(nil, true), report, nil)
@@ -255,6 +255,43 @@ func TestABotJoinsThroughItsHolderAlone(t *testing.T) {
 				t.Errorf("%s holds a joiner that named participant %d as %+v; want it a bot where it is held alone", way.name, holder, in)
 			}
 		}
+	}
+}
+
+// TestAForksDoorTakesBackAPersonStartedAgain: a person's place is kept for the session their
+// relay left as it forked, which its -relay door goes on naming, so the key of a process
+// started again takes the place back there, and again once it has been back in the fork.
+func TestAForksDoorTakesBackAPersonStartedAgain(t *testing.T) {
+	t.Parallel()
+	fork, _, _ := relayedSession(t)
+	user := newPlaces()
+	before := NewPlaceKeeper(user.process())
+	p := person(before, 3)
+	before.store.(*memoryPlaces).end()
+	fork.sessionRoster = append(fork.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: p.id()})
+	for _, when := range []string{"as its relay forked", "after it came back"} {
+		k := NewPlaceKeeper(user.process())
+		dial := k.dial(false, config.JoinPlace{})
+		cfg := network.DebugConfig(link.RolePeer, "")
+		cfg.Keys, cfg.Kept = []network.Key{network.NewKey()}, dial.proofs
+		near, far := link.Pipe()
+		cfg.Dial = func() (net.Conn, error) { return far, nil }
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = fork.returnAcceptor(leftSession{key: kept}, nil)(near)
+		}()
+		pending, offer, err := network.DialSession(keptAt, cfg)
+		if err != nil || offer.Assigned != 4 {
+			t.Fatalf("a person started again %s was given place %d (%v) at the fork's door; want its own, 4", when, offer.Assigned, err)
+		}
+		if k.take(offer, false) == nil {
+			t.Fatalf("a person started again %s holds no place", when)
+		}
+		_ = pending.Complete(errors.New("the process ended"), network.JoinerReport{})
+		<-done // its place is its Wraith's again
+		pending.Close()
+		k.store.(*memoryPlaces).end()
 	}
 }
 
@@ -416,7 +453,7 @@ func TestEveryDoorNamesTheLeafItServes(t *testing.T) {
 		"the host's door":      {network.MsgSessionRoute, joins(run.sessionAcceptor(nil, true))},
 		"its viewers'":         {network.MsgSessionWatch, run.watchAcceptor(nil, false)},
 		"a guest's own port":   {network.MsgSessionRoute, joins(run.relayAcceptor(nil, true))},
-		"the door a fork kept": {network.MsgSessionRoute, joins(run.returnAcceptor("", nil))},
+		"the door a fork kept": {network.MsgSessionRoute, joins(run.returnAcceptor(leftSession{}, nil))},
 	} {
 		near, far := net.Pipe()
 		go func() { _ = door.serve(tls.Server(far, served)); _ = far.Close() }()

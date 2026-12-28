@@ -1402,6 +1402,7 @@ func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, er
 	m.takeOwnPlaceLocked()
 	old, roster := m.sessionTransportLocked(), m.worldRosterLocked()
 	local := link.PeerID(m.world.LocalParticipant())
+	session := leftSession{m.cfg.SessionName, m.firstTermKey()}
 	kept, carried, behind := m.keptLocked(roster, local, lost)
 	// Nothing names the session left: not the address a restart would go back to,
 	// nor the name the next one would answer to, nor the ceiling it was opened with,
@@ -1444,7 +1445,7 @@ func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, er
 	if behind {
 		// Before the session is anyone's to dial. A game it routed is over.
 		m.tunnelMu.Lock()
-		m.returnDoor = &left.name
+		m.returnDoor = &session
 		m.tunnelMu.Unlock()
 		m.closeGame(false)
 	} else {
