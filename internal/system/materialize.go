@@ -122,12 +122,13 @@ func cancelLanding(w *engine.World, species component.SpeciesType) {
 
 // land asks for the species a materialize carried: a Shared one ran on every
 // instance, each landing its own copy, and a player one ran here alone, so its
-// landing is the D-3 artifact that crosses
+// landing is the D-3 artifact that crosses, naming the cursor whose drains fused
 func (s *MaterializeSystem) land(domain core.Domain, p *event.SpeciesLandRequestPayload) {
 	if domain == core.DomainShared {
 		s.world.PushEventDomain(event.EventSpeciesLandRequest, p, core.DomainShared)
 		return
 	}
+	p.Cursor = s.world.Resources.Player.Entity
 	s.world.PushCrossing(event.EventSpeciesLandRequest, p)
 }
 

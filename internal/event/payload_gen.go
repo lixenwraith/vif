@@ -1650,6 +1650,7 @@ var codecSpeciesLandRequestPayload = structCodec{size: unsafe.Sizeof(SpeciesLand
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.HP), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Gateway), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Wave), kind: kindBool},
+	{off: unsafe.Offsetof(SpeciesLandRequestPayload{}.Cursor), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
 }}
 
 var codecFuseSource = structCodec{size: unsafe.Sizeof(FuseSource{}), fields: []field{

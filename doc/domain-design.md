@@ -94,7 +94,7 @@ never enters the replay suffix (D-9).
 |---|---|
 | Direct player hit on a shared target | one combat request per target |
 | Missile, dust, disruptor or loot-blast area effect | immutable center/radius/attack geometry |
-| Fusion of a participant's drains | the species and header cell its materialize or spirit lands, from the causal participant |
+| Fusion of a participant's drains | the species and header cell its materialize or spirit lands and the cursor whose drains fused, from the causal participant |
 | Shared gold member typed | header, member, and typist cursor |
 | Gold members under a cursor's shield, ember or cell, each tick | header, cursor, member set and the work each takes |
 | Drain breaking a gold member | the member's death |
@@ -413,11 +413,16 @@ causal cursor deterministically before any Player state is read, and only that
 cursor's owner may emit the crossing. The elected cursor holds what it was elected to
 land (`CursorComponent.Fusions`, set by every instance as the request applies, spent as
 the landing does and lapsed a place's wait past its flight, `WraithTimeout`, longer than
-any instance stands still on a live link), and a landing no sweep elected its sender for
-is refused.
+any instance stands still on a live link). A landing names the cursor whose drains fused
+and spends that one's election alone; one no sweep elected is refused, but a pair's swarm.
 
 Personal causes remain distinct. Separate participant-owned drain collisions may
-each produce their own swarm request.
+each produce their own swarm request, as fast as the cursor's drains can fuse and no
+faster: a pair's swarm that lands puts its share of a drain's materialize on the cursor's
+`TimerCooldown`, a whole population's coming to one materialize, and one that would leave
+more there than that and a crossing's horizon (`NetworkApplyHorizonTicks`, whose landings
+may apply in one tick) is refused (`landsFusion`). `FuseSystem` settles each landing once,
+ahead of the species' own systems (`settleLanding`).
 
 What a Shared request does to Shared state may turn only on what every instance
 holds alike: an election or a guard that one instance alone sees decides nothing

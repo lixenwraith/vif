@@ -3180,7 +3180,7 @@ func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 	t.Parallel()
 	const player, onlooker, another = 2, 5, 4 // the onlooker holds no cursor
 	loose := map[event.EventType]crossingAuthor{event.EventFSMTransitionRequest: byPlayer,
-		event.EventDeathBatch: byPlayer, event.EventSpeciesLandRequest: byPlayer, event.EventCombatHealRequest: byPlayer}
+		event.EventDeathBatch: byPlayer, event.EventCombatHealRequest: byPlayer}
 	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
 	own := spawnRemoteCursor(t, s.world, 1, 10, 10, player)
 	others := spawnRemoteCursor(t, s.world, 2, 12, 10, another)
@@ -3196,7 +3196,7 @@ func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 		}
 		for v, i := reflect.ValueOf(p).Elem(), 0; i < v.NumField(); i++ {
 			switch name, f := v.Type().Field(i).Name, v.Field(i); {
-			case name == "Entity" || name == "OwnerEntity" || name == "OriginEntity":
+			case name == "Entity" || name == "OwnerEntity" || name == "OriginEntity" || name == "Cursor":
 				f.SetUint(uint64(as))
 			case f.Type() == reflect.TypeFor[core.Entity]():
 				f.SetUint(uint64(other))

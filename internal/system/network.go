@@ -4280,7 +4280,7 @@ var crossingRules = map[event.EventType]crossingRule{
 	event.EventInputReport:              {actor: actorSlot(func(p *event.InputReportPayload) uint8 { return p.Slot })},
 
 	event.EventDeathBatch:         {by: byPlayer, holds: held(endsGold)},
-	event.EventSpeciesLandRequest: {by: byPlayer, holds: held(landsFusion)},
+	event.EventSpeciesLandRequest: {by: byPlayer, actor: actorEntity(func(p *event.SpeciesLandRequestPayload) core.Entity { return p.Cursor }), holds: held(landsFusion)},
 	event.EventCombatHealRequest:  {by: byPlayer, holds: held(feeds)},
 }
 

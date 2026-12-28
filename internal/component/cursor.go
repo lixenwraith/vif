@@ -32,7 +32,8 @@ type CursorComponent struct {
 	Name string
 
 	// Fusions are the species Shared sweeps elected it to land from its drains, a bit each
-	// until one lands or its TimerDeadline passes; the second word holds one asked again
+	// until a landing naming it spends one or its TimerDeadline passes; the second word holds
+	// one asked again
 	Fusions [2]uint64
 }
 

@@ -552,7 +552,8 @@ runs for its whole span ([Runtime §5](runtime.md#5-simulation-tick-steps)); one
 armed between ticks counts the next tick as well. Systems whose entities end or
 act on a slot declare `Requires: timer`.
 Cursor countdowns stay in their owner-authored stores (D-13), but for the deadline
-one's elected fusions lapse by, which every instance arms alike, and species phase
+one's elected fusions lapse by and the cooldown the pairs' swarms it lands leave (D-16),
+which every instance arms alike, and species phase
 timers stay in the species component beside the phase they time: the swarm's,
 the quasar's and a storm circle's as their behavior machines' elapsed time and
 entry duration (`SwarmComponent.Machine`, `QuasarComponent.Machine`,
