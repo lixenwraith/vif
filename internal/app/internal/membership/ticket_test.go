@@ -279,6 +279,79 @@ func TestARelayedNewcomerHasNoPassTillItIsIn(t *testing.T) {
 	}
 }
 
+// TestARelayVouchesForTheGateItWasOfferedAlone: a session gated by a phrase set, or set
+// again, since a relay came in has that relay's newcomers show a pass, and gives them none
+// before: its door asks what its own offer named. Its bots, a person back in a place and a
+// newcomer with a pass come in through it, as anyone does once it was offered the phrase.
+func TestARelayVouchesForTheGateItWasOfferedAlone(t *testing.T) {
+	t.Parallel()
+	const phrase, other = "the phrase of the fork", "another phrase of the fork"
+	newcomer, away := network.NewKey(), network.NewKey()
+	for _, join := range []struct {
+		name   string
+		gates  []string // the phrases set in turn, the relay taking its place back ahead of the last
+		again  bool     // and once more behind it
+		key    network.Key
+		pass   bool // the dial shows the session's pass over its key
+		holder link.PeerID
+		given  bool // the seat's offer brings a pass
+		in     bool
+	}{
+		{name: "a person, the phrase set since", gates: []string{phrase}, key: newcomer},
+		{name: "a person, the phrase replaced since", gates: []string{phrase, other}, key: newcomer},
+		{name: "a person, the phrase taken off since", gates: []string{phrase, "off"}, key: newcomer, given: true, in: true},
+		{name: "a person, the relay back since", gates: []string{phrase}, again: true, key: newcomer, given: true, in: true},
+		{name: "a person with a pass", gates: []string{phrase}, key: newcomer, pass: true, given: true, in: true},
+		{name: "a person taking its own place back", gates: []string{phrase}, key: away, given: true, in: true},
+		{name: "the relay's own bot", gates: []string{phrase}, key: newcomer, holder: 2, in: true},
+	} {
+		t.Run(join.name, func(t *testing.T) {
+			t.Parallel()
+			host, relay, _ := relayedSession(t)
+			host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: away.ID()})
+			host.midRunPort = link.NewSocketPort(host.HostNetworkConfig()) // a session this run opened
+			t.Cleanup(host.CloseMidRunPort)
+			back := func() {
+				host.leaveRoster(2, false)
+				offer, err := host.assignWith(network.Admission{Proofs: []network.Proof{{Key: relay.LocalKey().Public()}}}, seatKept)
+				if err != nil || offer.Assigned != 2 {
+					t.Fatalf("the relay's own key was given place %d, %v; want its own", offer.Assigned, err)
+				}
+				host.crossArrivalLocked(2, 1)
+			}
+			for i, phrase := range join.gates {
+				if i == len(join.gates)-1 {
+					back()
+				}
+				if err := (Control{host}).SetPassphrase(phrase); err != nil {
+					t.Fatal(err)
+				}
+				host.passphraseDoor()
+			}
+			if join.again {
+				back()
+			}
+			challenge, err := relay.relayNonce()
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh := network.NewKey()
+			dial := network.Admission{Nonce: challenge, Proofs: []network.Proof{fresh.Prove(challenge, nil), join.key.Prove(challenge, nil)}}
+			if join.pass {
+				dial.Shown = host.issuePassLocked(network.RosterEntry{Key: join.key.ID()}, nil)
+			}
+			offer, err := relay.relayAssign(2, dial)
+			if err != nil || (offer.Pass != nil) != join.given {
+				t.Fatalf("given a place, %v, with a pass %t; want one with a pass %t", err, offer.Pass != nil, join.given)
+			}
+			err = host.admitRelayedLocked(2, offer.Assigned, network.JoinerReport{Holder: join.holder})
+			if join.in && err != nil || !join.in && !errors.Is(err, &network.Refusal{Code: network.RefusalSignIn}) {
+				t.Errorf("answered %v; want it taken %t, or else told to sign in", err, join.in)
+			}
+		})
+	}
+}
+
 // TestAPassSeatsItsHolderOnceAtATime: in a gated session a pass gives a new place only
 // while its holder is linked in none: not in the place its key holds, nor in the last new
 // one it gave, each in use while its link answers, and a seat refused gives nothing up.

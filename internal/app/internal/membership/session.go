@@ -1274,7 +1274,7 @@ func (m *Membership) issuePassLocked(entry network.RosterEntry, shown *network.P
 	case entry.Key == "" || len(termKeys) == 0:
 		return nil
 	case shown != nil && shown.Term == term && network.EncodeKey(shown.Key) == entry.Key && !shown.Renewable(now),
-		shown == nil && entry.Holder != 0 && m.passAloneLocked():
+		shown == nil && entry.Holder != 0 && m.passAloneLocked(entry.Holder):
 		return nil
 	}
 	body := network.PassBody{Session: m.cfg.SessionName, Authority: network.DecodeKey(network.SessionKey(termKeys)),
@@ -1724,6 +1724,13 @@ func (m *Membership) offerLocked(anchor event.JoinAnchor, assigned link.PeerID) 
 	if term == 0 {
 		term = network.FirstTerm
 	}
+	verifier := m.doorVerifierLocked()
+	if assigned != 0 { // a preview is nobody's
+		if m.offered == nil {
+			m.offered = make(map[link.PeerID]*network.PassphraseDoor)
+		}
+		m.offered[assigned] = m.door
+	}
 	return network.SessionOffer{
 		Anchor:   anchor,
 		Host:     m.authorityID(),
@@ -1736,7 +1743,7 @@ func (m *Membership) offerLocked(anchor event.JoinAnchor, assigned link.PeerID) 
 		TermKeys:       m.termKeysLocked(),
 		KeepOut:        slices.Clone(m.keepOut),
 		Gated:          m.gatedLocked(),
-		Door:           m.doorVerifierLocked(),
+		Door:           verifier,
 		FixedAuthority: m.fixedAuthority(),
 		Players:        m.playersSet(),
 		NoCheats:       m.cfg.NoCheats || m.wiring.SessionNoCheats,

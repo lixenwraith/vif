@@ -424,16 +424,16 @@ the site. A run whose player gave the passphrase for its join runs the exchange 
 time all the same (§3.5).
 
 - **Issued** at every seat: the offer carries it (`SessionOffer.Pass`), signed by the
-  authority with its own participant key (a fleet pod's is the key it makes at
-  start). It names the session, the first authority key its terms hold
-  (`SessionKey`: a session a run opens after another counts its terms on from that
-  one's, so its first terms hold none), so a later session under the same name
-  refuses it, the participant's key, the kind, the account and
-  name when a ticket named one, the term and an expiry (`PassBody`, `PassLifetime`).
-  A redial showing a pass of the current term for the place it takes, still under
-  half its life, takes none in its offer (`Renewable`), nor does a relay's newcomer or
-  bot whose dial showed none where a relay's door takes a pass alone (§3.6), since
-  nobody vouched for it yet; any other seat takes a fresh one.
+  authority with its own participant key (a fleet pod's is the key it makes at start).
+  It names the session, the first authority key its terms hold (`SessionKey`: a session
+  a run opens after another counts its terms on from that one's, so its first terms
+  hold none), so a later session under the same name refuses it, the participant's key,
+  the kind, the account and name when a ticket named one, the term and an expiry
+  (`PassBody`, `PassLifetime`). A redial showing a pass of the current term for the
+  place it takes, still under half its life, takes none in its offer (`Renewable`), nor
+  does a relay's newcomer or bot whose dial showed none where a relay's word is not
+  enough (§3.5, §3.6), since nobody vouched for it yet; any other seat takes a fresh
+  one.
 - **Shown** by the dial the door asks: the door's question names the session's
   first authority key (`AuthResponse.Authority`), not its name, which the router
   rewrites along a published route, and the dial shows the pass it keeps for that
@@ -543,8 +543,12 @@ a relay's door and a successor's serve the exchange from it (`OpenDoor`) and a n
 joins there as at the host's; a scenario change hands it to the run that reopens the
 door (`RestartAsk.Door`), and a run's own bots, on a stream inside the process, are
 asked for none, nor for a pass. A gated door with no verifier, a relay's in a session
-that takes the site's ticket (§3.6), admits a pass alone (`Coordinator.Gated`). Whom
-the verifier goes to is [the
+that takes the site's ticket (§3.6), admits a pass alone (`Coordinator.Gated`). A relay
+vouches for the gate its own offer named: a phrase a fork's `:host` sets, or sets
+again, once the people it relayed are back is not what their `-relay` doors ask, so a
+newcomer one of them brings in shows a pass, as where the ticket gates, until that
+relay takes its place back under the new phrase (`Membership.offered`, `passAlone`).
+Whom the verifier goes to is [the
 todo's](todo.md#tighten-what-a-relay-and-a-successor-are-trusted-with) to decide.
 
 A machine in the middle that answers for the door receives a proof it can test
@@ -580,7 +584,7 @@ host that did (`passAlone`), the authority seats a person a relay brings in on a
 it verified itself or in the place its own key took back, and refuses another
 `RefusalSignIn`; the relay's own bots are its to seat. The gate is the session's: a run
 that took it over opens no door by a phrase of its own (`passphraseDoorLocked`). A
-passphrase session takes its relays' word, their doors asking the same exchange (§3.5).
+passphrase session takes its relays' word while their doors ask the same exchange (§3.5).
 
 An anonymous ticket's subject is the dial's address (`SubjectOf`), so the router
 names the player to the pod, and a pod run with `-admit ticket` refuses a new

@@ -1584,7 +1584,9 @@ or a door of their own, and no spectator is shown the session (§5.8,
 `Membership.relaySeatingLocked`). While the run holds a place of theirs, linked or on
 the way back, its role, kept, refuses `:join`, which would drop them, and a scenario
 change, and takes `:leave` and `:host`, which keeps the authority policy those players
-hold and refuses the other word.
+hold and refuses the other word, and under a phrase takes a newcomer through a door of
+theirs on a pass alone ([Auth and session design
+§3.5](auth-session-design.md#35-passphrase-doors)).
 
 A hold the lost host set stands there for this run's own `:pause`, and a freeze
 ends; the status bar says which. A seat under such a run ends only when the run

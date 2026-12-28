@@ -897,22 +897,25 @@ func (m *Membership) relayedSlot(relay, leaf link.PeerID) (slot uint8, join *rel
 	return p.Slot, nil, p.Holder == relay && !p.Away
 }
 
-// errUnvouched refuses a person a relay brings in to a session that takes the site's
-// ticket, whose dial showed this run nothing of its own.
+// errUnvouched refuses a person a relay brings in past a gate its door does not ask,
+// whose dial showed this run nothing of its own.
 var errUnvouched = &network.Refusal{Code: network.RefusalSignIn,
-	Reason: "this session takes the site's ticket, and the dial its relay carried showed no pass"}
+	Reason: "the relay's door asks less than this session does, and the dial it carried showed no pass; join at the host's door"}
 
-// passAlone reports a session a relay's door takes a pass alone for, being gated with no
-// passphrase to ask: its host takes the site's ticket, which no relay checks, this run
-// or the one it took the session over from.
-func (m *Membership) passAlone() bool {
+// passAlone reports a gate relay's door does not ask for, so that a newcomer it brings in
+// shows a pass: the site's ticket, which no relay checks, at this run's doors or those of
+// the one it took the session over from, or a passphrase set since that relay's offer.
+func (m *Membership) passAlone(relay link.PeerID) bool {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	return m.passAloneLocked()
+	return m.passAloneLocked(relay)
 }
 
 // passAloneLocked is passAlone for a caller holding sessionMu.
-func (m *Membership) passAloneLocked() bool { return m.gatedLocked() && m.doorVerifierLocked() == nil }
+func (m *Membership) passAloneLocked(relay link.PeerID) bool {
+	door, offered := m.offered[relay]
+	return m.gatedLocked() && (m.doorVerifierLocked() == nil || offered && door != m.door)
+}
 
 // admitRelayedLocked crosses the arrival of a participant that installed its relay's
 // world, which spends its join. Its report settles what the assignment only guessed: a
@@ -923,7 +926,7 @@ func (m *Membership) admitRelayedLocked(relay, leaf link.PeerID, report network.
 	if !ok || join == nil {
 		return fmt.Errorf("participant %d is not joining through participant %d", leaf, relay)
 	}
-	if report.Holder == 0 && !join.vouched && m.passAlone() {
+	if report.Holder == 0 && !join.vouched && m.passAlone(relay) {
 		return errUnvouched
 	}
 	if err := m.noteJoinerReport(leaf, report, 0, relay); err != nil {

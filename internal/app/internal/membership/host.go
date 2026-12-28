@@ -1334,7 +1334,7 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	m.sessionOffer = network.SessionOffer{Door: m.wiring.Door, Gated: m.wiring.Door != nil}
 	m.wiring.Door = nil
 	m.door.Close()
-	m.door = nil
+	m.door, m.offered = nil, nil
 	m.keepOut = nil
 	m.openAwayLocked(kept)
 	roster := slices.Clone(m.sessionRoster)

@@ -131,6 +131,11 @@ type Membership struct {
 	door    *network.PassphraseDoor
 	tickets *network.TicketGate
 
+	// offered is the credential whose verifier each participant's last offer carried, nil
+	// for none: what a -relay door of its asks, whatever :host set since (passAloneLocked).
+	// One offered by the host before this run holds none here. sessionMu guards it.
+	offered map[link.PeerID]*network.PassphraseDoor
+
 	// deriving is held over the KDF of door's credential, so dials at once run it once.
 	// It is taken before sessionMu, and by no holder of either lock.
 	deriving sync.Mutex
