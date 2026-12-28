@@ -2051,13 +2051,14 @@ that host is gone, keeping their places and its `-relay` door for them alone
 (Multi-player §5.5, §5.6; `./script/test.sh tree` runs it over three terminals).
 What it still leaves:
 - Gaps seen while building it, none worse than before, when each person forked alone at
-  once: a person whose link to the relay blipped as it forked is not kept, nor one
-  behind a door of theirs that passed nothing on within the epoch window; a relay
+  once: a person whose link to the relay blipped as it forked is not kept; a relay
   that takes longer than a succession window to come back to its own relay leaves
   those behind it to fork alone, as does one redialing a host gone silent, which
-  holds on for the away window while they give it two succession windows; and a host
+  holds on for the away window while they give it two succession windows; a host
   that stalled rather than went takes its relay back, and the person redials that
-  relay's new run, whose host may still hold the person's place as linked.
+  relay's new run, whose host may still hold the person's place as linked; and a person
+  behind another's door whose process restarts as the relay ahead forks is turned away
+  there, that door naming the new session.
 
 ### Derive a door's passphrase off the world lock
 
@@ -2281,8 +2282,6 @@ spawns that do not anchor on a cursor: the gold cycle fails and retries with non
 A fork, a `:leave` and a dropped player go on in a session with no door, which
 shows no badge and keeps the places §5.5 says. What the run says of itself is
 still off:
-- A run with its own bots shows their in-process links as a network session's,
-  `2P:0 4ms`.
 - On Android, a fork made while the player is away plays on unpaused, since away
   is applied only when it changes (`setAway`); and a guest the phone froze past its
   host's Wraith wait forks on thaw saying its host connection was lost, though the

@@ -779,6 +779,7 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 		if err := copied.RestoreState(s.CopyState()); err != nil {
 			t.Fatal(err)
 		}
+		s.world.Resources.Game.State.SetGameTicks(10 * window) // both long quiet
 		if got, kept := s.Carrier(6), copied.Carrier(6); got != 2 || kept != 2 {
 			t.Fatalf("%s: one behind participant 4 is carried on link %d, on %d in a copy of the run; want 4's, 2", name, got, kept)
 		}

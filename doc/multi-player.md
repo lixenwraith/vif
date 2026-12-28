@@ -1563,24 +1563,26 @@ is ahead of it (`Membership.keptLocked`):
   place, each player's cursor waiting as a Wraith for its player to take back once `:host`
   opens the door, within its wait, which starts over at the door (§5.4).
 
-Behind a run is each person linked to it at a door it serves and each whose artifacts it
-passed on for a relay behind it (`NetworkSystem.Relays`): not the relay it came in
-through, nor a place the host's roster named its bot that it never seated. They lose their
-path with the run, and its notice that the host went holds them (§5.1, step 2): the fork
-moves the door, at its address, onto the session it opens before the old port closes
-(`Membership.reopenRelayDoor`; a door published through the router stays published).
-Each redials the door it came in at as its link drops, retried while the session left
-still closes or the run behind that door is itself on its way back
-(`Membership.redialDoor`), and takes its own place back, one behind another's door
-through that one's run, and the status bar says "Host connection lost; playing on in your
-relay's session", the relay's "playing on with the players you relay", or why the door
-could not be bound again, when it keeps nobody. The door takes back a person's place
-alone, a bot coming back through its holder, and refuses any other dial
-(`returnAcceptor`); no newcomer is seated through those players, their bots or a door of
-their own, and no spectator is shown the session (§5.8, `Membership.relaySeatingLocked`).
-While the run holds a place of theirs, linked or on the way back, its role, kept, refuses
-`:join`, which would drop them, and a scenario change, and takes `:leave` and `:host`,
-which keeps the authority policy those players hold and refuses the other word.
+Behind a run is each person it carries at a door it serves, on their own link or on
+that of one whose own door takes them back, however long they wait in silence
+(`NetworkSystem.Carrier`), or passed on until a moment ago (`NetworkSystem.Relays`):
+not the relay it came in through, nor a place the host's roster named its bot that it
+never seated. They lose their path with the run, and its notice that the host went
+holds them (§5.1, step 2): the fork moves the door, at its address, onto the session it
+opens before the old port closes (`Membership.reopenRelayDoor`; a door published
+through the router stays published). Each redials the door it came in at as its link
+drops, retried while the session left still closes or the run behind that door is
+itself on its way back (`Membership.redialDoor`), and takes its own place back, one
+behind another's door through that one's run, and the status bar says "Host connection
+lost; playing on in your relay's session", the relay's "playing on with the players you
+relay", or why the door could not be bound again, when it keeps nobody. The door takes
+back a person's place alone, a bot coming back through its holder, and refuses any
+other dial (`returnAcceptor`); no newcomer is seated through those players, their bots
+or a door of their own, and no spectator is shown the session (§5.8,
+`Membership.relaySeatingLocked`). While the run holds a place of theirs, linked or on
+the way back, its role, kept, refuses `:join`, which would drop them, and a scenario
+change, and takes `:leave` and `:host`, which keeps the authority policy those players
+hold and refuses the other word.
 
 A hold the lost host set stands there for this run's own `:pause`, and a freeze
 ends; the status bar says which. A seat under such a run ends only when the run
@@ -2072,13 +2074,14 @@ lost`, `Host lost`, `Net: down`, `Net: wait`, or `<players>P:<local hex slot> <r
 trip>` with at most one qualifier — `slow!`, `desync <ticks>`, `loss <pct>%` or `slow`
 — and a background that is green, amber or red by the worst of the round trip and that
 qualifier. A run in no session shows none, nor does one hosting at no door with nobody
-linked, which nobody can reach (`link.StateIdle`); a door `:host` opens there reads
-`Net: wait` as a fresh host's does, whoever the session held before. `Relay lost`,
-`Host lost` and `Net: down` flash red and amber for `StatusFlashDuration` (3 s) as the
-loss lands, a lost host's even where the run plays on alone at once; then `Net: down`
-leaves, and the others and `Migrating` stay while the loss lasts. A run cut off from
-the relay it came in through has lost no host it knows of, so its badge, its status
-line and `:session` name the relay, on the fork that may come of it too
+linked, which nobody can reach (`link.StateIdle`), nor one linked to its own bots
+alone, inside the process, whose links `:session` leaves out as well; a door `:host`
+opens there reads `Net: wait` as a fresh host's does, whoever the session held before.
+`Relay lost`, `Host lost` and `Net: down` flash red and amber for `StatusFlashDuration`
+(3 s) as the loss lands, a lost host's even where the run plays on alone at once; then
+`Net: down` leaves, and the others and `Migrating` stay while the loss lasts. A run cut
+off from the relay it came in through has lost no host it knows of, so its badge, its
+status line and `:session` name the relay, on the fork that may come of it too
 (`network.relay_lost`). The rest of the measurements — jitter, cadence, keyframe
 interval, byte rate, the D-14 latch — are read in the status snapshot and in
 `:session`, where they can be compared.

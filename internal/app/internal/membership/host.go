@@ -1497,9 +1497,10 @@ func (m *Membership) keptLocked(roster []network.RosterEntry, local link.PeerID,
 	return kept, carried, behind
 }
 
-// behindLocked reports a person behind this run at a -relay door it serves: linked to it,
-// or heard through one who is, whose own door takes that person back. The authority it
-// lost and the relay it joined through are ahead of it. Caller MUST hold updateMutex.
+// behindLocked reports a person behind this run at a -relay door it serves: carried here on
+// their own link or on that of one whose own door takes them back, however long they have
+// waited in silence, or passed on until a moment ago. The authority it lost and the relay
+// it joined through are ahead of it. Caller MUST hold updateMutex.
 func (m *Membership) behindLocked(id link.PeerID) (behind bool) {
 	m.tunnelMu.Lock()
 	door := m.relayBound != "" || m.tunnelStop != nil
@@ -1507,8 +1508,8 @@ func (m *Membership) behindLocked(id link.PeerID) (behind bool) {
 	if !door || id == m.authorityID() || id == m.joinedThrough {
 		return false
 	}
-	m.linksLocked(func(l relayLinks) { behind = l.Relays(uint32(id)) })
-	return behind || m.linkedLocked(id)
+	m.linksLocked(func(l relayLinks) { behind = l.Carrier(uint32(id)) != 0 || l.Relays(uint32(id)) })
+	return behind
 }
 
 // SessionTransport returns the attached endpoint, nil when this run has none. The

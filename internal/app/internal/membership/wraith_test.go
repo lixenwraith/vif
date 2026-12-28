@@ -136,7 +136,8 @@ func TestASessionARunOpensIsAwayOnlyFromWhomItKept(t *testing.T) {
 // method short it would find none and answer every question about paths as if alone.
 var _ relayLinks = (*system.NetworkSystem)(nil)
 
-// behind is a network system passing on the raw artifacts of the participants named.
+// behind is a network system that passed on the raw artifacts of the participants named a
+// moment ago, their links gone since.
 type behind []uint32
 
 func (behind) Init()                   {}
@@ -157,6 +158,19 @@ func (behind) Carrier(uint32) uint32   { return 0 }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
 func (behind) HearAuthority(snapshot.CaptureHeader, *engine.TimeControl) (landed, parted bool) {
 	return false, false
+}
+
+// carrying is one that carries the participants named too, each on a link that stands.
+type carrying struct {
+	behind
+	linked []uint32
+}
+
+func (c carrying) Carrier(id uint32) uint32 {
+	if slices.Contains(c.linked, id) {
+		return id
+	}
+	return 0
 }
 
 // leaving is a network system whose barrier holds a departure of each participant named,
@@ -229,15 +243,11 @@ func TestAPlaceGivenBackTakesTheSeatsThatLeftWithIt(t *testing.T) {
 
 // TestARunGoesOnWithThePlacesOfThoseBehindIt: whose places a run leaving its session keeps.
 // On :leave its own bots' alone; as a fork, those of each person behind it at a door it
-// serves too, linked to it or heard through one who is, with their bots, and not the host
-// it lost, the relay it came in through, anyone else or a bot it never seated; and every
-// player's where the session migrates, for its :host to give back.
+// serves too, carried on a link here or heard a moment ago, with their bots, and not the
+// host it lost, the relay it came in through, anyone else or a bot it never seated; and
+// every player's where the session migrates, for its :host to give back.
 func TestARunGoesOnWithThePlacesOfThoseBehindIt(t *testing.T) {
 	t.Parallel()
-	mesh := network.NewMesh()
-	for _, id := range []link.PeerID{engine.CoordinatorParticipant, 3, 4, 5} {
-		mesh.Link(2, id)
-	}
 	for name, tt := range map[string]struct {
 		door    string
 		migrate bool
@@ -246,20 +256,19 @@ func TestARunGoesOnWithThePlacesOfThoseBehindIt(t *testing.T) {
 		behind  bool
 	}{
 		":leave":                         {door: "127.0.0.1:1", want: []link.PeerID{5}},
-		"a fork":                         {door: "127.0.0.1:1", lost: true, want: []link.PeerID{4, 5, 6, 7}, behind: true},
+		"a fork":                         {door: "127.0.0.1:1", lost: true, want: []link.PeerID{4, 5, 6, 7, 8}, behind: true},
 		"a fork serving no door":         {lost: true, want: []link.PeerID{5}},
-		"a fork of one that migrates":    {door: "127.0.0.1:1", lost: true, migrate: true, want: []link.PeerID{1, 3, 4, 5, 6, 7, 8}},
+		"a fork of one that migrates":    {door: "127.0.0.1:1", lost: true, migrate: true, want: []link.PeerID{1, 3, 4, 5, 6, 7, 8, 9}},
 		":leave of a session that moves": {door: "127.0.0.1:1", migrate: true, want: []link.PeerID{5}},
 	} {
 		m := wraithWorld()()
 		m.cfg, m.places = &config.Membership{Migrate: tt.migrate}, NewPlaceKeeper(nil)
 		m.joinedThrough, m.relayBound = 3, tt.door
-		m.world.Resources.Network = engine.NewNetworkResource(mesh.Node(2))
-		m.world.AddSystem(behind{7}, engine.SystemProfile{})
+		m.world.AddSystem(carrying{behind{7}, []uint32{engine.CoordinatorParticipant, 3, 4, 5, 8}}, engine.SystemProfile{})
 		bot := m.places.issue(true, network.NewKey(), nil, 4, "left")
 		m.places.release(bot)
 		kept, carried, behind := m.keptLocked([]network.RosterEntry{{ID: engine.CoordinatorParticipant}, {ID: 2}, {ID: 3}, {ID: 4},
-			{ID: 5, Holder: 2, Key: bot.id()}, {ID: 6, Holder: 4}, {ID: 7}, {ID: 8}, {ID: 9, Holder: 2, Key: network.NewKey().ID()}}, 2, tt.lost)
+			{ID: 5, Holder: 2, Key: bot.id()}, {ID: 6, Holder: 4}, {ID: 7}, {ID: 8}, {ID: 9}, {ID: 10, Holder: 2, Key: network.NewKey().ID()}}, 2, tt.lost)
 		var got []link.PeerID
 		for _, p := range kept {
 			got = append(got, p.ID)
