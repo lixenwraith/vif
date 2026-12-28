@@ -337,6 +337,7 @@ func (m *Membership) relayPreview(local link.PeerID) (network.SessionOffer, erro
 		return network.SessionOffer{}, errSessionHandoff
 	}
 	anchor, roster := m.JoinAnchor(), m.WorldRoster()
+	m.passphraseDoor() // as previewSeat has it derived
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	o := handshake(m.offerLocked(anchor, 0))

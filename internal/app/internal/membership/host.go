@@ -142,23 +142,44 @@ func (m *Membership) Passphrase() (string, *auth.KeyCache) {
 // phrase, or by nothing. One that cannot be had leaves the doors gated rather than open,
 // since what gates them stands.
 func (m *Membership) passphraseDoor() *network.PassphraseDoor {
+	m.deriving.Lock()
+	defer m.deriving.Unlock()
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
+	if phrase := m.underivedLocked(); phrase != "" {
+		m.sessionMu.Unlock()
+		d, err := network.NewPassphraseDoor(phrase)
+		m.sessionMu.Lock()
+		if err == nil && m.underivedLocked() == phrase { // else :host set another meanwhile
+			m.door, d = d, nil
+		}
+		d.Close()
+	}
 	return m.passphraseDoorLocked()
 }
 
-// passphraseDoorLocked is passphraseDoor for a caller holding sessionMu.
+// underivedLocked is the phrase this run's door is still to be derived from, "" for
+// none: a session this run opened takes its own before what it last offered, and one it
+// joined that is gated by no phrase none, its host's gate being the ticket. Caller holds
+// sessionMu.
+func (m *Membership) underivedLocked() string {
+	if m.door == nil && (m.midRunPort != nil || m.sessionOffer.Door == nil && !m.sessionOffer.Gated) {
+		return m.cfg.Passphrase
+	}
+	return ""
+}
+
+// passphraseDoorLocked is passphraseDoor for a caller holding sessionMu, under which the
+// KDF runs unless passphraseDoor was called first.
 func (m *Membership) passphraseDoorLocked() *network.PassphraseDoor {
 	if m.door != nil {
 		return m.door
 	}
 	var d *network.PassphraseDoor
 	var err error
-	switch {
-	// A session this run opened takes its phrase before what it last offered; one it
-	// joined that is gated by no phrase takes none, its host's gate being the ticket.
-	case m.cfg.Passphrase != "" && (m.midRunPort != nil || m.sessionOffer.Door == nil && !m.sessionOffer.Gated):
-		d, err = network.NewPassphraseDoor(m.cfg.Passphrase)
+	switch phrase := m.underivedLocked(); {
+	case phrase != "":
+		d, err = network.NewPassphraseDoor(phrase)
 	case m.sessionOffer.Door != nil:
 		d, err = network.OpenDoor(m.sessionOffer.Door)
 	default:
@@ -645,7 +666,7 @@ func (m *Membership) changeScenarioLocked(name string) (bool, error) {
 		}
 		m.tunnelMu.Unlock()
 		m.sessionMu.Lock()
-		if m.door != nil || m.cfg.Passphrase == "" { // else the next run derives its own, off this lock
+		if m.underivedLocked() == "" { // else the next run derives its own, off this lock
 			req.Door = m.doorVerifierLocked()
 		}
 		m.sessionMu.Unlock()
@@ -991,12 +1012,14 @@ func (m *Membership) beginHostingLocked(addr, authority, listing string) (*doorO
 // openGated derives the credential o's doors take and then opens them, under neither lock
 // while it derives, since the KDF outlasts a tick. Caller holds no lock.
 func (m *Membership) openGated(o *doorOpening) error {
+	m.deriving.Lock()
 	door, err := network.NewPassphraseDoor(o.phrase)
 	m.sessionMu.Lock()
-	if err == nil && m.opening == o && m.door == nil { // else an offer derived the session's own
+	if err == nil && m.opening == o && m.door == nil { // else a bot's seat derived the session's own
 		m.door, door = door, nil
 	}
 	m.sessionMu.Unlock()
+	m.deriving.Unlock()
 	door.Close()
 	m.world.RunSafe(func() {
 		switch {

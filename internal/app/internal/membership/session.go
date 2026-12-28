@@ -862,6 +862,7 @@ func (m *Membership) previewParticipant(a network.Admission) (network.SessionOff
 // previewSeat is previewParticipant at a door that seats as seats says.
 func (m *Membership) previewSeat(a network.Admission, seats seating) (network.SessionOffer, error) {
 	anchor := m.JoinAnchor()
+	m.passphraseDoor() // whose verifier the offer carries, derived off the lock it is written under
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	if err := m.refusedLocked(seats == seatKept); err != nil {

@@ -332,8 +332,8 @@ func TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem(t *testing.T) {
 
 // TestAGatedDoorsCredentialIsDerivedOffTheWorldLock: the credential a :host's doors wait
 // for comes to stand while another holds the world lock, and they serve nobody before
-// that hold ends. A dial of the run's own bots meanwhile is told to come again, not
-// offered a credential of its own.
+// that hold ends. A seat asked for meanwhile is told to come again, not offered a
+// credential of its own.
 func TestAGatedDoorsCredentialIsDerivedOffTheWorldLock(t *testing.T) {
 	t.Parallel()
 	m, o := gatedOpening(t, "127.0.0.1:0")
@@ -355,6 +355,50 @@ func TestAGatedDoorsCredentialIsDerivedOffTheWorldLock(t *testing.T) {
 	})
 	if err := <-opened; err != nil || len(o.port.Doors()) != 1 || m.opening != nil {
 		t.Fatalf("the doors opened: %v, serving at %v", err, o.port.Doors())
+	}
+}
+
+// TestAnOffersCredentialIsDerivedOffItsLocks: the first dial a gated session offers a
+// place, its own bot's or one a relay passes on, has the credential its offer carries
+// derived with both locks free, so no tick waits for it.
+func TestAnOffersCredentialIsDerivedOffItsLocks(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		who     string
+		preview func(*Membership) (network.SessionOffer, error)
+	}{
+		{"its session's own", func(m *Membership) (network.SessionOffer, error) { return m.previewParticipant(network.Admission{}) }},
+		{"a relay's", func(m *Membership) (network.SessionOffer, error) { return m.relayPreview(2) }},
+	} {
+		free := 0
+		for try := 0; try < 10 && free < 3; try++ { // a machine too busy to look in time looks again
+			m, _ := gatedOpening(t, "127.0.0.1:0")
+			offered := make(chan bool, 1)
+			go func() {
+				o, err := tt.preview(m)
+				offered <- err == nil && o.Door != nil
+			}()
+			for free = 0; free < 3 && len(offered) == 0; time.Sleep(100 * time.Microsecond) { // [wall]
+				if m.deriving.TryLock() {
+					m.deriving.Unlock()
+					continue
+				}
+				m.world.RunSafe(func() { // once may fall ahead of the KDF, never three times
+					if m.sessionMu.TryLock() {
+						if m.door == nil {
+							free++
+						}
+						m.sessionMu.Unlock()
+					}
+				})
+			}
+			if !<-offered {
+				t.Fatalf("%s: the dial was offered no credential", tt.who)
+			}
+		}
+		if free < 3 {
+			t.Errorf("%s: the locks were held until the credential stood", tt.who)
+		}
 	}
 }
 

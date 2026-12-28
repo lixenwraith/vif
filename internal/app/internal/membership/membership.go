@@ -125,11 +125,15 @@ type Membership struct {
 	keptOutSlots map[string]uint8
 
 	// door is the credential this run's doors take a passphrase against, derived from
-	// cfg.Passphrase before the first door opens (openGated), or by the first offer or
-	// dial under a launch's phrase; nil opens an ungated run's. tickets is the
-	// gate a fleet pod's doors take the site's tickets at; nil takes none.
+	// cfg.Passphrase before a :host's first door opens (openGated), or for the first dial
+	// (passphraseDoor); nil opens an ungated run's. tickets is the gate a fleet pod's
+	// doors take the site's tickets at; nil takes none.
 	door    *network.PassphraseDoor
 	tickets *network.TicketGate
+
+	// deriving is held over the KDF of door's credential, so dials at once run it once.
+	// It is taken before sessionMu, and by no holder of either lock.
+	deriving sync.Mutex
 
 	// midRunPort is the socket a solo run opened for itself, with :host or with no
 	// listener for its bots. A run started with -host takes its endpoint from

@@ -492,8 +492,8 @@ under no lock: `:host` binds its address and opens the session, derives, and tak
 world lock again to serve (`Membership.openGated`), so no tick waits for the KDF (the
 lock held 1 ms where it was 109 to 149, on a 2.1 GHz core), a dial meanwhile waits at
 the bound address, and what would change the session is refused; a lobby a launch gates
-derives at its first dial or offer, under the session's lock alone. It serves the
-credential's `ScramServer` at every door of its own until the run ends
+derives for its first dial, under neither lock either (`Membership.passphraseDoor`). It
+serves the credential's `ScramServer` at every door of its own until the run ends
 (`Membership.ClosePassphraseDoor`), each reading the credential as a dial arrives
 (`Coordinator.Passphrase`), so a phrase typed once the port stands gates the door it
 was typed for; the question names `scram` alone, with `pass`. A dial that holds the
