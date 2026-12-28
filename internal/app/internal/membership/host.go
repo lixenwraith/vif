@@ -33,23 +33,17 @@ import (
 type Control struct{ m *Membership }
 
 // BeginHosting opens this run's doors. Those that wait for a passphrase's credential
-// open once it returned, and the status line says how that went, with a phrase just set.
+// open once it returned, and the status line says how that went.
 func (c Control) BeginHosting(addr, authority, listing string) error {
 	o, err := c.m.beginHostingLocked(addr, authority, listing)
 	if o == nil {
 		return err
 	}
-	untold := c.m.phraseUntold
-	c.m.phraseUntold = false
 	c.m.ctx.SetStatusMessage("Opening this run's doors...", parameter.StatusProgress)
 	core.Go(func() {
 		if err := c.m.openGated(o); err != nil {
 			c.m.log.Warn("session", "msg", "hosting not opened", "address", o.addr, "error", err.Error())
 			c.m.ctx.SetStatusMessage("Host: "+strings.TrimPrefix(err.Error(), "host: "), parameter.StatusError)
-			return
-		}
-		if untold {
-			c.m.ctx.SetStatusMessage("Doors take the passphrase "+o.phrase+"; :session shows it", parameter.StatusNotice)
 		}
 	})
 	return nil
@@ -1028,8 +1022,8 @@ func (m *Membership) giveUpDoorsLocked(o *doorOpening) {
 	m.setMigrate(o.migrate)
 }
 
-// serveDoorsLocked opens o's doors to others: from here the run hosts at them. Caller
-// MUST hold updateMutex.
+// serveDoorsLocked opens o's doors to others, a phrase :host set for them shown last: from
+// here the run hosts at them. Caller MUST hold updateMutex.
 func (m *Membership) serveDoorsLocked(o *doorOpening) error {
 	port, router := o.port, o.router
 	for _, ln := range o.lns {
@@ -1053,6 +1047,10 @@ func (m *Membership) serveDoorsLocked(o *doorOpening) error {
 	if router != "" {
 		port.Route()
 		m.publishGameLocked(router)
+	}
+	if m.phraseUntold {
+		m.phraseUntold = false
+		m.ctx.SetStatusMessage("Doors take the passphrase "+m.cfg.Passphrase+"; :session shows it", parameter.StatusNotice)
 	}
 	m.announce()
 	return nil

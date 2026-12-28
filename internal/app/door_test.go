@@ -838,6 +838,33 @@ func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
 	}
 }
 
+// TestAPhraseIsShownOnceItsDoorsOpen: a phrase a :host set and opened no door behind is
+// shown by the next one that opens any, though the run's bots had it derived meanwhile.
+func TestAPhraseIsShownOnceItsDoorsOpen(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	a, err := NewHeadless(Config{Seed: fixtureSeed, Width: BotWidth, Height: BotHeight, Resources: resource.Options{Embedded: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickUntilCursor(t, a)
+	stop := tickInBackground(a)
+	t.Cleanup(func() { stop(); a.Close() })
+	if said := ex(a, "host "+busy.Addr().String()+" passphrase "+doorPhrase); !strings.HasPrefix(said, "Host 127.0.0.1:") {
+		t.Fatalf(":host at an address in use reads %q; want it refused", said)
+	}
+	ex(a, "bot add")
+	waitForSeats(t, a, 1)
+	exGated(t, a, "host 127.0.0.1:0")
+	waitUntil(t, func() bool {
+		return a.Context().GetStatusMessage() == "Doors take the passphrase "+doorPhrase+"; :session shows it"
+	}, "the player shown the phrase its doors take")
+}
+
 // TestARestartKeepsThePassphraseItsPlayerTyped: the phrase :host set is the next
 // run's too, so a door a scenario change reopens takes it, and the one :join was
 // given is the joined run's, which each door of its session must prove, with the keys
