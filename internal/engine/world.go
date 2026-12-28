@@ -846,8 +846,8 @@ func (w *World) LatchSession() {
 	if r := w.Resources.Network; r != nil && r.Port != nil {
 		s.Participant, s.Authority = r.ParticipantID, r.Authority.Load()
 		s.Live = r.Port.IsRunning() && r.Port.PeerCount() > 0
-		s.Peers, s.Link = uint32(r.Port.PeerCount()), LinkState(r.Port)
 		s.SeatsOnly = s.Live && s.Coordinator() && r.SeatsOnly != nil && r.SeatsOnly()
+		s.Peers, s.Link = uint32(r.Port.PeerCount()), LinkState(r.Port, s.SeatsOnly)
 		s.Superseding = r.Superseding.Load()
 	}
 	if s == w.Session() {

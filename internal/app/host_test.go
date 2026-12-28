@@ -3379,8 +3379,9 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	waitForCursors(t, relay, len(brought)+1)
 }
 
-// TestARunsOwnBotsAreNoNetworkLink: :session of a run whose every link is to a bot of its
-// own, inside the process, names no slowest link and no uplink, though both are measured.
+// TestARunsOwnBotsAreNoNetworkLink: a run whose every link is to a bot of its own, inside
+// the process, reads as one with nobody linked. :session names no slowest link and no uplink,
+// though both are measured, and the badge's word is idle at no door and waiting at one.
 func TestARunsOwnBotsAreNoNetworkLink(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	a := mustHeadless(t, 0x3038, 120, 40)
@@ -3395,6 +3396,17 @@ func TestARunsOwnBotsAreNoNetworkLink(t *testing.T) {
 	if line := a.SessionSummary(); strings.Contains(line, "slowest link") || strings.Contains(line, "uplink") {
 		t.Fatalf(":session of a run with a bot of its own reads %q; want no link of a network in it", line)
 	}
+	reads := func(state string) func() bool {
+		return func() (ok bool) {
+			a.World().RunSafe(func() { ok = a.world.Resources.Status.Strings.Get("network.state").Load() == state })
+			return ok && statOf(a, "network.peers") == 1
+		}
+	}
+	waitUntil(t, reads("idle"), "the badge reading a run nobody can reach")
+	if err := a.BeginHosting("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, reads("waiting"), "the badge reading a door that waits for its first guest")
 }
 
 // TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest: a session of a run's own
@@ -3419,7 +3431,7 @@ func TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest(t *testing.T) {
 	waitUntil(t, func() bool {
 		return slices.ContainsFunc(ctl.Bots(), func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 })
 	}, "the bot on slot 1 to learn its slot")
-	waitUntil(t, func() bool { return state() == "connected" }, "the bot's link")
+	waitUntil(t, func() bool { return statOf(a, "network.peers") == 1 }, "the bot's link")
 	var err error
 	a.World().RunSafe(func() { err = ctl.DropBot(1) })
 	if err != nil {

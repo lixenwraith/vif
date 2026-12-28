@@ -1378,12 +1378,13 @@ type NetworkPort interface {
 	Drain(dst []link.Inbound) int
 }
 
-// LinkState is what p's links read, by the words of network.state. A port that does not
-// tell a wait for its first peer from a loss is taken to wait.
-func LinkState(p NetworkPort) string {
+// LinkState is what p's links read, by the words of network.state: those to this run's own
+// bots, all there are where seatsOnly, are no network's. A port that does not tell a wait
+// for its first peer from a loss is taken to wait.
+func LinkState(p NetworkPort, seatsOnly bool) string {
 	state := link.StateConnected
-	if port, ok := p.(interface{ ConnectionState() link.ConnState }); ok {
-		state = port.ConnectionState()
+	if port, ok := p.(interface{ ConnectionState(bool) link.ConnState }); ok {
+		state = port.ConnectionState(seatsOnly)
 	} else if !p.IsRunning() {
 		state = link.StateDisconnected
 	} else if p.PeerCount() == 0 {

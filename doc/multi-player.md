@@ -2073,13 +2073,13 @@ lost`, `Host lost`, `Net: down`, `Net: wait`, or `<players>P:<local hex slot> <r
 trip>` with at most one qualifier — `slow!`, `desync <ticks>`, `loss <pct>%` or `slow`
 — and a background that is green, amber or red by the worst of the round trip and that
 qualifier. A run in no session shows none, nor does one hosting at no door with nobody
-linked, which nobody can reach (`link.StateIdle`), nor one linked to its own bots
-alone, inside the process, whose links `:session` leaves out as well; a door `:host`
-opens there reads `Net: wait` as a fresh host's does, whoever the session held before.
-`Relay lost`, `Host lost` and `Net: down` flash red and amber for `StatusFlashDuration`
-(3 s) as the loss lands, a lost host's even where the run plays on alone at once; then
-`Net: down` leaves, and the others and `Migrating` stay while the loss lasts. A run cut
-off from the relay it came in through has lost no host it knows of, so its badge, its
+linked, which nobody can reach (`link.StateIdle`), its own bots' links, inside the
+process, being no network's, on the badge as in `:session`; a door `:host` opens there
+reads `Net: wait` as a fresh host's does, whoever the session held before. `Relay
+lost`, `Host lost` and `Net: down` flash red and amber for `StatusFlashDuration` (3 s)
+as the loss lands, a lost host's even where the run plays on alone at once; then `Net:
+down` leaves, and the others and `Migrating` stay while the loss lasts. A run cut off
+from the relay it came in through has lost no host it knows of, so its badge, its
 status line and `:session` name the relay, on the fork that may come of it too
 (`network.relay_lost`). The rest of the measurements — jitter, cadence, keyframe
 interval, byte rate, the D-14 latch — are read in the status snapshot and in

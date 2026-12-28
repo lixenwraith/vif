@@ -2807,7 +2807,7 @@ func (s *NetworkSystem) publishConnectionTelemetry(p engine.NetworkPort) {
 	if session := s.world.Session(); p == nil && s.world.FollowsJournal() && s.world.SessionShared() {
 		peers, state = int(session.Peers), session.Link
 	} else if p != nil {
-		peers, state = p.PeerCount(), engine.LinkState(p)
+		peers, state = p.PeerCount(), engine.LinkState(p, session.SeatsOnly)
 	}
 	latched := s.world.SessionShared()
 	s.statPeers.Store(int64(peers))
