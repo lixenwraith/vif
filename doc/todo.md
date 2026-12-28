@@ -1485,25 +1485,6 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
-### Order the chains one host publishes
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/network/reach.go` (`PeerListRecord`),
-  `internal/converge/authority.go` (`onPeerList`, `PublishChain`)
-- Guide: [Multiplayer §5.3](multi-player.md#53-reachability-under--authority-migrate)
-
-A chain says whose it is and under which term, not which of that term's it is. Two that
-differ, published just before their holder goes, are passed round by relays that each
-follow the next for as long as they hold that term, every one of them taking the other in
-turn. A count its holder raises, a guest taking only a higher, ends that; it is a wire
-change.
-
-A guest that learns of a departure off a world it installs, not off the crossing, keeps
-the entry until the next list, and its list has a candidate more than the others' once
-that identity is seated again with no port. Closes with the holder's last list sent to
-whoever comes behind a relay or links to the holder.
-
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3

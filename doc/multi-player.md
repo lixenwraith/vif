@@ -1182,12 +1182,16 @@ is the whole of the agreement, and it needs no barrier crossing.
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
 (`Authority.onPeerList`), each entry held to what a dial can use
-(`SuccessionChain.Valid`). It is taken on the way up alone, as the crossings its roster
-follows are, and comes down a tree: what the holder's own link brings is passed on
-whatever it says, since whoever is behind may have dropped what its relay kept, and
-what a relay brings only as news, where no link to the holder stands. Of two published
-close together everyone ends on the newer, and neither goes round a ring of guests
-while their holder stands. A departure drops the entry locally on every instance,
+(`SuccessionChain.Valid`). Its holder raises a count at each it publishes under its term
+(`PeerListRecord.Count`), and a guest takes only a higher one than it holds, passing over
+the rest. What it takes it passes on once a link, whoever brought it, so of two published
+close together, or as their holder goes, everyone ends on the newer and neither goes
+round a ring of guests. The last list goes, as its holder signed it, to whoever comes later
+too: each pass sends it to everyone behind an instance, at the holder every link, that has
+not had it since it came there, and again behind a record it is answered with
+(`Authority.passChain`). It is taken on the way up alone, as the crossings its roster
+follows are; one that reaches a run with no way up waits until that run has one
+(`Authority.takeBeside`). A departure drops the entry locally on every instance,
 because the departure crossing already reaches every instance at one agreed tick. The
 holder publishes its chain besides whenever it drops an entry, down to an empty one, since
 a join that ends before its arrival crosses drops it nowhere else

@@ -2170,7 +2170,7 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 		}
 	}
 	held := authorityOf(person)
-	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Chain: chain}.
+	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Count: 1 << 32, Chain: chain}.
 		Sign(host.membership.LocalKey()))
 	if err != nil {
 		t.Fatal(err)

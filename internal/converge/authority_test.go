@@ -137,12 +137,13 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 
 // TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly
 // the term held, under its authority's key, a dedicated host's with no cursor included,
-// and naming each participant once, where it could be dialed; any other moves no candidate
-// and counts as refused. One off a link that is no way up is passed over and not counted,
-// whether or not there is a way up. The holder takes none, and counts none.
+// and naming each participant once, where it could be dialed; any other counts as refused.
+// One of the count held or before is passed over uncounted, as one off a link beside is, but
+// for the newest such to a run cut off, which takes it once it has a way up. The holder
+// takes none, and counts none.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
-	const held, routed = network.FirstTerm + 1, "vifs://router.example:7777/0123456789abcdef"
+	const held, count, routed = network.FirstTerm + 1, 5, "vifs://router.example:7777/0123456789abcdef"
 	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
 	for _, r := range runs[1:] {
 		if err := r.u.adopt(record(r.u, held, 2, 1), 0); err != nil {
@@ -157,7 +158,7 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.u.mu.Lock()
-		r.u.chain = nil
+		r.u.chain, r.u.list.Count = nil, count
 		r.u.mu.Unlock()
 		before := r.stat("network.term_refused")
 		r.u.Receive(uint8(network.MsgPeerList), from, body)
@@ -166,7 +167,10 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		}
 	}
 	by := func(key network.Key, term network.AuthorityTerm, authority link.PeerID, chain ...network.ChainEntry) network.PeerListRecord {
-		return network.PeerListRecord{Term: term, Authority: authority, Chain: chain}.Sign(key)
+		return network.PeerListRecord{Term: term, Authority: authority, Count: count + 1, Chain: chain}.Sign(key)
+	}
+	counted := func(n uint64, chain ...network.ChainEntry) network.PeerListRecord {
+		return network.PeerListRecord{Term: held, Authority: 2, Count: n, Chain: chain}.Sign(keyOf(2))
 	}
 	holder, unsigned := keyOf(2), network.Key{}
 	whole := []network.ChainEntry{{ID: 1, Addr: "10.0.0.1:7777"}, {ID: 3, Addr: "10.0.0.3:7777", Door: routed}, {ID: 4, Door: "10.0.0.4:7001"}}
@@ -176,11 +180,18 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	}
 	altered := by(holder, held, 2, whole...)
 	altered.Chain = whole[:1]
+	raised := counted(count, whole...)
+	raised.Count++
 
 	check("its holder's", runs[2], 2, by(holder, held, 2, whole...), true, false)
 	check("its holder's, of everyone a session has a place for", runs[2], 2, by(holder, held, 2, crowd[1:]...), true, false)
 	check("its holder's, off a link beside the way up", runs[2], 1, by(holder, held, 2, whole...), false, false)
+	if runs[2].u.drive(); len(runs[2].u.Chain()) != 0 {
+		t.Error("a chain off a link beside the way up was taken a pass later")
+	}
 	check("its holder's, come back to it", runs[1], 3, by(holder, held, 2, whole...), false, false)
+	check("its holder's, of the count held", runs[2], 2, counted(count, whole...), false, false)
+	check("its holder's, of the count before", runs[2], 2, counted(count-1, whole...), false, false)
 	for what, rec := range map[string]network.PeerListRecord{
 		"of the term before":                    by(holder, held-1, 2, whole...),
 		"of a term ahead":                       by(holder, held+1, 2, whole...),
@@ -188,6 +199,7 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		"signed by the authority before":        by(keyOf(1), held, 2, whole...),
 		"unsigned":                              by(unsigned, held, 2, whole...),
 		"altered since it was signed":           altered,
+		"of a count raised since":               raised,
 		"of more than a session has places for": by(holder, held, 2, crowd...),
 		"naming nobody":                         by(holder, held, 2, network.ChainEntry{Addr: "10.0.0.3:7777"}),
 		"naming a participant twice":            by(holder, held, 2, whole[1], whole[1]),
@@ -203,14 +215,26 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		check(what, runs[2], 2, rec, false, true)
 	}
 	runs[2].world.cut = true
-	check("its holder's, off a link that is no way up, having none", runs[2], 1, by(holder, held, 2, whole...), false, false)
+	check("its holder's, off a link beside, cut off", runs[2], 1, counted(count+2, whole...), false, false)
+	check("its holder's, of a count before that one", runs[2], 1, counted(count+1, whole[1:]...), false, false)
+	runs[2].world.cut = false
+	if runs[2].u.drive(); !slices.Equal(runs[2].u.Chain(), whole) {
+		t.Errorf("a run cut off that has a way up holds %v; want the newest list a link beside brought, %v", runs[2].u.Chain(), whole)
+	}
+	runs[2].world.cut = true
+	check("its holder's, off a link beside, cut off again", runs[2], 1, counted(count+2, whole...), false, false)
+	runs[2].world.cut = false
+	check("its holder's next, on the way up it found", runs[2], 2, counted(count+3, whole[1:]...), true, false)
+	if runs[2].u.drive(); !slices.Equal(runs[2].u.Chain(), whole[1:]) {
+		t.Errorf("a list that waited was taken over a newer: %v; want %v", runs[2].u.Chain(), whole[1:])
+	}
 }
 
 // TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes, at once
 // or while any one guest stands still, everyone ends on the second, one behind a relay or
 // two as they passed it on, and neither goes round a ring of guests for good, whether the
-// relays' links to the holder stand or the relay goes with the chains sent. Nor does one
-// that says what they hold already, sent as its holder goes.
+// relays' links to the holder stand or the relay goes with the chains sent. So of two sent
+// as their holder goes.
 func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	t.Parallel()
 	for ring, c := range map[string]struct {
@@ -243,15 +267,99 @@ func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 						ring, still, i+1, r.u.Chain(), refused, left, want)
 				}
 			}
-			runs[0].u.PublishChain()
+			for _, addr := range []string{"10.0.0.4:7779", "10.0.0.4:7780"} {
+				runs[0].u.appendChain(4, addr)
+				runs[0].u.PublishChain()
+			}
+			want = runs[0].u.Chain()
 			_ = runs[0].world.port.(*link.MeshPort).Close()
 			deliver(runs[1:], 6)
 			for i, r := range runs[1:] {
-				if left := chainsSent(r); left != 0 {
-					t.Errorf("round a ring %s, its holder gone, participant %d is sent %d more of a chain it held", ring, i+2, left)
+				if left := chainsSent(r); left != 0 || !slices.Equal(r.u.Chain(), want) {
+					t.Errorf("round a ring %s, its holder gone, participant %d holds %v and is sent %d more; want the last list %v and none",
+						ring, i+2, r.u.Chain(), left, want)
 				}
 			}
 		}
+	}
+}
+
+// refusing is a mesh node whose queue to its neighbors is full.
+type refusing struct {
+	*link.MeshPort
+	full bool
+}
+
+func (p *refusing) Send(id uint32, kind uint8, body []byte) bool {
+	return !p.full && p.MeshPort.Send(id, kind, body)
+}
+
+// TestWhoeverComesLaterIsSentTheLastList: whoever links to a chain's holder, or comes behind
+// a relay, after the last list went out is sent it, and holds what the others do: once each
+// time it comes, however many passes find it there, and as soon as a queue that was full
+// takes it. One that read it ahead of the record of its term is sent it again behind that.
+func TestWhoeverComesLaterIsSentTheLastList(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 4, [][2]int{{1, 2}})
+	mesh := runs[0].world.port.(*link.MeshPort).Mesh()
+	near, late, full := runs[:2], runs[2:], make([]*refusing, 2)
+	for i, r := range near {
+		full[i] = &refusing{MeshPort: mesh.Node(link.PeerID(r.world.local))}
+		r.world.port = full[i]
+	}
+	if err := near[0].c.PublishDue(); err != nil {
+		t.Fatal(err)
+	}
+	near[0].u.appendChain(2, "10.0.0.2:7778")
+	deliver(near, 3)
+	want, in := near[0].u.Chain(), make([]link.Inbound, 64)
+	for range 2 {
+		mesh.Link(1, 3)
+		mesh.Link(2, 4)
+		for pass := range 4 {
+			full[0].full, full[1].full = pass == 0, pass == 0
+			deliver(near, 1)
+		}
+		for i, r := range late {
+			lists, node := 0, mesh.Node(link.PeerID(r.world.local))
+			r.world.path, r.world.cut = 0, i == 1 // the one behind the relay offers it its epochs, none back yet
+			for _, m := range in[:node.Drain(in)] {
+				if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
+					lists++
+					route(r, m)
+				}
+			}
+			r.c.Apply()
+			r.world.path, r.world.cut = uint32(i+1), false
+			if r.c.Apply(); lists != 1 || !slices.Equal(r.u.Chain(), want) || r.stat("network.term_refused") != 0 {
+				t.Errorf("participant %d, come after the last list, was sent %d and holds %v; want one and %v", r.world.local, lists, r.u.Chain(), want)
+			}
+			node.Disconnect(uint32(i + 1))
+		}
+		deliver(near, 1)
+	}
+
+	// The next host missed the last list of the term before, which the survivor has
+	host, survivor := runs[1], runs[2]
+	mesh.Link(1, 3)
+	mesh.Node(2).SetShape(link.LinkShape{LossEvery: 1})
+	near[0].u.appendChain(2, "10.0.0.2:7779")
+	deliver(runs[:3], 2)
+	mesh.Node(2).SetShape(link.LinkShape{})
+	_ = mesh.Node(1).Close()
+	host.c.QueuePeerLost(1)
+	survivor.c.QueuePeerLost(1)
+	deliver([]*run{host}, 1)
+	host.u.appendChain(2, "10.0.0.2:7780")
+	deliver([]*run{host}, 1)
+	mesh.Peer(2, 3)
+	for range 3 {
+		rewind(survivor, parameter.NetworkRejoinPassInterval)
+		deliver([]*run{host, survivor}, 1)
+	}
+	if want := host.u.Chain(); host.u.Term() != network.FirstTerm+1 || survivor.u.Holder() != 2 || !slices.Equal(survivor.u.Chain(), want) {
+		t.Errorf("a survivor linked to the next host after its list follows %d and holds %v; want that host, of term %d, and %v",
+			survivor.u.Holder(), survivor.u.Chain(), host.u.Term(), want)
 	}
 }
 
@@ -270,7 +378,7 @@ func chainsSent(r *run) (n int) {
 // as it drops an entry, the last one too, with no departure to drop it elsewhere, and as a
 // participant away is back, whose departure a guest may have applied after the list that has
 // its entry, and one behind a relay that kept it too. A guest that drops one as a departure
-// applies tells nobody.
+// applies tells nobody, and publishes none.
 func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {2, 4}})
@@ -297,6 +405,7 @@ func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
 	for _, guest := range runs[1:] {
 		guest.u.ForgetReachable(3)
 		guest.u.drive()
+		guest.u.PublishChain()
 	}
 	if chainsSent(host) != 0 {
 		t.Error("a guest that dropped an entry published its chain")

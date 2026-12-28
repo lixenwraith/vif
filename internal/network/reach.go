@@ -128,11 +128,13 @@ func ChainAddr(text string) bool {
 	return ok && e.Scheme == link.SchemeTCP && e.Addr == text
 }
 
-// PeerListRecord is the MsgPeerList body: the chain as the holder of Term publishes
-// it. A receiver takes one of the term it holds alone, on its way up to that holder.
+// PeerListRecord is the MsgPeerList body: the chain as the holder of Term publishes it.
+// Count is raised by that holder at each it publishes under the term: a receiver takes
+// one of the term it holds alone, and of a higher count than the last it took.
 type PeerListRecord struct {
 	Term      AuthorityTerm   `json:"term"`
 	Authority link.PeerID     `json:"authority"`
+	Count     uint64          `json:"count"`
 	Chain     SuccessionChain `json:"chain"`
 
 	// Sig is Authority's signature over the rest (Sign), so a forwarded list is still
