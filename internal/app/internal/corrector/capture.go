@@ -301,11 +301,10 @@ func (c *Corrector) writeShared(cap snapshot.SharedCapture, reconcile, reconcile
 	return diff, err
 }
 
-// WriteSharedLocked is the one install. With held, the live world as read under this
-// lock, it moves the stores onto cap and reports how far they stood from it, and a
-// world already equal to cap takes clock and barrier alone, as a hash-only answer
-// does; without held it replaces them. own marks a world this instance wrote itself,
-// a journal's opening, whose cursor cells are its own already and none held back. settled
+// WriteSharedLocked is the one install. With held, the live world as read under this lock, it
+// moves the stores onto cap and reports how far they stood from it, a world already equal to
+// cap taking clock and barrier alone; without held it replaces them. own marks a world this
+// instance wrote itself, a journal's opening, whose cursor cells are its own already. settled
 // is the own placements in flight that went with it (adoptSnapshotBarrierLocked).
 func (c *Corrector) WriteSharedLocked(cap snapshot.SharedCapture, held *snapshot.SharedCapture, reconcileLocal, own bool) (diff engine.WorldDifference, settled uint64, err error) {
 	if held != nil {

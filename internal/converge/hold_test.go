@@ -234,8 +234,15 @@ func TestANewGameEndsAWaitForAWorld(t *testing.T) {
 	}
 }
 
-// bringIndex and bringBody have cap reach guest on a link, as its index or whole.
+// bringIndex and bringBody have cap reach guest on a link, as its index or whole, and
+// queueIndex has it wait there unread.
 func bringIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
+	t.Helper()
+	queueIndex(t, guest, from, cap)
+	guest.c.Apply()
+}
+
+func queueIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
 	t.Helper()
 	m, err := snapshot.BuildManifest(cap, 1)
 	if err != nil {
@@ -246,7 +253,13 @@ func bringIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCaptur
 		t.Fatal(err)
 	}
 	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), from, body)
-	guest.c.Apply()
+}
+
+// heldBy is r's world as the authority it follows stands at, under a hold of its or not.
+func heldBy(r *run, held bool) snapshot.SharedCapture {
+	cap := capture(r.world.Position().Tick, 0)
+	cap.Header.Term, cap.Header.Authority, cap.Header.Held = r.u.Term(), uint32(r.u.Holder()), held
+	return seal(cap)
 }
 
 func bringBody(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {

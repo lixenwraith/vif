@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
+	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -406,6 +408,138 @@ func TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow(t *testing.T) {
 	fight(0, 2*window)
 	if got := authorityOf(guest); got.Authority != 2 || got.Term != network.FirstTerm+1 {
 		t.Fatalf("past the wait beside a host that stalled the guest holds %+v; want the next term, its own", got)
+	}
+}
+
+// stands has the wall pass for a session some of whose loops may stand: every port answers its
+// probes and every run its session frames, and each of ticking takes the ticks its clock gives
+// it. It ends once done holds, and reports whether it did within d.
+func stands(t *testing.T, d time.Duration, apps, ticking []*App, done func() bool) bool {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		for _, a := range apps {
+			transportOf(t, a).Drain(nil)
+			if a.corrections.PublishDue() != nil {
+				t.Fatal("a round not published")
+			}
+			a.ApplyPendingCorrections()
+		}
+		if done() {
+			return true
+		}
+		tickAll(ticking)
+	}
+	return false
+}
+
+// TestAGroupLeavesANextHostThatStopsAndKeepsOneThatIsPaused: a survivor that took the next
+// host's record stands until that one plays, and leaves it should its ticks stop first, its
+// link answering: the next candidate takes the session over, and one behind that survivor
+// follows on the link it had. Beside a next host its player keeps paused both stand on, as
+// long as that takes, and play on with it.
+func TestAGroupLeavesANextHostThatStopsAndKeepsOneThatIsPaused(t *testing.T) {
+	t.Parallel()
+	for _, paused := range []bool{false, true} {
+		t.Run(fmt.Sprintf("paused %t", paused), func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2, 3)
+			localCursors(t, apps)
+			primeRetention(t, apps)
+			host, next, relay, behind := apps[0], apps[1], apps[2], apps[3]
+			if paused {
+				mode.ExecuteCommand(host.Context(), "pause")
+				for range 2 * parameter.NetworkBarrierDelayTicks {
+					tickAll(apps)
+				}
+			}
+			closeParticipant(host)
+			group := []*App{relay, behind}
+			if !settleAuthority(t, apps[1:], func() bool { return authorityOf(relay).Authority == 2 && authorityOf(behind).Authority == 2 }) {
+				t.Fatalf("the survivors follow %d and %d; want the first candidate", authorityOf(relay).Authority, authorityOf(behind).Authority)
+			}
+			at := relay.Position().Tick
+			moved := func() bool { return authorityOf(relay).Authority != 2 && authorityOf(behind).Authority != 2 }
+			if !paused {
+				if !stands(t, 3*parameter.NetworkSuccessionWindow, apps[1:], group, moved) {
+					t.Fatalf("beside a next host whose ticks stopped the survivors hold %+v and %+v", authorityOf(relay), authorityOf(behind))
+				}
+				for _, a := range group {
+					if got := authorityOf(a); got.Authority != 3 || got.Term != network.FirstTerm+2 || got.Fork {
+						t.Errorf("a survivor of a next host whose ticks stopped holds %+v; want the last candidate's term", got)
+					}
+				}
+				if !transportOf(t, behind).Connected(3) {
+					t.Error("one behind a relay whose host stopped let that relay go")
+				}
+				if !stands(t, 2*parameter.NetworkSuccessionWindow, group, group, func() bool { return behind.Position().Tick > at+parameter.NetworkBarrierDelayTicks }) {
+					t.Errorf("under its last host the group stands at tick %d, where it was at %d", behind.Position().Tick, at)
+				}
+				return
+			}
+			if stands(t, 3*parameter.NetworkSuccessionWindow, apps[1:], apps[1:], func() bool {
+				return moved() || authorityOf(relay).Migrating || authorityOf(behind).Migrating || !behind.Context().TimeCtl.Held()
+			}) {
+				t.Fatalf("beside a paused next host the survivors hold %+v and %+v, the one behind held %t; want both standing on",
+					authorityOf(relay), authorityOf(behind), behind.Context().TimeCtl.Held())
+			}
+			if !transportOf(t, relay).Connected(2) || !transportOf(t, behind).Connected(3) {
+				t.Fatal("a survivor closed the link it hears its paused host on")
+			}
+			mode.ExecuteCommand(next.Context(), "pause")
+			next.Settle()
+			if !stands(t, parameter.NetworkSuccessionWindow, apps[1:], apps[1:], func() bool { return behind.Position().Tick > at+parameter.NetworkBarrierDelayTicks }) {
+				t.Errorf("its host resumed, the group stands at tick %d, where it was at %d", behind.Position().Tick, at)
+			}
+		})
+	}
+}
+
+// TestARunThatRedialsNobodyKeepsAPausedHostThatDialsItBack: a guest that redials nobody, a
+// script's or a bot's, loses its link to a host under a pause, which dials it back: it ends its
+// walk on that host's word that it holds, takes no term, and plays on in its place as the pause
+// ends. The host took the session over, so its door's roster gives a place back.
+func TestARunThatRedialsNobodyKeepsAPausedHostThatDialsItBack(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x5EEDBEEF, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
+	own := localCursors(t, apps)[2]
+	primeRetention(t, apps)
+	closeParticipant(apps[0])
+	apps = apps[1:]
+	host, guest := apps[0], apps[1]
+	if !settleAuthority(t, apps, func() bool { return authorityOf(guest).Authority == 2 && !guest.Context().TimeCtl.Held() }) {
+		t.Fatalf("the guest never followed its next host: %+v", authorityOf(guest))
+	}
+	mode.ExecuteCommand(host.Context(), "pause")
+	for range 2 * parameter.NetworkBarrierDelayTicks {
+		tickAll(apps)
+	}
+	if !host.Context().TimeCtl.Held() || !guest.Context().TimeCtl.Held() {
+		t.Fatal("the session is not held")
+	}
+	at := guest.Position().Tick
+	left := func() bool { return authorityOf(guest).Authority != 2 || guest.authority.Migrating() }
+	for cut := range 2 {
+		transportOf(t, guest).Disconnect(2)
+		transportOf(t, host).Mesh().Peer(2, 3) // ahead of the turn it would take at once
+		if !stands(t, parameter.NetworkRejoinPassInterval, apps, apps, func() bool { return guest.authority.Migrating() }) {
+			t.Fatalf("cut %d opened no walk", cut+1)
+		}
+		if !stands(t, 3*parameter.NetworkRejoinPassInterval, apps, apps, func() bool { return !guest.authority.Migrating() }) || left() {
+			t.Fatalf("cut %d: linked to its paused host again the guest holds %+v; want that host still", cut+1, authorityOf(guest))
+		}
+	}
+	if stands(t, parameter.NetworkSuccessionWindow+2*parameter.NetworkRejoinPassInterval, apps, apps, left) {
+		t.Fatalf("past its turn beside its paused host the guest holds %+v", authorityOf(guest))
+	}
+	if !guest.Context().TimeCtl.Held() || guest.Position().Tick != at {
+		t.Fatalf("beside its paused host the guest went on to tick %d from %d", guest.Position().Tick, at)
+	}
+	mode.ExecuteCommand(host.Context(), "pause")
+	host.Settle()
+	stands(t, parameter.NetworkRejoinPassInterval, apps, apps, func() bool { return guest.Position().Tick > at+4*parameter.NetworkBarrierDelayTicks })
+	if left() || guest.Position().Tick <= at || wraithIn(host, 2) || !ownsCursor(guest, own) {
+		t.Errorf("its host's pause over, the guest holds %+v at tick %d from %d, a Wraith there %t, driving its cursor %t",
+			authorityOf(guest), guest.Position().Tick, at, wraithIn(host, 2), ownsCursor(guest, own))
 	}
 }
 

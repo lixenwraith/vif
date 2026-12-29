@@ -462,10 +462,10 @@ const (
 	// that overlap on skewed clocks never put two of them on one term.
 	NetworkSuccessionWindow = 5 * time.Second
 
-	// NetworkFollowWindow is how long a person a relay carries in a session pinned to
-	// its host waits on that relay once the host has gone, before it forks alone: time
-	// for a redial the host's door refuses and the fork after it, which takes the
-	// person's link down. A relay redialing a host gone silent outlasts it.
+	// NetworkFollowWindow is how long one behind a relay waits on it once their host has
+	// gone: a person in a session pinned to that host, before it forks alone, time for a
+	// redial the door refuses and the fork after it, which a relay redialing a silent host
+	// outlasts; and a survivor standing since a record, before it closes the relay's link.
 	NetworkFollowWindow = 2 * NetworkSuccessionWindow
 
 	// NetworkSuccessionTicks is how long a host that took the term plays on before

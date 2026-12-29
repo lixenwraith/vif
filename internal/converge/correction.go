@@ -162,6 +162,9 @@ type peerPublisher struct {
 	// so one goes to every link that drains it and resets everyone's schedule.
 	nextTick uint64
 
+	// saidAt is when this peer was last owed a round it asked for; see sayAgain.
+	saidAt time.Time // [wall]
+
 	// near is how many entities the last correction moved stood within the relevance
 	// radius of this participant's cursor, share how far that stands above the
 	// session's mean in percent. magEWMA is the far end's own recent magnitude, which
@@ -812,15 +815,36 @@ func (c *Corrections) peerLocked(id uint32) *peerPublisher {
 	return p
 }
 
-// owesRound makes id due a round whatever its schedule says, as one that joined this
-// instance's term since its last is: a hold brings no other.
-func (c *Corrections) owesRound(id uint32) {
+// sayAgain has id, behind this instance, hear its authority's word though its schedule or a
+// hold brings no other: this one, authoring, owes it a round, and a relay sends the newest
+// index it can serve. It reports whether it did: whoever asks does once a pass, so half of
+// one bounds what a link costs.
+func (c *Corrections) sayAgain(id uint32) (due bool) {
+	port, behind := c.links()
+	if port == nil || !slices.Contains(behind, id) {
+		return false
+	}
+	now := time.Now() // [wall]
 	c.publishMu.Lock()
-	if p := c.peers[id]; p != nil {
-		p.nextTick = 0
+	p := c.peerLocked(id)
+	if due = p != nil && now.Sub(p.saidAt) >= parameter.NetworkRejoinPassInterval/2; due {
+		p.saidAt, p.nextTick = now, 0
 	}
 	c.publishMu.Unlock()
-	c.signal()
+	if c.authority.isAuthority() {
+		c.signal()
+		return due
+	}
+	c.selectiveMu.Lock()
+	newest := c.selective.newest
+	c.selectiveMu.Unlock()
+	if !due || !c.authority.wrote(newest.Header) || !c.holdsRetention(newest.Header.Tick) {
+		return due
+	}
+	if body, err := snapshot.EncodeManifest(newest); err == nil {
+		port.Send(id, uint8(network.MsgStateManifest), body)
+	}
+	return due
 }
 
 // dueLocked returns the peers to serve, in priority order: highest demand first,
@@ -1310,7 +1334,13 @@ func (c *Corrections) refusePanic(what string, from uint32, err *error) {
 // run to redial into its place; a seat's stays, its holder's to answer for.
 func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
 	u := c.authority
-	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) || !c.inst.HearAuthority(h) || c.inst.Seated() {
+	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) {
+		return
+	}
+	if h.Held {
+		u.holds()
+	}
+	if !c.inst.HearAuthority(h) || c.inst.Seated() {
 		return
 	}
 	on, holder := from, u.Holder()
@@ -1737,7 +1767,8 @@ func (c *Corrections) observeFloor() {
 	have, since := c.haveBase, c.keyTick
 	c.installedMu.Unlock()
 	if !have {
-		return // nothing has been installed here; this run is not a receiver
+		c.authority.watchStall(false) // nothing installed here has no floor; a stand still ends
+		return
 	}
 
 	tick := c.inst.Position().Tick

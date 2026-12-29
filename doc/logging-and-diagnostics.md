@@ -1053,10 +1053,10 @@ rebuilds it from its own world at that place, refuses a rebuild whose hash diffe
 journal replays from its join. It settles as many placements as the write did
 (`PlayerResource.SettleHeld`), having no barrier to find them on. A guest that takes a
 header for a world it holds already, or a run that takes the term over, writes none and
-records only what that settled, a `capture` with no body. The install leaves the replay where the write left
-the run: on the barrier it left, which a host's write engages in the same hold (else
-crossings dispatched after it apply at once and again where the journal records
-them), and at settle group 1, a host's write included. A host takes its own write
+records only what that settled, a `capture` with no body. The install leaves the replay
+where the write left the run: on the barrier it left, which a host's write engages in the
+same hold (else crossings dispatched after it apply at once and again where the journal
+records them), and at settle group 1, a host's write included. A host takes its own write
 as an install takes it, journaled or not, so what an install derives from the world
 it writes (the spatial gauges, what carriers publish as they load) stands on the run
 as on its replay. A write can land between

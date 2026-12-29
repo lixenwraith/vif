@@ -456,12 +456,11 @@ type carrierRecord struct {
 	ahead bool
 }
 
-// placeRecord is whose seat a participant is, zero for nobody's, whose it was where a world
-// gave the identity to another ahead of the changes that say so, and whether it is gone, or has
-// yet to come in: its next arrival starts its windows over. left is the tick of the last
-// departure here, applied or carried past by a world, and back of the last arrival a world
-// carried this instance past, zero for none of this game and term: a copy that comes behind
-// is held to them (passedLocked).
+// placeRecord is whose seat a participant is, zero for nobody's, whose it was where a world gave
+// the identity to another first, and whether it is gone, or has yet to come in: its next arrival
+// starts its windows over. left is the tick of the last departure here, applied or carried past
+// by a world, and back of the last arrival a world carried this instance past, zero for none of
+// this game and term: a copy that comes behind is held to them (passedLocked).
 type placeRecord struct {
 	holder, was uint32
 	parted      bool

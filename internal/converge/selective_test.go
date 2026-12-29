@@ -1500,6 +1500,54 @@ func TestTheNextHostsHeldRoundReachesWhoeverFollowsIt(t *testing.T) {
 	}
 }
 
+// TestAHeldRoundIsSaidAgainToWhoeverAsks: a report of the term held, the notice of one that
+// lost the host or of one that joined it, is answered with the newest index, by that host and
+// by a relay to one behind it, though the hold brings no round. A relay that missed it asks on,
+// and says it at the next. However many a link brings, it is answered once in half a pass, and
+// neither a neighbor beside a relay nor whoever is behind one gone on alone is.
+func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 4, [][2]int{{1, 2}, {2, 3}, {1, 4}, {4, 2}})
+	host, relay := runs[0], runs[1]
+	for _, r := range runs {
+		r.world.setHeld(true)
+	}
+	settle := func(runs []*run) {
+		for range 10 {
+			if err := host.c.PublishDue(); err != nil {
+				t.Fatal(err)
+			}
+			deliver(runs, 1)
+		}
+	}
+	settle(runs)
+	for _, c := range []struct {
+		asked, asks *run
+		says        [2]int
+	}{{host, runs[3], [2]int{1, 1}}, {relay, runs[2], [2]int{0, 1}}, {relay, runs[3], [2]int{0, 0}}} {
+		for pass, says := range c.says {
+			for range 5 {
+				c.asked.u.Receive(uint8(network.MsgAuthorityReport), c.asks.world.local,
+					signed(network.AuthorityReport{Term: network.FirstTerm, From: link.PeerID(c.asks.world.local), Lost: 1}))
+				if err := host.c.PublishDue(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := arriving(c.asks, network.MsgStateManifest); got != says {
+				t.Errorf("asked 5 times in pass %d, participant %d sent participant %d %d indexes; want %d",
+					pass, c.asked.world.local, c.asks.world.local, got, says)
+			}
+			rewind(c.asked, parameter.NetworkRejoinPassInterval/2)
+			settle(runs[:2])
+		}
+	}
+	relay.u.giveUp("criterion")
+	relay.u.Receive(uint8(network.MsgAuthorityReport), 3, signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Lost: 1}))
+	if got := arriving(runs[2], network.MsgStateManifest); got != 0 {
+		t.Errorf("gone on alone, a relay said its lost host's word again %d times", got)
+	}
+}
+
 // TestAHeldNeedGoesUpOnce: two relays that each heard the held index last from the other pass
 // the need of one behind them to the authority where they hold a link to it, and to each
 // other once at most where they hold none: what a hold is asked ends. One that wanted a

@@ -212,7 +212,8 @@ Tests · Locks · Docs · Git and branches.
   under one hold of the lock does not, nor does a read with no lock, so take the lock
   again after the settle, or check `Scheduler.ResetPending`.
 - A hold brings no tick and no index after its one round: a need left to the next of
-  either waits for the resume, so it is asked at once (`Corrections.askHeld`).
+  either waits for the resume, so it is asked at once (`Corrections.askHeld`), or its host
+  asked again (`Authority.askStanding`).
 - A run's tick is `World.TickInterval`
   ([Runtime §3](runtime.md#3-runtime-clocks-and-cadence)), which code converting
   ticks to time reads; `parameter.GameUpdateInterval` is only its default. A

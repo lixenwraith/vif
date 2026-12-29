@@ -93,10 +93,12 @@ type selectiveState struct {
 	// want holds the ticks an index has named or promised this instance, and at the
 	// worlds TickClosed read as each closed; answerManifest takes the one its index
 	// describes. Both hold the newest two. newest is the last manifest to arrive,
-	// decoded, which a tick closing under it is indexed against in place.
+	// decoded, which a tick closing under it is indexed against in place, and came how
+	// many have.
 	want   []uint64
 	at     []readWorld
 	newest snapshot.CorrectionManifest
+	came   uint64
 
 	// wantKeyframe records that this receiver wants a whole world, asked for or not, so a
 	// manifest arriving in the meantime is answered with a request for one rather than
@@ -712,12 +714,13 @@ func (c *Corrections) holdForward(body []byte, from uint32, tick uint64) {
 }
 
 // flushForward passes the held manifest on once this instance can answer for the
-// tick it names.
+// tick it names, and never behind its own notice that its author went: whoever is
+// behind would read it as that one's word since (Authority.holdsSince).
 func (c *Corrections) flushForward() {
 	c.selectiveMu.Lock()
 	body, tick, from := c.selective.forward, c.selective.forwardTick, c.selective.forwardFrom
 	c.selectiveMu.Unlock()
-	if body == nil || !c.holdsRetention(tick) {
+	if body == nil || c.authority.awaitsNone() || !c.holdsRetention(tick) {
 		return
 	}
 	c.selectiveMu.Lock()
@@ -1143,6 +1146,14 @@ func (c *Corrections) selectiveSource() uint32 {
 	return c.selective.source
 }
 
+// newestIndex is the header of the last index to reach this instance, the link it came on,
+// and how many had by then.
+func (c *Corrections) newestIndex() (h snapshot.CaptureHeader, from uint32, came uint64) {
+	c.selectiveMu.Lock()
+	defer c.selectiveMu.Unlock()
+	return c.selective.newest.Header, c.selective.source, c.selective.came
+}
+
 // asked is the newest repair awaited off one link, nil for none. Caller holds selectiveMu.
 func (s *selectiveState) asked(from uint32) *awaitingRepair {
 	for _, a := range slices.Backward(s.awaiting) {
@@ -1180,6 +1191,7 @@ func (c *Corrections) ReceiveSelective(kind uint8, from uint32, body []byte) {
 		}
 		at := c.inst.Position()
 		c.selective.source, c.selective.newest = from, m
+		c.selective.came++
 		c.selective.manifests = keepNewest(
 			append(c.selective.manifests, body), parameter.SnapshotCorrectionQueue)
 		for _, t := range []uint64{m.Header.Tick, m.Next} {

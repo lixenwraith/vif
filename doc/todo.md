@@ -1497,6 +1497,22 @@ A membership report names the term joined and not the host, so each of two hosts
 term counts the other's members at its resume and its floor. Closes with the report naming
 its host, a wire change.
 
+### Leave a host that stops as its hold ends
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/converge/authority.go` (`standing`, `watchStall`)
+- Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
+  [§5.1](multi-player.md#51-succession)
+
+A guest resumes from a hold on its host's first epoch past its own tick, and only a stand
+after a record counts on the wall for it: a host that ends its hold and stops before that
+epoch, its link answering, leaves its guests standing for good. And of two relays deep,
+the nearer sound and the further stopped, the last behind them may leave the nearer in the
+same moment that one leaves the further, and then looks for a path as for any relay lost.
+Closes with the hold's end heard as a header says it, starting the same count (read, not
+run).
+
 ### Refuse what comes behind an arrival that applied
 
 - Priority: P3
@@ -1509,20 +1525,6 @@ is refused behind a world past that arrival (`passedLocked`) and scheduled, late
 arrival applied (read, not run), its number then standing in the next run's window. Closes
 with the arrival's tick kept where it applies (`placeRecord.back`), at the cost of a late
 copy's landing.
-
-### End each wait a survivor stands still on
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/converge/authority.go` (`regain`, `watchStall`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A survivor that took a record stands until its next host's first epoch past its tick, and
-nothing ends that should the host's ticks stop before it: `watchStall` counts the
-survivor's own. And a host under a hold closes no epoch, so a run that redials nobody, a
-bot's or a script's, takes its turn beside a paused host that dialed it back, where a
-person's redial takes its place back held. Closes with a count on the wall that tells the
-freeze from the host's own hold, and a held index of the term read as that host's word.
 
 ### Close what a relayed player's departure still leaves open
 
@@ -1557,6 +1559,10 @@ behind. What those rules leave:
   dropped a player the author's roster still holds, and a survivor on the older list
   refuses its record as that player's turn. The walk's fuzz meets it once in some forty
   thousand scripts (`FuzzAWalkEndsWithOneHostAGroup`).
+- **A late survivor's report read as its departure closes its link** gives its place back
+  over that link (`Authority.takeBack`), which a socket reads as standing until its reader
+  ends: the place stands live with nobody on it until the silence window (read, not
+  reproduced). An epoch so read gives none back (`NetworkSystem.closed`).
 - **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.
@@ -1936,6 +1942,18 @@ cadence long and a guest apart everywhere, that never ended; left to the next in
 took four installs. What leaves one has to spare an index ahead of the clock, which is
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
+
+### Count a steady run's records apart from a slow machine's
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/app/telemetry_test.go`
+  (`TestASteadyRunWritesNoRecordATickAtInfo`)
+
+A lock held long flushes the flight recorder, a record a group at INFO, so on a machine
+under load the test counts some 130 more for each flush and fails on what the machine did.
+Closes with the recorder's records (`status.SubRec`) and the long hold's left out of its
+count.
 
 ### Run the fuzz targets and the divergence gate in CI
 

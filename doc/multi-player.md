@@ -541,8 +541,9 @@ floor stands breached, and that took none of its authority's epochs for
 answered, closes that link (`Authority.watchStall`), and what follows is a silent link's
 loss (§5.1). Behind a relay it closes the relay's link by the same wait, and only where the
 relay's own tick, which its echoes carry, stood still as long: one that ticks judges its
-way up itself (§5.4). A host only slow is kept, since its epochs still come, however long the floor
-stands breached.
+way up itself (§5.4). A host only slow is kept, since its epochs still come, however long
+the floor stands breached. One that stands since its next host's record has no ticks to
+count, and counts on the wall (§5.1).
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
@@ -560,8 +561,10 @@ other (`TimeControl.SetHeld`). A guest's `:pause` is refused, and a second one
 before the first lands asks nothing more. A held participant still drains its
 links and answers the link probe off the tick, so a hold times nobody out, and the
 host sends the held tick's round once, whatever its schedule said
-(`Corrections.publishRound`), so every link proves the held world, and once more to a
-survivor that joins its term under the hold (`Corrections.owesRound`). That round's
+(`Corrections.publishRound`), so every link proves the held world, and again to a
+survivor that reports to it under the hold, one that joined its term or that lost its
+link, once half a pass at most (`Corrections.sayAgain`), a relay passing it on to one
+behind it. That round's
 header says the hold, to a guest that lost the crossing (§3.2); no body carries the
 clock, so an install leaves a hold or a rate scheduled at or before its tick to apply.
 A hold whose tick a guest has reached lands between two ticks, settled at once
@@ -945,12 +948,13 @@ The procedure on each survivor is:
    would have carried that news is produced by the participant that is gone, so a
    survivor two links away opens the same walk from the notice, which names the lost
    term and who held it, where a report of joining that term (step 4) names the host
-   lost before it: each is read once, apart from the other. With no walk open it takes that news, and a record, from its way up alone
-   (§3.5), or from any link while it has none (`Authority.heeds`). Off it, a notice is
-   dropped and a record passed over: the answer to the survivor's own notice brings the
-   record again (step 3). One with no walk open that meets a later term where it would
-   take the record, cut off before any notice came or its relay's record lost, asks that
-   link with its own notice (`Authority.ask`). A host still running takes neither.
+   lost before it: each is read once, apart from the other. With no walk open it takes
+   that news, and a record, from its way up alone (§3.5), or from any link while it has
+   none (`Authority.heeds`). Off it, a notice is dropped and a record passed over: the
+   answer to the survivor's own notice brings the record again (step 3). One with no walk
+   open that meets a later term where it would take the record, cut off before any notice
+   came or its relay's record lost, asks that link with its own notice (`Authority.ask`).
+   A host still running takes neither.
 2. **Redial the host.** A person's run with a link of its own to its host redials it
    under the key its place waits under (§5.4), the first host at the door the run came
    in by and a host that took the session over where the chain says: a link that
@@ -999,22 +1003,32 @@ The procedure on each survivor is:
    only a harness publishes by hand.
 
    A walk ends with no turn taken on the word of the authority it lost (`Authority.regain`):
-   an epoch of its since, on a link here again or through the relay whose word opened the
-   walk. The survivor goes on with that one, and a second loss under the term opens
-   another walk. A link alone ends none, since a host whose ticks stopped dials back too:
-   while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for that
-   word, and again after an epoch short of the tick the survivor stands at, which would
-   leave it standing should that host stop again. Meanwhile another's notice is read and
-   the next host's record followed as if the link were gone, and what that one's group
-   reports once it is followed (`Authority.livesOn`). A held
-   host closes no epoch, so under a hold the walk goes on. A redial of its own runs its
-   course first and takes the place back, as the survivor's next epoch on a link its host
-   opened does (§5.4).
+   an epoch of its since, or, as one that holds the session closes none, an index that
+   says so, on a link here again or through the relay whose word opened the walk. The
+   notice the walk repeats asks for that index, which a hold sends but once
+   (`Corrections.sayAgain`), so a run that redials nobody takes no turn beside a host that
+   is only paused. The survivor goes on with that one, and a second loss under the term
+   opens another walk. A link alone ends none, since a host whose ticks stopped dials back
+   too: while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for
+   that word, and again after an epoch short of the tick the survivor stands at, which
+   would leave it standing should that host stop again. Meanwhile another's notice is read
+   and the next host's record followed as if the link were gone, and what that one's group
+   reports once it is followed (`Authority.livesOn`). A redial of its own runs its course
+   first and takes the place back, as the survivor's next epoch on a link its host opened
+   does (§5.4), or the report by which it says it goes on, under a hold too, whose end
+   would apply the departure its host crossed as the link went (`Authority.takeBack`).
 4. **The host resumes its group.** Every survivor that adopts a record reports the
    term it joined, and the host resumes once every survivor's report is in, or a
    window after it took the term for whoever is missing; the lost authority's bots
    went with it, and nothing reports for a Wraith. Each survivor resumes on the
-   host's first epoch past its own tick, as from a hold (§3.6).
+   host's first epoch past its own tick, as from a hold (§3.6). Its own ticks stand
+   meanwhile, so the wait is counted on the wall (`Authority.standing`): each pass it asks
+   its host for a word with that report again (`Authority.askStanding`), and an index that
+   says the session is held has it stand for as long as that hold does. With no epoch of
+   the host's for a window and two passes it closes the link it hears that host on, as
+   beside any whose ticks stopped (§3.5), and the loss opens the next walk. Behind a relay
+   it gives `NetworkFollowWindow`, since a relay that stands too closes its own link first
+   and says so.
 5. **Past the last candidate's turn, give up.** No record arrived a window past it, *n + 1*
    windows after the loss with *n* on the list, or at once with nobody on it, so this
    instance continues as an explicit local fork. In a session that does not migrate nothing

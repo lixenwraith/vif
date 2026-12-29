@@ -508,7 +508,8 @@ A script stands a species by its spawn request (`QuasarSpawnRequest`,
 participant. `SpeciesLandRequest` is a carrier's word instead: a player's names the
 `cursor` whose drains fused, so a script's own, which no fusion stands behind, lands on a
 run alone and is refused in a session, and one of the shared domain lands on the script's
-own instance and no other ([Behavior machines §4.4](machine-design.md#44-spawns-that-ride-their-materializes-and-spirits)).
+own instance and no other ([Behavior machines
+§4.4](machine-design.md#44-spawns-that-ride-their-materializes-and-spirits)).
 Unknown top-level and action fields are errors. `run` and `tick` default to zero;
 `count` applies only to an intent, and the char-wait intents (`f F t T`, `r`'s
 and the marks') and `press` additionally require a one-rune `char`; a parser
