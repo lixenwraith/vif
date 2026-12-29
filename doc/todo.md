@@ -1546,8 +1546,9 @@ committed before. Beside it:
   told after it leaves the crossing scheduled on that run alone.
 - **A joiner under a hold** reads an epoch of `PendingAfter`'s, which names no age, as
   committed for the epoch's own number.
-- **A session's opening write** settles what late frames left owing and journals no count
-  (`JournalWritten`), so a replay keeps those placements in flight.
+- **What late frames left owing** waits for the next install (`settleOwed`): a session's
+  opening write settles it and journals no count (`JournalWritten`), so a replay keeps
+  those placements in flight, and a run that takes the term installs none and keeps them.
 
 Closes with the departure's tick kept where it applies as where it is passed
 (`placeRecord.left`), the age sent, and the count returned by the write.

@@ -1573,13 +1573,15 @@ What waits there committed past the arrival's own tick, however late that applie
 admitted again as the new run's.
 
 A world installed past a roster change does what the change does where it applies
-(`passLocked`), whether its frames come ahead of that world or behind it. A departure drops
-the crossings its participant, and each seat it held, had committed by its tick, waiting
-or retained, and starts their sequences and fence over; what a run heard again had
-committed since stays, as does an own crossing yet to be committed. An arrival starts over
-this run's own identity, or one that was gone (`placeRecord`), and drops what was due by
-its tick, which applied ahead of it. A copy that comes behind such a world is held to the
-same two ticks (`passedLocked`).
+(`passLocked`), whether its frames come ahead of that world or behind it, one that has
+given a seat's identity to another by then included. A departure drops the crossings its
+participant, and each seat it held, had committed by its tick, waiting or retained, and
+starts their sequences and fence over; what a run heard again had committed since stays,
+as do an own crossing yet to be committed and, for a projection until its arrival, what
+this run retains of its own. An arrival starts over this run's own identity, or one that
+was gone (`placeRecord`), and drops what was due by its tick, which applied ahead of it.
+A copy that comes behind such a world is held to the same two ticks (`passedLocked`)
+until a handoff, whose host may stand behind them.
 
 ### 5.5 Leaving a session
 
@@ -2065,7 +2067,7 @@ The useful runtime signals are:
   converging confirms nearly everything it predicts; a rising drop count is a guest
   whose crossings are not reaching the authority;
 - `network.artifacts_pre_install`: frames discarded because an installed capture
-  already represented them;
+  already represented them, or a roster change it is past had dropped them (§5.4);
 - `network.artifacts_authority_superseded`: the subset discarded by the authority
   sequence fence rather than by tick;
 - `network.lag_ticks`, `network.stale`, and `network.barrier_late`: how far behind

@@ -454,14 +454,15 @@ type carrierRecord struct {
 	ahead bool
 }
 
-// placeRecord is whose seat a participant is, zero for nobody's, and whether it is gone, or
-// has yet to come in: its next arrival starts its windows over. left and back are the ticks of
-// the last departure and arrival of it a world carried this instance past, zero for none in
-// this game, which a copy that comes behind that world is held to (passedLocked).
+// placeRecord is whose seat a participant is, zero for nobody's, whose it was where a world
+// gave the identity to another ahead of the changes that say so, and whether it is gone, or has
+// yet to come in: its next arrival starts its windows over. left and back are the ticks of the
+// last departure and arrival a world carried this instance past, zero for none of this game and
+// term, which a copy that comes behind that world is held to (passedLocked).
 type placeRecord struct {
-	holder     uint32
-	parted     bool
-	left, back uint64
+	holder, was uint32
+	parted      bool
+	left, back  uint64
 }
 
 // search is how an instance looks for a way up where it has none: the link each of its
@@ -819,7 +820,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant], s.search.letGo[p.Participant] = false, false, false
-		s.places[p.Participant].holder, s.places[p.Participant].parted = p.Holder, false
+		s.places[p.Participant].holder, s.places[p.Participant].was, s.places[p.Participant].parted = p.Holder, 0, false
 	}
 	if gone, dismissed := s.holderGone(p.Holder); gone { // which took its group before this one stood
 		left := event.ParticipantDepartedPayload{Participant: p.Participant, Slot: p.Slot, Dismissed: dismissed}
@@ -1334,7 +1335,7 @@ func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 	switch v, _ := a.frame.Decode(); p := v.(type) {
 	case *event.ParticipantDepartedPayload:
 		for id := uint32(1); id < participantSlots; id++ {
-			if id == p.Participant || p.Participant != 0 && s.places[id].holder == p.Participant {
+			if id == p.Participant || p.Participant != 0 && (s.places[id].holder == p.Participant || s.places[id].was == p.Participant) {
 				settled += s.passDepartureLocked(id, a.applyTick)
 			}
 		}
@@ -1349,7 +1350,7 @@ func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 			s.startOverLocked(id, a.applyTick)
 			s.places[id].back = max(s.places[id].back, a.applyTick)
 		}
-		s.places[id].holder, s.places[id].parted = p.Holder, false
+		s.places[id].holder, s.places[id].was, s.places[id].parted = p.Holder, 0, false
 	}
 	return settled
 }
@@ -1616,6 +1617,9 @@ func (s *NetworkSystem) ResendUncommitted() {
 		rec.produced = s.productionEpoch
 		s.crossings = append(s.crossings, rec.frame)
 		resent++
+	}
+	for i := range s.places { // ticks of the authority that went, which the next may stand behind
+		s.places[i].left, s.places[i].back = 0, 0
 	}
 	for i := range s.scheduled { // what waits here is of the epoch it goes out in, whose commit it takes
 		if a := &s.scheduled[i]; a.source == s.localSource && s.unsentLocked(a.frame.Seq) {
@@ -2053,7 +2057,10 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 	var stands [participantSlots]bool // whom that world has playing
 	s.world.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
 		if id := c.PeerID; int(id) >= 0 && int(id) < len(s.places) {
-			s.places[id].holder, stands[id] = c.Holder, !s.world.Components.Wraith.HasEntity(e)
+			if q := &s.places[id]; q.holder != c.Holder {
+				q.was, q.holder = q.holder, c.Holder
+			}
+			stands[id] = !s.world.Components.Wraith.HasEntity(e)
 		}
 		return true
 	})

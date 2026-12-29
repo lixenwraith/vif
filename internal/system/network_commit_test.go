@@ -1729,8 +1729,15 @@ func TestACrossingAroundAReturnAppliesOnce(t *testing.T) {
 // departure and arrival came ahead of the world or behind it.
 func TestAWorldPastAReturnLetsGoOfWhatItHolds(t *testing.T) {
 	t.Parallel()
-	for _, local := range []uint32{2, 3} {
+	whole := returnOf(t, 110, 121)
+	alone := committedOf(t, 1, 120, 121, event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+		Payload: &event.ParticipantJoinedPayload{Participant: 2, Slot: 5}})
+	for what, c := range map[string]struct {
+		local  uint32
+		roster []byte
+	}{"its own run": {2, whole}, "its own run, which its departure never reached": {2, alone}, "another": {3, whole}} {
 		for _, late := range []bool{false, true} {
+			local, roster := c.local, c.roster
 			port := &linkedPort{peers: []uint32{1}}
 			s := sessionSystem(t, local, 99, port)
 			spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
@@ -1747,18 +1754,18 @@ func TestAWorldPastAReturnLetsGoOfWhatItHolds(t *testing.T) {
 			s.world.Resources.Game.State.SetGameTicks(103)
 			s.flushCrossings(port, 103, true)
 			if !late {
-				s.scheduleCrossings(1, returnOf(t, 110, 121))
+				s.scheduleCrossings(1, roster)
 			}
 			s.world.Resources.Game.State.SetGameTicks(130)
 			s.lostSeq = uint64(3 - local) // its own oldest aged out while it was away
 			if s.AdoptSnapshot(130, 1, nil); late {
-				s.scheduleCrossings(1, returnOf(t, 110, 121))
+				s.scheduleCrossings(1, roster)
 			}
 			own, _, whole := s.LocalReplaySuffix(0)
 			others, _, _, _ := s.RetainedAfter(130, nil, 0)
 			if len(own)+len(others) != 0 || !whole {
-				t.Errorf("participant %d, its return's frames late %t: %d own crossings and %d of others' are fed again, its suffix usable %t; want none of either, and a usable one",
-					local, late, len(own), len(others), whole)
+				t.Errorf("%s, the frames late %t: %d own crossings and %d of others' are fed again, its suffix usable %t; want none of either, and a usable one",
+					what, late, len(own), len(others), whole)
 			}
 		}
 	}
@@ -1809,6 +1816,7 @@ func TestAWorldPastARosterChangeKeepsWhatTheChangeWould(t *testing.T) {
 		at                 uint64
 		arrives, dismissed bool
 		who, by            uint32 // the participant, and the authority, unless named
+		anew               bool   // its seat's identity, into a place that is nobody's seat
 	}
 	type epoch struct {
 		who                 uint32
@@ -1884,6 +1892,12 @@ func TestAWorldPastARosterChangeKeepsWhatTheChangeWould(t *testing.T) {
 			changes: []change{{at: 103, arrives: true, who: seat}, {at: 110, dismissed: true}}, epochs: held, want: []crossing{{seat, jump, 9}}},
 		"the dismissal of a seat's holder, the seat come in here": {
 			here: 104, changes: []change{{at: 103, arrives: true, who: seat}, {at: 110, dismissed: true}}, epochs: held, want: []crossing{{seat, jump, 9}}},
+		"a dismissal, the identity of a seat it took another's since": {
+			changes: []change{{at: 110, dismissed: true}, {at: 120, arrives: true, who: seat, anew: true}},
+			epochs:  []epoch{{seat, 124, 105, jump, 2, 0}},
+			then:    []epoch{{seat, 124, 131, jump, 1, 0}, {seat, 125, 131, jump, 2, 0}},
+			taken:   2, want: []crossing{{seat, jump, 1}, {seat, jump, 2}},
+		},
 		"a departure another crossed": {changes: []change{{at: 110, by: 4}}, epochs: held,
 			want: []crossing{{seat, jump, 2}, {seat, jump, 9}}, stand: []uint32{guest, seat}},
 		"a departure of nobody": {changes: []change{{at: 110, who: nobody}}, epochs: held,
@@ -1923,7 +1937,11 @@ func TestAWorldPastARosterChangeKeepsWhatTheChangeWould(t *testing.T) {
 				if c.arrives {
 					ev.Type, ev.Payload = event.EventParticipantJoined, &event.ParticipantJoinedPayload{Participant: guest, Slot: 5}
 					if c.who == seat {
-						ev.Payload = &event.ParticipantJoinedPayload{Participant: seat, Slot: 6, Holder: guest}
+						p := &event.ParticipantJoinedPayload{Participant: seat, Slot: 6, Holder: guest}
+						if c.anew {
+							p.Holder = 0
+						}
+						ev.Payload = p
 					}
 				}
 				body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: max(c.by, 1), ProducedTick: 90 + uint64(i), Committed: true,
@@ -1962,10 +1980,15 @@ func TestAWorldPastARosterChangeKeepsWhatTheChangeWould(t *testing.T) {
 				}
 			}
 			if how != applied {
-				for _, e := range cursors {
-					if tc.changes[len(tc.changes)-1].dismissed {
+				last := tc.changes[len(tc.changes)-1]
+				for i, e := range cursors {
+					if last.dismissed || last.anew && i == 0 {
 						s.world.Components.Cursor.RemoveEntity(e)
 					}
+				}
+				if last.anew {
+					c, _ := s.world.Components.Cursor.GetPtr(cursors[1])
+					c.Holder = 0
 				}
 				s.world.Resources.Game.State.SetGameTicks(world)
 				s.AdoptSnapshot(world, 1, nil)
@@ -2017,6 +2040,12 @@ func TestAWorldPastARosterChangeKeepsWhatTheChangeWould(t *testing.T) {
 	host.places[guest] = placeRecord{left: 110, back: 120}
 	if host.scheduleCrossings(guest, rawBatch(t, guest, 105, 106)); len(host.scheduled) != 1 {
 		t.Error("an authority held a crossing to changes ahead of the tick it commits it for")
+	}
+	after := sessionSystem(t, 3, world, &linkedPort{peers: []uint32{1}})
+	after.places[guest] = placeRecord{left: world, back: world}
+	after.ResendUncommitted() // at a handoff, to a host that may stand behind those ticks
+	if after.scheduleCrossings(1, numbered(t, guest, world-4, world-3, due, jump, 9)); len(after.scheduled) != 1 {
+		t.Error("a crossing the next host committed was held to changes the last one crossed")
 	}
 }
 

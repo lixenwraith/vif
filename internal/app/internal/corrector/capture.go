@@ -395,8 +395,9 @@ func (c *Corrector) adoptClockLocked(h snapshot.CaptureHeader) {
 
 // adoptSnapshotBarrierLocked tells the crossing barrier which capture its world now
 // holds: the tick it was read at, the boundary for barrier-bound artifacts, and each
-// source's applied crossing fence. It reports the own placements in flight that world
-// held, which the barrier settled. Caller MUST hold updateMutex.
+// source's applied crossing fence. It reports the own placements in flight the barrier
+// settled with it: that world held them, or a roster change it is past dropped them. Caller
+// MUST hold updateMutex.
 func (c *Corrector) adoptSnapshotBarrierLocked(header snapshot.CaptureHeader) (settled uint64) {
 	for _, sys := range c.world.Systems() {
 		if b, ok := sys.(interface {

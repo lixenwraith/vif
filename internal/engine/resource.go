@@ -782,7 +782,7 @@ func (pr *PlayerResource) Reconcile(pos component.PositionComponent, own bool) {
 }
 
 // SettleHeld settles the oldest n own placements in flight: a world this instance wrote
-// held them, so none is announced.
+// held them, or a roster change it is past dropped them, so none is announced.
 func (pr *PlayerResource) SettleHeld(n uint64) {
 	for q := &pr.prediction; n > 0 && q.shed+q.count > 0; n-- {
 		pr.Reconcile(component.PositionComponent{}, true)
