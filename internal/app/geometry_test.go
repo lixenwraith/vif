@@ -765,6 +765,40 @@ func TestAPausedRunItsPlayerLeftDrawsNothingUntilTheyReturn(t *testing.T) {
 	}
 }
 
+// TestARunThatSleepsTakesUpWhatItsSessionLatched: a paused run its player left, drawing
+// nothing, is replaced by the run a door admitted in its place inside that door's wait, and
+// not once its player returns.
+func TestARunThatSleepsTakesUpWhatItsSessionLatched(t *testing.T) {
+	// Not parallel: an interactive run is built on a presentation of its own.
+	screen := &awayScreen{framePresentation: framePresentation{w: 80, h: 24}, away: make(chan bool, 1)}
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5746,
+		AudioBackend: "null"}, host: Host{Presentation: screen}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	next := make(chan *restartRequest, 1)
+	go func() {
+		req, _ := a.Loop()
+		next <- req
+	}()
+	waitUntil(t, func() bool { return screen.drawn.Load() > 0 }, "the run's first frame")
+	screen.away <- true
+	waitUntil(t, func() bool { return a.ctx.TimeCtl.IsPaused() }, "the run pausing for its player")
+	time.Sleep(200 * time.Millisecond) // the frame of the world as left, and any tick already due
+	if !(membershipRun{a}).ReplaceWith(&membership.RestartAsk{Notice: "back"}) {
+		t.Fatal("the run took no ask to replace it")
+	}
+	select {
+	case req := <-next:
+		if req == nil || req.Notice != "back" {
+			t.Fatalf("the loop ended on %+v, want the run in its place", req)
+		}
+	case <-time.After(4 * time.Second): // under the five a door waits for the run it admitted
+		t.Fatal("a run asleep left the door that admitted the next one waiting past its time")
+	}
+}
+
 // TestAWaitingGameStartsOverAtTheScreensNewSize: a player away before the clock
 // starts, as behind Android's start screen, finds the game waiting at its first
 // tick, drawn undimmed. A screen that changes size before the start starts that game

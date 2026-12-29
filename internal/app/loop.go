@@ -275,8 +275,10 @@ func (a *App) Loop() (*restartRequest, error) {
 
 	// A paused run its player left sleeps: one frame of the world as they left it,
 	// then no frame or input tick until they return or a tick runs, which something
-	// else unpausing it (a joiner admitted to a seats-only session) shows
+	// else unpausing it (a joiner admitted to a seats-only session) shows. It looks now
+	// and then all the same at what its session latched, which wakes nothing else
 	frames, inputs := frameTicker.C, inputTicker.C
+	var looks <-chan time.Time
 	var ticked <-chan struct{}
 	var away, asleep bool
 	sleep := func() {
@@ -285,8 +287,8 @@ func (a *App) Loop() (*restartRequest, error) {
 		}
 		a.frame(true)
 		frameTicker.Stop()
-		inputTicker.Stop()
-		frames, inputs, ticked, asleep = nil, nil, a.gameUpdateDone, true
+		inputTicker.Reset(parameter.AwayLookInterval)
+		frames, inputs, looks, ticked, asleep = nil, nil, inputTicker.C, a.gameUpdateDone, true
 	}
 	wake := func() {
 		if !asleep {
@@ -294,7 +296,7 @@ func (a *App) Loop() (*restartRequest, error) {
 		}
 		frameTicker.Reset(interval)
 		inputTicker.Reset(parameter.InputTickInterval)
-		frames, inputs, ticked, asleep = frameTicker.C, inputTicker.C, nil, false
+		frames, inputs, looks, ticked, asleep = frameTicker.C, inputTicker.C, nil, nil, false
 	}
 
 	eventChan := a.pres.Events()
@@ -367,6 +369,8 @@ func (a *App) Loop() (*restartRequest, error) {
 				interval = d
 				frameTicker.Reset(d)
 			}
+
+		case <-looks:
 
 		case <-ticked:
 			// The tick took the frame token the handshake owes it; the frame draws next
