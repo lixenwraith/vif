@@ -1064,6 +1064,29 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 	}
 }
 
+// TestALostDedicatedHostsBotsLeaveNoPlaceTaken: a host that drove no cursor has no place to
+// come back to, so where it is lost its bots go with it for good, and a newcomer at its
+// successor is given a slot no cursor holds.
+func TestALostDedicatedHostsBotsLeaveNoPlaceTaken(t *testing.T) {
+	t.Parallel()
+	apps := meshRostered(t, Config{Seed: 0x5EEDBEEF, Width: 120, Height: 40}, 4, [][2]int{{1, 2}, {1, 3}, {1, 4}, {2, 4}}, func(r []network.RosterEntry) {
+		r[0].Slot, r[1].Slot, r[2].Slot, r[3].Slot = parameter.NoPlayerSlot, 0, 1, 2
+		r[2].Holder, r[2].Bot = 1, true
+	}, 2)
+	primeRetention(t, apps)
+	next, group := apps[1], []*App{apps[1], apps[3]}
+	closeParticipant(apps[2])
+	closeParticipant(apps[0])
+	if !settleAuthority(t, group, func() bool {
+		return next.authority.State().Authoring() && !slices.ContainsFunc(group, func(a *App) bool { return cursorIn(a, 1) })
+	}) {
+		t.Fatalf("with its host gone for good, participant 2 holds %+v and the roster %+v; want the host's term and no bot of its", authorityOf(next), next.membership.WorldRoster())
+	}
+	if offer := seatOnPipe(t, next); cursorIn(next, assignedSlot(offer)) {
+		t.Fatalf("a newcomer is given slot %d, which a cursor holds", assignedSlot(offer))
+	}
+}
+
 // seatOnPipe seats a newcomer at a's own port, which a mesh opens none of, over a stream
 // in memory, and returns its offer.
 func seatOnPipe(t *testing.T, a *App) network.SessionOffer {

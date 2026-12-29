@@ -1654,20 +1654,18 @@ func (m *Membership) awayLocked(id link.PeerID) (network.RosterEntry, bool) {
 
 // crossPredecessorDeparture removes the authority that was lost from the roster. A
 // departure is a shared entity's destruction, so exactly one instance may produce it
-// (D-11) and that instance is the authority — which is the one that went. The
-// successor is the first instance that may, so it does, under the new term.
+// (D-11), the authority, which is the one that went: its successor is the first that may.
+// One that drove no cursor, a dedicated host, has no place to wait in, so it leaves for
+// good and its bots with it, as the session layer has it (NetworkSystem.retire).
 func (m *Membership) crossPredecessorDeparture(rec network.HandoffRecord) {
 	if rec.Predecessor == 0 {
 		return
 	}
-	i := slices.IndexFunc(rec.Roster, func(p network.RosterEntry) bool {
-		return p.ID == rec.Predecessor
-	})
-	slot := uint8(parameter.NoPlayerSlot)
-	if i >= 0 {
-		slot = rec.Roster[i].Slot
+	p := event.ParticipantDepartedPayload{Participant: uint32(rec.Predecessor), Slot: parameter.NoPlayerSlot, Dismissed: true}
+	if i := slices.IndexFunc(rec.Roster, func(e network.RosterEntry) bool { return e.ID == rec.Predecessor }); i >= 0 {
+		p.Slot, p.Dismissed = rec.Roster[i].Slot, false
 	}
-	m.crossDeparture(rec.Predecessor, slot)
+	m.pushDeparture(p, core.DomainPlayer)
 }
 
 // dropAbandonedCursors removes the participants an instance left alone will never
