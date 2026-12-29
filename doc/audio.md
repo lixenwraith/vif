@@ -124,7 +124,7 @@ What vif sets of the engine:
   through the game status registry.
 - **Sfx.** A scenario requests an sfx by its sound's name, `EventSoundRequest {
   sound = "chime" }`, or gives a button one, and `AudioSystem` resolves the name
-  as it plays; such a name skips startup resolution, so a mistyped one is silent
+  as it plays; startup checks no such name, so a mistyped one is silent
   and counts only as a bad-ID rejection. The sfx volume is the player's `[play]
   sfx_volume`. `pitch` moves any sound that many semitones, and `placed = true`
   sounds it from its cell `x`, `y` as the cursor this instance drives hears it
@@ -355,16 +355,16 @@ For a new sound effect:
    checklist](https://github.com/lixenwraith/audio/blob/main/doc/audio.md#10-extension-checklist) says, in the
    bank (`internal/asset/audio/bank/sfx.toml`, which `internal/asset`'s tests
    render) or a tested override document;
-2. for an sfx Go emits, add its sound's name to the game's sfx table
-   (`parameter.SfxSet`, `sfxTable`) with its level and shape, and run startup
-   resolution so a missing mapping fails early; an sfx only configuration names
-   needs neither;
-3. emit `EventSoundRequest` from the mechanic rather than calling the engine
-   from arbitrary systems.
+2. for an sfx Go emits, name its sound in `parameter` (`SoundCoin` and its like)
+   and add its row to the game's sfx table (`sfxTable`) with its level and shape,
+   whose names startup checks against the bank (`CheckSfx`); an sfx only
+   configuration names needs neither;
+3. emit `EventSoundRequest` with that name from the mechanic rather than calling
+   the engine from arbitrary systems.
 
 For a sound to hold, author it with `loop` (no envelope, every rate fitting its
-duration a whole number of times), add its row, with no slot to bind, its name
-and a drone slot in `parameter`, and push `EventDroneRequest` naming it each
+duration a whole number of times), add its row, its name and a drone slot in
+`parameter`, and push `EventDroneRequest` naming it each
 tick from the system that knows it should sound.
 
 For a new instrument, author a `[[voice]]` in the audio module's

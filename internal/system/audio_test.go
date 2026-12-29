@@ -286,6 +286,46 @@ func TestAPlacedSoundIsHeardFromTheCursor(t *testing.T) {
 	}
 }
 
+// TestASoundAskedForByNameIsPlayed: what Go and a scenario ask for by a sound's name plays
+// that sound, and a name nothing is registered under is rejected and plays none.
+func TestASoundAskedForByNameIsPlayed(t *testing.T) {
+	audio.ResetRegistries()
+	t.Cleanup(audio.ResetRegistries)
+	cfg := audio.DefaultAudioConfig()
+	cfg.Enabled, cfg.ForceBackend = true, audio.BackendNameNull
+	cfg.BaseSounds = []*audio.SoundDef{{Name: parameter.SoundCoin, Duration: 0.05,
+		Layer: []audio.Layer{{Source: audio.Source{Kind: "osc", Wave: "sine", Freq: 100}}}}}
+	player, err := audio.NewAudioEngine(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := player.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(player.Stop)
+	w, _, _ := testCursorWorld(t)
+	w.Resources.Audio = &engine.AudioResource{Engine: player}
+	a := ready(NewAudioSystem(w)).(*AudioSystem)
+	for _, name := range []string{parameter.SoundCoin, "none"} {
+		a.HandleEvent(event.GameEvent{Type: event.EventSoundRequest, Payload: &event.SoundRequestPayload{Name: name}})
+	}
+	rejected := func() (n uint64) {
+		for _, r := range player.Rejections() {
+			n += r
+		}
+		return n
+	}
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) { // [wall] the mixer's own goroutine
+		played, _ := player.Stats()
+		if played == 1 && rejected() == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("asked for one sound there is and one there is not, %d played and %d were rejected; want one of each", played, rejected())
+		}
+	}
+}
+
 // TestADroneNobodyAsksForAgainIsLetGo: a drone request holds its slot at the level
 // and placement asked while it is asked again within its lease; let alone past it,
 // asked for at no level, or after a reset, the slot is let go.

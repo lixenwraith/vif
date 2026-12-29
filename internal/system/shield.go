@@ -123,7 +123,7 @@ func (s *ShieldSystem) HandleEvent(ev event.GameEvent) {
 			})
 			if now := s.world.Resources.Time.GameTime; now.Sub(s.lastHitSound) >= parameter.ShieldHitSoundInterval {
 				s.lastHitSound = now
-				s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{ID: parameter.Sfx.Shield})
+				s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{Name: parameter.SoundShield})
 			}
 
 			s.statShieldHit.Add(1)

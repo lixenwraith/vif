@@ -36,9 +36,9 @@ type ScreenResizePayload struct {
 
 // --- Audio ---
 
-// SoundRequestPayload names the sound to play: Go emitters pass the resolved ID,
-// configuration passes the name, which AudioSystem resolves when ID is zero. A
-// placed sound sounds from its cell as the cursor this instance drives hears it,
+// SoundRequestPayload names the sound to play, which AudioSystem resolves where ID is zero;
+// an ID is one process's own, and only a journal of an earlier build holds one. A placed
+// sound sounds from its cell as the cursor this instance drives hears it,
 // and any sound Pitch semitones off its own.
 type SoundRequestPayload struct {
 	ID     model.SoundID `toml:"sound_id"`

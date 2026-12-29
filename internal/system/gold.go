@@ -502,7 +502,7 @@ func (s *GoldSystem) handleGoldComplete() {
 	}
 	if pos, ok := s.world.Positions.GetPosition(headerEntity); ok {
 		s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
-			ID: parameter.Sfx.Coin, X: pos.X, Y: pos.Y, Placed: true,
+			Name: parameter.SoundCoin, X: pos.X, Y: pos.Y, Placed: true,
 		})
 	}
 

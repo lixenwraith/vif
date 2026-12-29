@@ -751,7 +751,7 @@ func blastLoot(w *engine.World, e core.Entity) {
 			Type: event.ExplosionTypeFireball, Color: drop.Look.Color, Glow: drop.Look.Glow,
 		})
 		w.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
-			ID: parameter.Sfx.Explosion, X: pos.X, Y: pos.Y, Placed: true,
+			Name: parameter.SoundExplosion, X: pos.X, Y: pos.Y, Placed: true,
 		})
 		if owner := w.ResolveOwnedCursor(drop.Owner); owner != 0 {
 			const attack = component.CombatAttackExplosion

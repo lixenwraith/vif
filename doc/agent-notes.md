@@ -438,10 +438,10 @@ Tests · Locks · Docs · Git and branches.
   a seek loses it. A
   setting only the speakers read sits on `engine.AudioResource` (`Pref`, `Bed`),
   which `system.HandOverAudio` moves to the copy.
-- `parameter.Sfx` is written by every App's `AudioService.Start`, and tests run
-  several Apps in one process: code that runs every tick reads none of it, or CI's
-  race run halts on the pair; a drone names its sound instead
-  (`parameter.SoundHum`).
+- A process runs several Apps at once, a player's, each of their bots' and a test's, so a
+  package-level variable a run's start writes races with what another's tick reads: what a
+  start resolves sits on the run, or is resolved where it is used, as `AudioSystem`
+  resolves the names Go asks for sounds by (`parameter.SoundCoin`).
 
 ## Docs
 
