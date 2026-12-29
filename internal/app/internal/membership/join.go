@@ -377,6 +377,7 @@ func (m *Membership) BindSessionHooks(r *engine.NetworkResource) {
 	r.OnRelayJoin = m.onRelayJoin
 	r.SeatsOnly = m.seatsOnly
 	r.OnAuthorityAhead = m.authorityAhead
+	r.OnHoldEnded = m.holdEnded
 	r.DismissWraith = m.nextDismissal
 	r.WraithKept = m.wraithKept
 	r.OnReturn = m.participantHeard

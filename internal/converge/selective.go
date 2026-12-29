@@ -64,6 +64,8 @@ type selectiveState struct {
 	// be served, which hashes and compresses and so runs off the world lock.
 	retained []retainedCapture
 	requests []received
+	// The index of the hold this authority last said it has, nil once it is over (HoldEnded).
+	heldIndex *snapshot.CorrectionManifest
 
 	// Guest: the newest manifest that has arrived and not been answered, the
 	// baselines whose repairs are outstanding, the repair arriving in chunks and

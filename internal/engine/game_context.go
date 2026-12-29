@@ -1327,6 +1327,9 @@ func (ctx *GameContext) Hold(held bool) bool {
 		return false
 	}
 	ctx.PushLocalOrigin(event.EventGamePauseChanged, &event.GamePausePayload{Paused: ctx.TimeCtl.IsPaused()}, event.OriginDevice)
+	if r := ctx.World.Resources.Network; !held && r != nil && r.OnHoldEnded != nil {
+		r.OnHoldEnded()
+	}
 	return true
 }
 

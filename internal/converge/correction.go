@@ -510,6 +510,17 @@ func (c *Corrections) publishRound(force bool) error {
 	}
 	c.releaseLocked(port)
 
+	var says *snapshot.CorrectionManifest
+	if summary := index.Summary(); cap.Header.Held {
+		says = &summary
+	}
+	c.selectiveMu.Lock()
+	c.selective.heldIndex = says
+	c.selectiveMu.Unlock()
+	if !c.inst.Held() {
+		c.HoldEnded(port) // as this round was made or went out, and said ahead of it then
+	}
+
 	c.recordPublicationLocked(cap, keyframe, body, encodeDur, sent)
 	c.publishPlanTelemetryLocked(ids)
 	if c.log.On("converge", vlog.LevelDebug) {
@@ -835,16 +846,44 @@ func (c *Corrections) sayAgain(id uint32) (due bool) {
 		c.signal()
 		return due
 	}
+	if due {
+		c.sayNewest(port, id)
+	}
+	return due
+}
+
+// sayNewest sends each of ids, behind this relay, the newest index of its authority's, where
+// it can serve what one asks of it.
+func (c *Corrections) sayNewest(port engine.NetworkPort, ids ...uint32) {
 	c.selectiveMu.Lock()
 	newest := c.selective.newest
 	c.selectiveMu.Unlock()
-	if !due || !c.authority.wrote(newest.Header) || !c.holdsRetention(newest.Header.Tick) {
-		return due
+	if !c.authority.wrote(newest.Header) || !c.holdsRetention(newest.Header.Tick) {
+		return
 	}
 	if body, err := snapshot.EncodeManifest(newest); err == nil {
-		port.Send(id, uint8(network.MsgStateManifest), body)
+		for _, id := range ids {
+			port.Send(id, uint8(network.MsgStateManifest), body)
+		}
 	}
-	return due
+}
+
+// HoldEnded says on every link that the hold this authority's last round named is over, ahead
+// of the epoch that has its guests play on: should that tick never close, each leaves it as
+// one whose ticks stopped (Authority.standing). It is called under the world lock, by a run
+// that may not let go of it again, so it is the index said before and reads no world.
+func (c *Corrections) HoldEnded(port engine.NetworkPort) {
+	c.selectiveMu.Lock()
+	index := c.selective.heldIndex
+	c.selective.heldIndex = nil
+	c.selectiveMu.Unlock()
+	if index == nil || port == nil || !c.authority.isAuthority() {
+		return
+	}
+	index.Header.Held, index.Header.Start = false, false
+	if body, err := snapshot.EncodeManifest(*index); err == nil {
+		port.Broadcast(uint8(network.MsgStateManifest), body)
+	}
 }
 
 // dueLocked returns the peers to serve, in priority order: highest demand first,
@@ -1337,8 +1376,10 @@ func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
 	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) {
 		return
 	}
-	if h.Held {
-		u.holds()
+	if u.hears(h.Held) { // a relay passes on that its host's hold is over, its own epochs next
+		if port, behind := c.links(); port != nil {
+			c.sayNewest(port, behindLinks(behind, from)...)
+		}
 	}
 	if !c.inst.HearAuthority(h) || c.inst.Seated() {
 		return

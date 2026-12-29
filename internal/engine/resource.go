@@ -1614,6 +1614,11 @@ type NetworkResource struct {
 	// lock; it must not block.
 	OnAuthorityAhead func()
 
+	// OnHoldEnded runs in the pass that ends this instance's hold, ahead of the tick after,
+	// for an authority to say so while it still can. Called under the world lock; it must
+	// not block.
+	OnHoldEnded func()
+
 	// Feed is where the authority copies what it commits while an audience watches,
 	// nil with none. Set and cleared under the world lock by the session layer.
 	Feed FeedSink

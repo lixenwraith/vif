@@ -419,7 +419,7 @@ func stands(t *testing.T, d time.Duration, apps, ticking []*App, done func() boo
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		for _, a := range apps {
 			transportOf(t, a).Drain(nil)
-			if a.corrections.PublishDue() != nil {
+			if a.World().IsSessionCoordinator() && a.corrections.PublishDue() != nil {
 				t.Fatal("a round not published")
 			}
 			a.ApplyPendingCorrections()
@@ -489,6 +489,57 @@ func TestAGroupLeavesANextHostThatStopsAndKeepsOneThatIsPaused(t *testing.T) {
 			next.Settle()
 			if !stands(t, parameter.NetworkSuccessionWindow, apps[1:], apps[1:], func() bool { return behind.Position().Tick > at+parameter.NetworkBarrierDelayTicks }) {
 				t.Errorf("its host resumed, the group stands at tick %d, where it was at %d", behind.Position().Tick, at)
+			}
+		})
+	}
+}
+
+// TestAGroupLeavesAHostThatStopsAsItsPauseEnds: a group stands by its host for as long as that
+// one's pause lasts, and leaves it should its ticks stop as the pause ends, ahead of the epoch
+// that would resume it, its link answering: the first candidate takes the session over, one
+// behind a relay with the rest, and the pause, which it ends. So as a host's pause was over
+// before it landed, which no round named.
+func TestAGroupLeavesAHostThatStopsAsItsPauseEnds(t *testing.T) {
+	t.Parallel()
+	for _, stood := range []bool{true, false} {
+		t.Run(fmt.Sprintf("stood %t", stood), func(t *testing.T) {
+			t.Parallel()
+			apps := meshSession(t, 0x5EEDBEEF, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {3, 4}}, 2, 3)
+			localCursors(t, apps)
+			primeRetention(t, apps)
+			host, group := apps[0], apps[1:]
+			none := func(is func(*App) bool) func() bool { return func() bool { return !slices.ContainsFunc(group, is) } }
+			held := none(func(a *App) bool { return !a.Context().TimeCtl.Held() })
+			plays := none(func(a *App) bool { return a.Context().TimeCtl.Held() })
+			follows := none(func(a *App) bool { return authorityOf(a).Authority != 2 || authorityOf(a).Migrating })
+			mode.ExecuteCommand(host.Context(), "pause")
+			if stood {
+				if !stands(t, parameter.NetworkSuccessionWindow, apps, apps, held) {
+					t.Fatal("the group never took its host's pause")
+				}
+				if stands(t, 3*parameter.NetworkSuccessionWindow, apps, apps, func() bool {
+					return !held() || authorityOf(group[0]).Migrating || !transportOf(t, group[0]).Connected(1) || !transportOf(t, group[2]).Connected(3)
+				}) {
+					t.Fatalf("beside its paused host the group holds %+v, %+v and %+v", authorityOf(group[0]), authorityOf(group[1]), authorityOf(group[2]))
+				}
+			} else {
+				host.Settle()
+			}
+			mode.ExecuteCommand(host.Context(), "pause off")
+			host.Settle()
+			for host.Context().GetStatusMessage() != "Resumed" {
+				host.Tick(1) // to where the pause lands and ends
+			}
+			port, in := transportOf(t, host), make([]link.Inbound, 64)
+			port.SetShape(link.LinkShape{LatencyTicks: 2}) // a round trip of none is no sample
+			if !stands(t, 3*parameter.NetworkSuccessionWindow, group, group, func() bool { port.Drain(in); return follows() }) {
+				t.Fatalf("its host stopped as its pause ended, the group holds %+v, %+v and %+v; want the first candidate",
+					authorityOf(group[0]), authorityOf(group[1]), authorityOf(group[2]))
+			}
+			mode.ExecuteCommand(group[0].Context(), "pause off")
+			group[0].Settle()
+			if !stands(t, parameter.NetworkSuccessionWindow, group, group, plays) {
+				t.Error("the group stands on past its next host's end of the pause")
 			}
 		})
 	}

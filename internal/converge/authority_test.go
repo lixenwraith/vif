@@ -615,6 +615,9 @@ func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 		t.Fatalf("keyframe: %v", err)
 	}
 	deliver(runs, 2)
+	if back.u.membership().Back {
+		t.Error("a run asks the host that took it back, its arrival with it, for another")
+	}
 	runs[0].world.port.(*link.MeshPort).Close()
 	for _, r := range runs[1:] {
 		r.c.QueuePeerLost(1)
@@ -3698,19 +3701,29 @@ func TestAGuestJudgesItsRelayByThatOnesOwnTick(t *testing.T) {
 // the link it hears that host on, one still answering probes, once that one had the time to
 // resume and a pass more with no epoch of its: a relay's later, since a sound one closes its
 // own first and says so. An epoch starts the count over; this run's play, a header of that
-// host's hold or a walk, whose own turns end it, ends it for good.
+// host's hold or a walk, whose own turns end it, ends it for good. A header by which that hold
+// is over starts one, whatever the guest stood by it for; one that joined and was told nothing
+// yet stands on, since nobody answers it until its arrival applies.
 func TestAStandAfterARecordEnds(t *testing.T) {
 	t.Parallel()
 	const next, relay, step = 2, 4, parameter.NetworkRejoinPassInterval / 2
+	joined := false
 	closes := func(relay link.PeerID, each func(r *run, far *linkpace.Metrics, in time.Duration)) time.Duration {
 		mesh, far := network.NewMesh(), new(linkpace.Metrics)
 		from := cmp.Or(relay, next)
 		mesh.Link(from, 3)
 		r := newRun(t, 3, answering{mesh.Node(3), far}, roster(4))
 		r.world.heard = make(map[uint32]uint64)
-		r.openThrough(relay, 1, chainOf(next, 4, 3), false)
-		r.u.beginSuccession(1)
-		if r.u.Receive(uint8(network.MsgAuthorityHandoff), uint32(from), handoff(record(r.u, network.FirstTerm+1, next, 1))); r.u.Holder() != next {
+		if joined {
+			r.openThrough(relay, next, chainOf(4, 3), false)
+			r.world.setHeld(true)
+		} else {
+			r.openThrough(relay, 1, chainOf(next, 4, 3), false)
+			r.u.hears(true) // of the one lost, which is no word of the next
+			r.u.beginSuccession(1)
+			r.u.Receive(uint8(network.MsgAuthorityHandoff), uint32(from), handoff(record(r.u, network.FirstTerm+1, next, 1)))
+		}
+		if r.u.Holder() != next {
 			t.Fatalf("the survivor follows %d; want the next host", r.u.Holder())
 		}
 		for in := time.Duration(0); in < 2*parameter.NetworkSilenceWindow; in += step {
@@ -3776,6 +3789,21 @@ func TestAStandAfterARecordEnds(t *testing.T) {
 			if got := closes(relay, c.each); got != want {
 				t.Errorf("behind relay %d, %s, a survivor closes that link %v after the record; want %v, none being never", relay, c.when, got, want)
 			}
+		}
+	}
+	over := func(r *run, _ *linkpace.Metrics, in time.Duration) {
+		if in == parameter.NetworkSuccessionWindow || in == 2*parameter.NetworkSuccessionWindow {
+			bringIndex(t, r, cmp.Or(r.world.path, next), heldBy(r, in == parameter.NetworkSuccessionWindow))
+		}
+	}
+	for relay, bare := range map[link.PeerID]time.Duration{0: direct, relay: behind} {
+		for _, joined = range []bool{false, true} {
+			if got, want := closes(relay, over), bare+2*parameter.NetworkSuccessionWindow+step; got != want {
+				t.Errorf("behind relay %d, joined %t, a guest told its host's hold and that it is over closes that link after %v; want %v", relay, joined, got, want)
+			}
+		}
+		if got := closes(relay, nothing); got != 0 {
+			t.Errorf("behind relay %d, a guest that joined and was told nothing closed that link after %v", relay, got)
 		}
 	}
 }

@@ -151,10 +151,12 @@ type Authority struct {
 	reportsFor network.AuthorityTerm
 	resumeBy   time.Time // [wall]
 
-	// stands marks this instance standing since the record it follows, until it plays again,
-	// hears that its host holds the session, or walks: should that host's ticks stop first,
-	// nothing else ends the stand (watchStall). A world installed meanwhile moves its tick alone.
-	stands bool
+	// holds is whether the last header heard of the authority followed says it holds the
+	// session, which a guest stands still on for as long: a stand on no such word, since a
+	// record or as a hold ends, has that authority's ticks stopping counted (watchStall). told
+	// is that either came: one that joined and heard neither has no arrival yet to be answered
+	// by. stood is whether this instance stood so at the last look, which asks a pass on.
+	holds, told, stood bool
 
 	// cutSince is when this instance lost every path to its authority, zero while it
 	// has one, cutLinked that the relay it had one through is linked yet, let go, and
@@ -530,8 +532,12 @@ func (u *Authority) watchStall(breached bool) {
 	if on != uint32(holder) {
 		now.relayTick = far.Tick
 	}
-	w := u.stall
-	window, stands := u.standing(now)
+	w, held := u.stall, u.inst.Held()
+	window, stands := u.standing(now, held)
+	if held && !stands {
+		u.stall = now // counted from here should the hold end, or the walk
+		return
+	}
 	silent, quiet := w.silentAt(now.silenceWatch, u.inst.TickInterval())
 	if stands && quiet && w.holder == holder && u.linked(link.PeerID(on)) {
 		u.askStanding(on, now.at) // a relay that ticks too, which may have lost the first
@@ -554,16 +560,20 @@ func (u *Authority) watchStall(breached bool) {
 }
 
 // standing is how long the authority heard as at says is given with no epoch of its, and
-// whether that is on the wall, as this instance stands since a record. A host stands a window
-// itself as it takes a term, and has two passes more to answer in; a relay that stands too
-// closes its own link first, and its notice opens the walk of whoever is behind it.
-func (u *Authority) standing(at stallWatch) (window time.Duration, stands bool) {
-	held := u.inst.Held()
+// whether that is on the wall, as this instance stands on no word that its host holds: none
+// under a walk, whose turns end it, nor for a viewer, whose feed is its run's to judge. A host
+// stands a window itself as it takes a term, and has two passes more to answer in; a relay
+// that stands too closes its own link first, and says so to whoever is behind it.
+func (u *Authority) standing(at stallWatch, held bool) (window time.Duration, stands bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.stands = u.stands && held
+	stands = held && u.told && !u.holds && u.contested == 0 && !u.fork && u.local != 0
+	if stands && !u.stood {
+		u.nextAsk = at.at.Add(parameter.NetworkRejoinPassInterval)
+	}
+	u.stood = stands
 	switch {
-	case !u.stands:
+	case !stands:
 		return parameter.NetworkLinkDeadAfter, false
 	case at.on != uint32(at.holder):
 		return parameter.NetworkFollowWindow, true
@@ -594,12 +604,14 @@ func (u *Authority) sayMember(on uint32) {
 	}
 }
 
-// holds notes that this instance's host holds the session, by a header of its: it stands
-// under that hold from here, for as long as its host has it.
-func (u *Authority) holds() {
+// hears notes whether this instance's host holds the session, by a header of its, and reports
+// a hold that is over by it.
+func (u *Authority) hears(held bool) (over bool) {
 	u.mu.Lock()
-	u.stands = false
-	u.mu.Unlock()
+	defer u.mu.Unlock()
+	over = u.holds && !held
+	u.holds, u.told = held, true
+	return over
 }
 
 // Open records the term and membership this instance enters a session under. It
@@ -630,7 +642,7 @@ func (u *Authority) Open(o network.SessionOffer, local link.PeerID) {
 	u.following = false
 	u.reports, u.reportsFor, u.resumeBy = nil, u.term, time.Time{}
 	u.reconcileAt, u.badgeUntil = 0, 0
-	u.stands = false
+	u.holds, u.told = false, false
 	u.mu.Unlock()
 	u.statMigrating.Store(false)
 	u.statHostLost.Store(false)
@@ -838,7 +850,7 @@ func (u *Authority) beginSuccession(lost link.PeerID) {
 	// Raised before the redial starts, since its dial loop reads it at once, and
 	// lowered again for a run that will not redial.
 	u.walkFrom, u.redialing, u.published = time.Time{}, u.direct, false
-	u.following, u.stands = follows, false
+	u.following = follows
 	u.reportsFor = u.term
 	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term < u.term })
 	held, local, fixed, direct, following := u.contested, u.local, u.fixed, u.direct, u.following
@@ -1577,9 +1589,7 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 		u.inst.Freeze()
 	}
 	u.mu.Lock()
-	if u.stands = !mine && u.local != 0; u.stands { // a viewer's feed is its run's to judge
-		u.nextAsk = time.Now().Add(parameter.NetworkRejoinPassInterval) // [wall] it reports here
-	}
+	u.holds, u.told, u.stood = false, true, false // it reports here, and stands on that record alone
 	u.mu.Unlock()
 	u.statMigrations.Add(1)
 	u.statMigrating.Store(true)
@@ -1612,10 +1622,10 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 // membership is this instance's report of the authority it joined, and of the relay it
 // follows that one through.
 func (u *Authority) membership() network.AuthorityReport {
-	back := u.inst.Superseding()
+	waits := u.inst.Superseding()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return network.AuthorityReport{Term: u.term, From: u.local, Host: u.holder, Via: u.relay, Back: back}
+	return network.AuthorityReport{Term: u.term, From: u.local, Host: u.holder, Via: u.relay, Back: waits && u.record.Term == u.term}
 }
 
 // === reachability ===

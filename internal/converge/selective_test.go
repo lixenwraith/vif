@@ -1548,6 +1548,71 @@ func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
 	}
 }
 
+// ending is a mesh node whose run's hold ends as its first index goes out.
+type ending struct {
+	*link.MeshPort
+	ends func()
+}
+
+func (p *ending) Send(id uint32, kind uint8, body []byte) bool {
+	if ends := p.ends; ends != nil && kind == uint8(network.MsgStateManifest) {
+		p.ends = nil
+		ends()
+	}
+	return p.MeshPort.Send(id, kind, body)
+}
+
+// TestAHoldsEndIsSaidAheadOfTheNextTick: as its hold ends a host tells every link so, and a
+// relay whoever is behind it, though its next tick never closes: one that ends as the held
+// round goes out too, behind that round. One no round named says nothing.
+func TestAHoldsEndIsSaidAheadOfTheNextTick(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"stood", "as its round goes out", "before any round"} {
+		runs := session(t, 3, [][2]int{{1, 2}, {2, 3}})
+		host := runs[0]
+		if err := host.c.PublishDue(); err != nil {
+			t.Fatal(err)
+		}
+		deliver(runs, 4)
+		for _, r := range runs {
+			r.world.advance(1)
+			r.world.setHeld(true)
+		}
+		port := &ending{MeshPort: host.world.port.(*link.MeshPort)}
+		host.world.port = port
+		end := func() {
+			host.world.setHeld(false)
+			host.c.HoldEnded(port)
+		}
+		if when == "as its round goes out" {
+			port.ends = end
+		}
+		if when != "before any round" {
+			if err := host.c.PublishDue(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if when == "stood" {
+			deliver(runs, 4)
+			for _, r := range runs[1:] {
+				if !r.u.holds {
+					t.Fatalf("participant %d never heard its host's hold", r.world.local)
+				}
+			}
+		}
+		if when != "as its round goes out" {
+			end()
+		}
+		deliver(runs[1:], 4) // the host's loop stands
+		for _, r := range runs[1:] {
+			h, _, _ := r.c.newestIndex()
+			if r.u.holds || h.Held {
+				t.Errorf("a hold ended %s, participant %d holds its host's last word as that it holds", when, r.world.local)
+			}
+		}
+	}
+}
+
 // TestAHeldNeedGoesUpOnce: two relays that each heard the held index last from the other pass
 // the need of one behind them to the authority where they hold a link to it, and to each
 // other once at most where they hold none: what a hold is asked ends. One that wanted a
