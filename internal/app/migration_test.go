@@ -790,6 +790,12 @@ func TestASuccessorTakesPlayersAsTheFirstHostDid(t *testing.T) {
 		t.Fatal("the successor offers a session that ends with it; want the migrate policy its players hold")
 	}
 	waitForCursors(t, successor, 4) // the first host's Wraith among them
+	// Past the floor by which its survivors report, it keeps whom it seated itself
+	floor := successor.Position().Tick + parameter.NetworkSuccessionTicks + parameter.NetworkBarrierMaxDelayTicks
+	waitUntil(t, func() bool { return successor.Position().Tick > floor }, "the successor past its floor")
+	if joined := player.membership.LocalParticipant(); wraithIn(successor, player.membership.LocalSlot()) || !portOf(t, successor).Connected(joined) {
+		t.Fatalf("past its floor the successor sent participant %d away, whom it seated after it took the term", joined)
+	}
 
 	at := freeAddress(t)
 	var fixed, opened, again error

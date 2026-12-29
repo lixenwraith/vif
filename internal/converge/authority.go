@@ -1074,8 +1074,17 @@ func (u *Authority) recordReport(rep network.AuthorityReport) bool {
 	return true
 }
 
-// joinedLocked reports a membership id sent of the authority this instance follows. Caller
-// holds mu.
+// NoteJoined notes whoever this authority crosses an arrival of as one of its group: a run a
+// door let in opened its session under this term, and sends no report of joining it.
+func (u *Authority) NoteJoined(id link.PeerID) {
+	u.mu.Lock()
+	term, host := u.term, u.holder
+	u.mu.Unlock()
+	u.recordReport(network.AuthorityReport{Term: term, From: id, Host: host})
+}
+
+// joinedLocked reports one of the group of the authority this instance follows, by its own
+// report or as that one seated it. Caller holds mu.
 func (u *Authority) joinedLocked(id link.PeerID) bool {
 	_, ok := u.reports[reportKey{from: id, term: u.term, host: u.holder}]
 	return ok

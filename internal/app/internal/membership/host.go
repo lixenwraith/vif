@@ -2090,6 +2090,9 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionRoster[i].Away = false
 	m.awayOrder = slices.DeleteFunc(m.awayOrder, func(away link.PeerID) bool { return away == id })
 	m.sessionMu.Unlock()
+	if m.authority != nil {
+		m.authority.NoteJoined(id)
+	}
 	m.world.PushEventFull(event.EventParticipantJoined, p, event.OriginSession, core.DomainPlayer)
 }
 
