@@ -144,8 +144,9 @@ type Authority struct {
 	following bool
 
 	// reports is each notice and membership report read of the authority of term
-	// reportsFor, the last lost, and of the one followed since: what ends the flood and
-	// tells a host who joined it. resumeBy is when that host resumes, zero once it has.
+	// reportsFor, the one before the record followed, and of the one followed since: what ends
+	// the flood and tells a host who joined it. resumeBy is when that host resumes, zero once
+	// it has.
 	reports    map[reportKey]struct{}
 	reportsFor network.AuthorityTerm
 	resumeBy   time.Time // [wall]
@@ -857,7 +858,6 @@ func (u *Authority) beginSuccession(lost link.PeerID) {
 	// lowered again for a run that will not redial.
 	u.walkFrom, u.redialing, u.published = time.Time{}, u.direct, false
 	u.following = follows
-	u.reportsFor = u.term
 	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term < u.term })
 	held, local, fixed, direct, following := u.contested, u.local, u.fixed, u.direct, u.following
 	u.mu.Unlock()
@@ -1583,8 +1583,9 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	u.accepted[rec.Term] = rec
 	// An instance the record reaches before any notice sees its authority go only now.
 	learned := u.contested == 0
+	u.reportsFor = held
 	if learned {
-		u.lost, u.reportsFor = rec.Predecessor, held
+		u.lost = rec.Predecessor
 		maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term < held })
 	}
 	u.contested, u.published, u.redialing, u.following = 0, false, false, false
@@ -1947,7 +1948,7 @@ func (u *Authority) onReport(from uint32, body []byte) {
 	u.mu.Lock()
 	local, walks, fork := u.local, u.contested != 0, u.fork
 	ours := rep.Term == u.term && rep.Host == u.holder
-	before := !walks && rep.Lost && rep.Term == u.reportsFor && rep.Host == u.record.Predecessor
+	before := !walks && !fork && rep.Lost && rep.Term == u.reportsFor && rep.Host == u.record.Predecessor
 	u.mu.Unlock()
 	joins, opens := ours && !rep.Lost, ours && rep.Lost && !walks
 	switch {

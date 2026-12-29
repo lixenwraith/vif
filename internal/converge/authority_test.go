@@ -2848,6 +2848,48 @@ func TestAReportIsKeptOnlyOfTheAuthorityFollowedOrLost(t *testing.T) {
 	}
 }
 
+// TestALateSurvivorIsAnsweredWhileTheNextHostIsFollowed: a survivor tells one it carries,
+// walking still for the host before, of the host it follows, and so after a loss of that one
+// its own word ended; one that goes on alone hands out no record.
+func TestALateSurvivorIsAnsweredWhileTheNextHostIsFollowed(t *testing.T) {
+	t.Parallel()
+	const next, late = 4, 5
+	r, mesh := follower(t, false)
+	r.world.heard = make(map[uint32]uint64)
+	rec := record(r.u, network.FirstTerm+1, next, 1)
+	rec.Chain = chainOf(next, 2) // whose turn it waits for, its host lost
+	if err := r.u.adopt(rec, 0); err != nil {
+		t.Fatal(err)
+	}
+	notice := signed(network.AuthorityReport{Term: network.FirstTerm, From: late, Host: 1, Lost: true})
+	for _, c := range []struct {
+		when  string
+		after func()
+		want  bool
+	}{
+		{"following it", func() {}, true},
+		{"having lost it and heard it again", func() {
+			mesh.Node(3).Disconnect(next)
+			r.u.beginSuccession(next)
+			mesh.Peer(next, 3)
+			r.world.hears(next, r.world.Position().Tick+1)
+			if r.u.drive(); r.u.awaitsNone() || r.u.Holder() != next {
+				t.Fatalf("a survivor whose host is back walks or forked %t and follows %d; want it on that one", r.u.awaitsNone(), r.u.Holder())
+			}
+		}, true},
+		{"gone on alone", func() { r.u.giveUp("") }, false},
+	} {
+		c.after()
+		in := make([]link.Inbound, 32)
+		mesh.Node(late).Drain(in)
+		r.u.Receive(uint8(network.MsgAuthorityReport), late, notice)
+		in = in[:mesh.Node(late).Drain(in)]
+		if told := slices.ContainsFunc(in, func(m link.Inbound) bool { return m.Msg != nil && m.Msg.Type == network.MsgAuthorityHandoff }); told != c.want {
+			t.Errorf("%s, a survivor answers one late with its record %t, want %t", c.when, told, c.want)
+		}
+	}
+}
+
 // dialingNode is a mesh node that opens links as a socket port does: a dial names
 // a participant, which the node links to, or refuses while down, as a connect that
 // does not go through, or with the refusal its far end answers. Each is recorded as
