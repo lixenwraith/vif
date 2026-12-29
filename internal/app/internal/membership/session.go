@@ -1557,11 +1557,13 @@ func (m *Membership) leaveRoster(id link.PeerID, final bool) (back bool) {
 
 // yieldLocked asks the authority to dismiss the participant away longest, for a dial
 // a full session cannot otherwise admit, and reports whether a place is on its way.
-// It asks once until that dismissal applies; a bot whose holder is away waits for
-// its holder's, and a place coming back is not away. Caller holds sessionMu.
+// It asks for one until that dismissal applies; a bot whose holder is away, or is again,
+// waits for its holder's, and a place coming back is not away. Caller holds sessionMu.
 func (m *Membership) yieldLocked() bool {
-	if _, ok := m.awayLocked(m.yielding); ok {
-		return true
+	if p, ok := m.awayLocked(m.yielding); ok {
+		if _, waits := m.awayLocked(p.Holder); !waits {
+			return true
+		}
 	}
 	m.yielding = m.yieldableLocked()
 	return m.yielding != 0

@@ -182,6 +182,23 @@ func TestASeatInPlaceOfItsOwnAsksForNoOthers(t *testing.T) {
 	}
 }
 
+// TestAPlaceIsPromisedOnlyWhileItMayBeGivenUp: the place of a bot asked for while its holder
+// was on its way back is asked for no more once that return came to nothing, the holder away
+// again and its bot's place going with its own: that one's is asked for instead.
+func TestAPlaceIsPromisedOnlyWhileItMayBeGivenUp(t *testing.T) {
+	t.Parallel()
+	const holder, bot = 2, 3
+	m := &Membership{awayOrder: []link.PeerID{bot, holder}, returning: map[link.PeerID]returnPlace{},
+		sessionRoster: []network.RosterEntry{{ID: 1}, {ID: holder, Slot: 1, Away: true}, {ID: bot, Slot: 2, Holder: holder, Away: true}}}
+	m.returning[holder] = returnPlace{entry: m.sessionRoster[1]}
+	for _, want := range []link.PeerID{bot, holder} {
+		if !m.yieldLocked() || m.yielding != want {
+			t.Fatalf("with the holder on its way back %t, participant %d's place is asked for; want %d's", want == bot, m.yielding, want)
+		}
+		m.giveBack(holder)
+	}
+}
+
 // TestAHostsOwnOneSeatRefusesADialForGood: a host playing a scenario of one player
 // holds its one seat itself, so a dial is refused for good, the door a spectator's.
 func TestAHostsOwnOneSeatRefusesADialForGood(t *testing.T) {
