@@ -453,8 +453,10 @@ its default.
   from its request, so a cap read off `behavior.count` holds it, and a cancel of the
   program ends its materializes in flight.
 
-The drain keeps its own queue (`pendingSpawns`): its materialize names no species,
-and it completes on `EventMaterializeComplete`, not on a timer of its own.
+The drain keeps its own queue (`pendingSpawns`): its materialize names no species, and
+it stands on the `EventMaterializeComplete` of one it asked for (`takeCompletedSpawn`),
+at that one's cell and its style's length after it began, not on a timer of its own. A
+scenario's own in that style brings none, nor does one a pause let go of.
 
 ### 4.5 Species without a machine
 

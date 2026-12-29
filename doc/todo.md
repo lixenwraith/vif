@@ -1485,20 +1485,6 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
-### Take in the drains a cursor asked for alone
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/drain.go` (`DrainSystem`)
-- Guide: [Domain model D-16](domain-design.md#d-16--shared-triggers-elect-one-causal-player)
-
-`DrainSystem` takes any drain-style materialize that ends while its count is short: a
-scenario's own, at a shorter `duration_ms`, and one left in flight by a pause that cleared
-its pending spawns. Either way drains come back sooner than their style's materialize, and
-the pairs they fuse past the bound of a hosted participant are refused where a run alone
-stands them. No shipped scenario does it. Closes with the system counting its materializes
-in flight and taking only a completion it queued.
-
 ### Name the host beside the term wherever two may hold one
 
 - Priority: P3

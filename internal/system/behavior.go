@@ -1172,7 +1172,7 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		}, nil
 	})
 	v.Named("Materialize", func(names *dialect.Names, a *materializeArgs) (func(*behaviorCtx), error) {
-		// A drain materialize's completion spawns a drain, so only the announcing styles
+		// The drain's style announces one its own system asked for, so only the others
 		spawn, ok := names.Value[component.SpawnType](a.Spawn)
 		if !ok || spawn == component.SpawnTypeDrain {
 			return nil, fmt.Errorf("spawn %q is not swarm, nugget, omen or a program's style", a.Spawn)

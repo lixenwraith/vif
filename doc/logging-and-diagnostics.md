@@ -1065,7 +1065,10 @@ another goroutine does between a keystroke's push and its settle. They dispatch 
 what is pushed at group 1 before the next settle, so replay pushes them on both
 sides of the write and settles them once, after. A correction that changed nothing
 costs a few hundred bytes. Owner syncs and kill confirmations are records; the
-authority's worlds that proved them are not.
+authority's worlds that proved them are not. Each is written under
+`Corrections.applyMu`, an install's once the world lock is let go, so a tick writes none
+of its own: that could reach the file ahead of an install that stood before it, and the
+replay would refuse the journal.
 
 Two events are notes, journaled and applied by replay but never dispatched:
 `EventCursorPredicted`, the D-18 placement a keystroke made, and `EventSessionState`,

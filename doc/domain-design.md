@@ -419,9 +419,9 @@ and spends that one's election alone; one no sweep elected is refused, but a pai
 Personal causes remain distinct. Separate participant-owned drain collisions may
 each produce their own swarm request, as fast as the cursor's drains can fuse and no
 faster, a drain taken to stand again no sooner than its style's materialize
-(`SpawnTypeDrain`), whatever brings it: a pair's swarm that lands puts its share of that
-on the cursor's `TimerCooldown`, a whole population's coming to the whole of it, and one
-that would leave more there than that and a crossing's horizon
+(`SpawnTypeDrain`), whose system takes in the ones it asked for alone: a pair's swarm that
+lands puts its share of that on the cursor's `TimerCooldown`, a whole population's coming
+to the whole of it, and one that would leave more there than that and a crossing's horizon
 (`NetworkApplyHorizonTicks`, whose landings may apply in one tick) is refused
 (`landsFusion`). `FuseSystem` settles each landing once, ahead of the species' own
 systems (`settleLanding`).
