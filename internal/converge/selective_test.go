@@ -1528,7 +1528,7 @@ func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
 		for pass, says := range c.says {
 			for range 5 {
 				c.asked.u.Receive(uint8(network.MsgAuthorityReport), c.asks.world.local,
-					signed(network.AuthorityReport{Term: network.FirstTerm, From: link.PeerID(c.asks.world.local), Lost: 1}))
+					signed(network.AuthorityReport{Term: network.FirstTerm, From: link.PeerID(c.asks.world.local), Host: 1, Lost: true}))
 				if err := host.c.PublishDue(); err != nil {
 					t.Fatal(err)
 				}
@@ -1542,7 +1542,7 @@ func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
 		}
 	}
 	relay.u.giveUp("criterion")
-	relay.u.Receive(uint8(network.MsgAuthorityReport), 3, signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Lost: 1}))
+	relay.u.Receive(uint8(network.MsgAuthorityReport), 3, signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Host: 1, Lost: true}))
 	if got := arriving(runs[2], network.MsgStateManifest); got != 0 {
 		t.Errorf("gone on alone, a relay said its lost host's word again %d times", got)
 	}

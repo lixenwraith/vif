@@ -598,12 +598,12 @@ func TestADialProvesEveryKeyItNamesOrNone(t *testing.T) {
 // verify under the key of the participant they name as author, as encoded and decoded,
 // and under no other key, altered, unsigned, or signed as another kind of message.
 func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
-	signedAs(t, "report", AuthorityReport{Term: FirstTerm, From: 3, Lost: 1, Via: 2},
+	signedAs(t, "report", AuthorityReport{Term: FirstTerm, From: 3, Host: 1, Via: 2},
 		func(r AuthorityReport) (AuthorityReport, error) {
 			body, _ := EncodeAuthorityReport(r)
 			return DecodeAuthorityReport(body)
 		},
-		func(r *AuthorityReport) { r.Lost = 2 }, func(r *AuthorityReport) *[]byte { return &r.Sig })
+		func(r *AuthorityReport) { r.Host = 2 }, func(r *AuthorityReport) *[]byte { return &r.Sig })
 	signedAs(t, "handoff", HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Roster: []RosterEntry{{ID: 2, Slot: 1}}},
 		func(r HandoffRecord) (HandoffRecord, error) {
 			body, _ := EncodeHandoff(r)

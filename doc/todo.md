@@ -1485,18 +1485,6 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
-### Name the host beside the term wherever two may hold one
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/network/authority.go` (`AuthorityReport`),
-  `internal/converge/authority.go` (`onReport`, `joinedLocked`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A membership report names the term joined and not the host, so each of two hosts of one
-term counts the other's members at its resume and its floor. Closes with the report naming
-its host, a wire change.
-
 ### Leave a host that stops as its hold ends
 
 - Priority: P3

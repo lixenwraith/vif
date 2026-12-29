@@ -929,7 +929,8 @@ away, which split off before the loss, is refused too (`HandoffRecord.Validate`)
 names two hosts only where the lost authority's last departure reached one of two
 candidates alone: each survivor then follows the first record it reads, and takes a
 correction, an epoch and an owner sync from the authority it follows, not from its term's
-(`Authority.admitWritten`, `NetworkSystem.otherAuthority`). That is the split-brain rule,
+(`Authority.admitWritten`, `NetworkSystem.otherAuthority`), as each of the two counts its
+own group's reports alone (`Authority.onReport`). That is the split-brain rule,
 and it needs no quorum, which could not serve the smallest session anyway: one survivor of
 a roster of two is not a majority of two. A survivor follows the first record that reaches
 it for the host it followed, and only that host from then on, so survivors that reach
@@ -946,11 +947,11 @@ The procedure on each survivor is:
    of one is (§3.6), so a replay stands still in the pass the run did. Only a direct
    neighbor of the authority sees the link drop, and the departure crossing that
    would have carried that news is produced by the participant that is gone, so a
-   survivor two links away opens the same walk from the notice, which names the lost
-   term and who held it, where a report of joining that term (step 4) names the host
-   lost before it: each is read once, apart from the other. With no walk open it takes
-   that news, and a record, from its way up alone (§3.5), or from any link while it has
-   none (`Authority.heeds`). Off it, a notice is dropped and a record passed over: the
+   survivor two links away opens the same walk from the notice, which names the
+   lost authority by its term and its host, as lost, where a report of joining one
+   (step 4) names it as joined: each is read once, apart from the other. With no walk
+   open it takes that news, and a record, from its way up alone (§3.5), or from any link while it
+   has none (`Authority.heeds`). Off it, a notice is dropped and a record passed over: the
    answer to the survivor's own notice brings the record again (step 3). One with no walk
    open that meets a later term where it would take the record, cut off before any notice
    came or its relay's record lost, asks that link with its own notice (`Authority.ask`).
@@ -1018,7 +1019,8 @@ The procedure on each survivor is:
    does (§5.4), or the report by which it says it goes on, under a hold too, whose end
    would apply the departure its host crossed as the link went (`Authority.takeBack`).
 4. **The host resumes its group.** Every survivor that adopts a record reports the
-   term it joined, and the host resumes once every survivor's report is in, or a
+   authority it joined, by its term and its host, since two may hold one term and each
+   counts its own group alone. The host resumes once every survivor's report is in, or a
    window after it took the term for whoever is missing; the lost authority's bots
    went with it, and nothing reports for a Wraith. Each survivor resumes on the
    host's first epoch past its own tick, as from a hold (§3.6). Its own ticks stand

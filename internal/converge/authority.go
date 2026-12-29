@@ -142,9 +142,9 @@ type Authority struct {
 	// up only once that ends (driveWalk, endFollow, followGone).
 	following bool
 
-	// reports is each notice and membership report seen since the authority of term
-	// reportsFor went: what ends the flood and tells a host who joined it. It outlives
-	// the handoff; resumeBy is when that host resumes, zero once it has.
+	// reports is each notice and membership report read of the authority of term
+	// reportsFor, the last lost, and of the one followed since: what ends the flood and
+	// tells a host who joined it. resumeBy is when that host resumes, zero once it has.
 	reports    map[reportKey]struct{}
 	reportsFor network.AuthorityTerm
 	resumeBy   time.Time // [wall]
@@ -767,7 +767,7 @@ func (u *Authority) ask(from uint32) {
 	}
 	now := time.Now() // [wall]
 	u.mu.Lock()
-	rep := network.AuthorityReport{Term: u.term, From: u.local, Lost: u.holder}
+	rep := network.AuthorityReport{Term: u.term, From: u.local, Host: u.holder, Lost: true}
 	due := u.contested == 0 && !u.fixed && !u.fork && u.local != 0 && u.local != u.holder && !now.Before(u.nextAsk)
 	if due {
 		u.nextAsk = now.Add(parameter.NetworkRejoinPassInterval)
@@ -791,13 +791,13 @@ func (u *Authority) refuse(from uint32, term network.AuthorityTerm, why string) 
 
 // === succession ===
 
-// reportKey is one report: who sent it, the term it names, and whom it names lost, which
-// tells a notice, of that term's own authority, from a membership report, whose term's
-// authority took it after the one lost.
+// reportKey is one report: who sent it, the authority it names, and whether as lost, a
+// notice, or as joined.
 type reportKey struct {
 	from link.PeerID
 	term network.AuthorityTerm
-	lost link.PeerID
+	host link.PeerID
+	lost bool
 }
 
 // peerLost is the transport's report that a direct neighbor has gone. It starts
@@ -994,7 +994,7 @@ func (u *Authority) redialWindowLocked() time.Duration {
 // and the record it took was flooded before the link existed.
 func (u *Authority) sendReport() {
 	u.mu.Lock()
-	rep := network.AuthorityReport{Term: u.contested, From: u.local, Lost: u.lost}
+	rep := network.AuthorityReport{Term: u.contested, From: u.local, Host: u.lost, Lost: true}
 	u.mu.Unlock()
 	u.report(rep)
 }
@@ -1039,17 +1039,12 @@ func (u *Authority) currentRoster() []network.RosterEntry {
 }
 
 // recordReport notes one report, reporting whether it was new. The set is what ends
-// the flood: a report says one thing and says it once. One naming a term before the
-// lost authority's is history, and one further past the held term than the chain is long
-// is no candidate's: with the two authorities onReport lets one name lost, that bounds
-// what a sender leaves here.
+// the flood: a report says one thing and says it once, of one of the two authorities
+// onReport takes news of.
 func (u *Authority) recordReport(rep network.AuthorityReport) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	k := reportKey{from: rep.From, term: rep.Term, lost: rep.Lost}
-	if u.term == 0 || rep.From == 0 || rep.Term < u.reportsFor || rep.Term > u.term+network.AuthorityTerm(len(u.chain)) {
-		return false
-	}
+	k := reportKey{from: rep.From, term: rep.Term, host: rep.Host, lost: rep.Lost}
 	if _, seen := u.reports[k]; seen {
 		return false
 	}
@@ -1060,10 +1055,10 @@ func (u *Authority) recordReport(rep network.AuthorityReport) bool {
 	return true
 }
 
-// joinedLocked reports a membership id sent of the term this instance holds, which the
-// record it follows opened. Caller holds mu.
+// joinedLocked reports a membership id sent of the authority this instance follows. Caller
+// holds mu.
 func (u *Authority) joinedLocked(id link.PeerID) bool {
-	_, ok := u.reports[reportKey{from: id, term: u.term, lost: u.record.Predecessor}]
+	_, ok := u.reports[reportKey{from: id, term: u.term, host: u.holder}]
 	return ok
 }
 
@@ -1231,7 +1226,7 @@ func (u *Authority) regain(now time.Time) bool {
 	if linked {
 		u.direct, u.relay = true, 0
 	}
-	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term == term && k.lost == lost })
+	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.lost && k.term == term && k.host == lost })
 	u.mu.Unlock()
 	u.statMigrating.Store(false)
 	u.statHostLost.Store(false)
@@ -1604,13 +1599,13 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 	return nil
 }
 
-// membership is this instance's report of the term it joined, and of the relay it follows
-// that term's host through.
+// membership is this instance's report of the authority it joined, and of the relay it
+// follows that one through.
 func (u *Authority) membership() network.AuthorityReport {
 	back := u.inst.Superseding()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return network.AuthorityReport{Term: u.term, From: u.local, Lost: u.record.Predecessor, Via: u.relay, Back: back}
+	return network.AuthorityReport{Term: u.term, From: u.local, Host: u.holder, Via: u.relay, Back: back}
 }
 
 // === reachability ===
@@ -1881,14 +1876,14 @@ func (u *Authority) heeds(from uint32) bool {
 	return u.inst.WayUp(from) || !u.inst.Reaches()
 }
 
-// onReport notes one report and acts on it. A notice says its sender lost the
-// authority of the term it names: a survivor two links from that authority learns
-// of the loss here, and a host, or a survivor that carries the sender, answers with
-// the record it follows. A membership report names the term its sender joined, and the
-// relay it follows its host through, if any.
+// onReport notes one report and acts on it. A notice says its sender lost the authority it
+// names: a survivor two links from that authority learns of the loss here, and a host, or a
+// survivor that carries the sender, answers one of the authority lost before its own with
+// the record it follows. A membership report names the authority its sender joined, and the
+// relay it follows it through, if any.
 func (u *Authority) onReport(from uint32, body []byte) {
 	rep, err := network.DecodeAuthorityReport(body)
-	if err != nil || rep.From == 0 {
+	if err != nil || rep.From == 0 || rep.Host == 0 {
 		return
 	}
 	// A report is its author's or nobody's: one forged for another participant
@@ -1897,68 +1892,63 @@ func (u *Authority) onReport(from uint32, body []byte) {
 		u.statRefused.Add(1)
 		return
 	}
-	// A survivor that follows its host through this instance names it, and the host's
-	// artifacts flow on down to it from here, where this instance carries it at all.
-	if rep.Via != 0 && rep.Via == u.Local() && from == uint32(rep.From) && u.inst.Carries(from) {
+	u.mu.Lock()
+	local, walks, fork := u.local, u.contested != 0, u.fork
+	ours := rep.Term == u.term && rep.Host == u.holder
+	before := !walks && rep.Lost && rep.Term == u.reportsFor && rep.Host == u.record.Predecessor
+	u.mu.Unlock()
+	joins, opens := ours && !rep.Lost, ours && rep.Lost && !walks
+	switch {
+	case !ours && !before, joins && walks:
+		return // of another group, whose host may hold the same term, or of the one lost here
+	case joins && rep.Via != 0 && rep.Via == local && from == uint32(rep.From) && u.inst.Carries(from):
+		// Its host's artifacts flow on down to it from here, where this instance carries it at all.
 		u.inst.Carry(from)
 	}
-	u.mu.Lock()
-	held, contested, holder, local, base := u.term, u.contested, u.holder, u.local, u.reportsFor
-	resolved := contested == 0 && u.record.Predecessor == rep.Lost
-	follows := contested == 0 && !u.fork && rep.Term == held && (rep.Lost == holder || resolved)
-	u.mu.Unlock()
 	// Its sender lost the authority this instance follows, or joined it, refusing what came
 	// ahead of the record, and may stand unheard since: it is told what that one says, and asks
 	// again each pass. A relay may have missed that itself, so it asks on.
-	if port := u.inst.Transport(); port != nil && follows && u.corrections.sayAgain(from) {
+	if port := u.inst.Transport(); port != nil && ours && !walks && !fork && u.corrections.sayAgain(from) {
 		port.Send(u.up(), uint8(network.MsgAuthorityReport), body)
 	}
-	// A sender that lost an authority still linked here was cut off, closed or
-	// dismissed alone, which is no news here.
-	if u.livesOn(rep.Lost) {
-		return
-	}
-	opens := contested == 0 && rep.Lost == holder && rep.Term == held
 	switch {
-	case rep.Lost == local || rep.Lost != holder && !resolved:
-		return // a loss this instance is no survivor of
+	case rep.Lost && (rep.Host == local || u.livesOn(rep.Host)):
+		return // its sender was cut off, closed or dismissed alone, which is no news here
 	case opens && !u.heeds(from):
 		return // neither noted nor passed on, so it acts once it comes on the way up
-	case resolved && rep.Term == base:
+	case before:
 		// Answered before the duplicate test: a survivor sends its notice again on
 		// each link it opens, and a new one may be how it reaches a host.
 		u.answer(from)
 	}
 	if !u.recordReport(rep) { // read already, so it opens no second walk
-		if from == uint32(rep.From) {
+		if joins && from == uint32(rep.From) {
 			u.takeBack(from, rep) // its link may have dropped and come back since
 		}
 		return
 	}
-	if rep.Via != 0 && rep.Via != local {
-		u.inst.CarriedOn(uint32(rep.From), uint32(rep.Via))
+	switch {
+	case joins:
+		if rep.Via != 0 && rep.Via != local {
+			u.inst.CarriedOn(uint32(rep.From), uint32(rep.Via))
+		}
+		u.takeBack(from, rep)
+	case opens:
+		u.beginSuccession(rep.Host)
 	}
-	if opens {
-		u.beginSuccession(rep.Lost)
-	}
-	u.takeBack(from, rep)
 	u.flood(network.MsgAuthorityReport, from, body)
 	u.drive()
 }
 
-// takeBack gives a survivor whose membership report at this term reached the host it
-// authors once its departure had crossed, the floor's or its lost link's, or whose arrival
-// went with the lost authority, its place back over the link it holds now, as a key's
-// return would.
+// takeBack gives a survivor whose membership report reached the host it joined once its
+// departure had crossed, the floor's or its lost link's, or whose arrival went with the lost
+// authority, its place back over the link it holds now, as a key's return would.
 func (u *Authority) takeBack(from uint32, rep network.AuthorityReport) {
-	u.mu.Lock()
-	hosts := u.holder == u.local && u.contested == 0 && rep.Term == u.term
-	u.mu.Unlock()
 	on := rep.From // whose link, or its relay's, may have gone while the report was queued
 	if rep.Via != 0 {
 		on = link.PeerID(from)
 	}
-	if !hosts || !u.linked(on) || !u.inst.CrossReturn(rep.From, rep.Back) {
+	if !u.isAuthority() || !u.linked(on) || !u.inst.CrossReturn(rep.From, rep.Back) {
 		return
 	}
 	u.RestoreReachable(rep.From)

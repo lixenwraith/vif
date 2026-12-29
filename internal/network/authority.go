@@ -25,15 +25,16 @@ const FirstTerm AuthorityTerm = 1
 // this is near the most a frame could carry keys for.
 const maxTermUnkeyed = 1 << 10
 
-// AuthorityReport floods loss news beyond the lost authority's direct neighbors. A
-// notice names the term the lost authority held; a survivor that adopted a record
-// reports that record's term and the predecessor it names, and Via the neighbor it
-// reaches its host through, zero on a link of its own. Each is read once by its sender,
-// its term and whom it names lost; the chain and the roster name the candidates.
+// AuthorityReport is a survivor's word of one authority, named by its term and its host,
+// since two may hold one term: a notice says From lost it, which floods beyond that one's
+// direct neighbors, and a membership report that From joined it, over Via, the neighbor it
+// reaches it through, zero on a link of its own. Each is read once by its sender; the chain
+// and the roster, not reports, name the candidates.
 type AuthorityReport struct {
 	Term AuthorityTerm `json:"term"`
 	From link.PeerID   `json:"from"`
-	Lost link.PeerID   `json:"lost"`
+	Host link.PeerID   `json:"host"`
+	Lost bool          `json:"lost,omitempty"`
 	Via  link.PeerID   `json:"via,omitempty"`
 	// Back is set by a run in a place it took back whose arrival the lost authority had
 	// yet to flush, for its next host to cross another.
