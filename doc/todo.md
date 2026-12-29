@@ -1547,6 +1547,8 @@ behind. What those rules leave:
   dropped a player the author's roster still holds, and a survivor on the older list
   refuses its record as that player's turn. The walk's fuzz meets it once in some forty
   thousand scripts (`FuzzAWalkEndsWithOneHostAGroup`).
+- **A survivor that hosts, or goes on alone, beside its own host** or one in its place: the
+  same fuzz meets one in some seven thousand random parties of six (reproduced).
 - **A late survivor's report read as its departure closes its link** gives its place back
   over that link (`Authority.takeBack`), which a socket reads as standing until its reader
   ends: the place stands live with nobody on it until the silence window (read, not
