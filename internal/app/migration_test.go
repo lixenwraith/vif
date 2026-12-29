@@ -412,10 +412,14 @@ func TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow(t *testing.T) {
 }
 
 // stands has the wall pass for a session some of whose loops may stand: every port answers its
-// probes and every run its session frames, and each of ticking takes the ticks its clock gives
-// it. It ends once done holds, and reports whether it did within d.
+// probes, each round trip long enough to be counted, and every run its session frames, and each
+// of ticking takes the ticks its clock gives it. It ends once done holds, and reports whether
+// it did within d.
 func stands(t *testing.T, d time.Duration, apps, ticking []*App, done func() bool) bool {
 	t.Helper()
+	for _, a := range apps {
+		transportOf(t, a).SetShape(link.LinkShape{LatencyTicks: 2})
+	}
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		for _, a := range apps {
 			transportOf(t, a).Drain(nil)
@@ -531,7 +535,6 @@ func TestAGroupLeavesAHostThatStopsAsItsPauseEnds(t *testing.T) {
 				host.Tick(1) // to where the pause lands and ends
 			}
 			port, in := transportOf(t, host), make([]link.Inbound, 64)
-			port.SetShape(link.LinkShape{LatencyTicks: 2}) // a round trip of none is no sample
 			if !stands(t, 3*parameter.NetworkSuccessionWindow, group, group, func() bool { port.Drain(in); return follows() }) {
 				t.Fatalf("its host stopped as its pause ended, the group holds %+v, %+v and %+v; want the first candidate",
 					authorityOf(group[0]), authorityOf(group[1]), authorityOf(group[2]))

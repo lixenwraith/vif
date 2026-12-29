@@ -583,10 +583,12 @@ with the held round's index and no hold in its header (`Corrections.HoldEnded`),
 relay passes that on: should the tick never close, its guests ask it once a pass and leave
 it a window and two passes on, as they do a next host that stops (§5.1,
 `Authority.standing`), and the hold is the next host's to end. A guest stands on its
-host's word that it holds for as long as that is the last it heard; one that joined under
-the hold and heard nothing yet waits on. A `:pause off` asked while the hold still crosses
-ends it as it lands (`MetaSystem.handleHold`): the host takes the tick after, and its
-guests resume on the epoch that follows. A script's own `:pause` is refused
+host's word that it holds for as long as that is the newest it heard, by the tick it
+describes and not by when it came (`Authority.hears`); one that joined under the hold and
+heard nothing yet waits on, and a relay past the held tick, which can serve nothing of it,
+passes the word on all the same (`Corrections.sayNewest`). A `:pause off` asked while the
+hold still crosses ends it as it lands (`MetaSystem.handleHold`): the host takes the tick
+after, and its guests resume on the epoch that follows. A script's own `:pause` is refused
 (`scriptTarget.Emit`): its driven loop takes no step while the run is held, so nothing of
 its timeline could end it. `:new` ends a hold before its reset crosses, which would
 otherwise wait for a tick nobody reaches. A hold outlives a lost host: its successor keeps
@@ -1013,8 +1015,7 @@ The procedure on each survivor is:
 
    A walk ends with no turn taken on the word of the authority it lost (`Authority.regain`):
    an epoch of its since, or, as one that holds the session closes none, an index that
-   says so, on a link here again or through a relay, whose word opened the walk or which it
-   still has as its way up once its own link went, and tells so for its place. The
+   says so, on a link here again or through the relay whose word opened the walk. The
    notice the walk repeats asks for that index, which a hold sends but once
    (`Corrections.sayAgain`), so a run that redials nobody takes no turn beside a host that
    is only paused. The survivor goes on with that one, and a second loss under the term
@@ -1234,24 +1235,25 @@ is the whole of the agreement, and it needs no barrier crossing.
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
 (`Authority.onPeerList`), each entry held to one participant, named once, at an address a
-dial can use (`SuccessionChain.Valid`), as the chain an offer or a handoff record carries is
-(`listsFit`). Its holder raises a count at each it publishes under its term
+dial can use (`SuccessionChain.Valid`), as the chain an offer or a handoff record carries
+is (`listsFit`). Its holder raises a count at each it publishes under its term
 (`PeerListRecord.Count`), and a guest takes only a higher one than it holds, passing over
 the rest. What it takes it passes on once a link, whoever brought it, so of two published
-close together, or as their holder goes, everyone ends on the newer and neither goes
-round a ring of guests. The last list goes, as its holder signed it, to whoever comes later
-too: each pass sends it to everyone behind an instance, at the holder every link, that has
-not had it since it came there, and again behind a record it is answered with
+close together, or as their holder goes, everyone ends on the newer and neither goes round
+a ring of guests. The last list goes, as its holder signed it, to whoever comes later too:
+each pass sends it to everyone behind an instance, at the holder every link, that has not
+had it since it came there, and again behind a record it is answered with
 (`Authority.passChain`). It is taken on the way up alone, as the crossings its roster
-follows are; one that reaches a run with no way up waits until that run has one, or walks
-(`Authority.takeBeside`). A survivor walking has none and takes one off any link, so whoever
-was cut off before the last list goes down the same one as the rest, and one that list
-leaves out takes no turn. It waits a pass (`NetworkRejoinPassInterval`) after one before a
-turn that list has come, since the record of whoever took one ahead follows it
-(`Authority.answer`). A departure drops the entry locally on every instance,
-because the departure crossing already reaches every instance at one agreed tick. The
-holder publishes its chain besides whenever it drops an entry, down to an empty one, since
-a join that ends before its arrival crosses drops it nowhere else
+follows are; one off another link waits until that run walks, or has a way up where it had
+none (`Authority.takeBeside`). So whoever missed the last list goes down the same one as
+the rest, off whichever survivor has it, and one that list leaves out takes no turn. After
+a newer list a walk waits a pass (`NetworkRejoinPassInterval`) before a turn that list has
+come, since the record of whoever took one ahead follows it (`Authority.answer`), and a
+window more before it gives up as past the last turn on it, since whoever sent it may have
+lost the host only then (`Authority.driveWalk`). A departure drops the entry locally on
+every instance, because the departure crossing already reaches every instance at one
+agreed tick. The holder publishes its chain besides whenever it drops an entry, down to an
+empty one, since a join that ends before its arrival crosses drops it nowhere else
 (`Authority.ForgetReachable`), and as a participant on it is back from away, whose entry a
 guest may have dropped as the departure applied (`Authority.driveReturns`).
 

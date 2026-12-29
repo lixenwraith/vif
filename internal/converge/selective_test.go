@@ -1503,8 +1503,9 @@ func TestTheNextHostsHeldRoundReachesWhoeverFollowsIt(t *testing.T) {
 // TestAHeldRoundIsSaidAgainToWhoeverAsks: a report of the term held, the notice of one that
 // lost the host or of one that joined it, is answered with the newest index, by that host and
 // by a relay to one behind it, though the hold brings no round. A relay that missed it asks on,
-// and says it at the next. However many a link brings, it is answered once in half a pass, and
-// neither a neighbor beside a relay nor whoever is behind one gone on alone is.
+// and says it at the next, though it cannot serve that tick, having run past it. However many a
+// link brings, it is answered once in half a pass, and neither a neighbor beside a relay nor
+// whoever is behind one gone on alone is.
 func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 4, [][2]int{{1, 2}, {2, 3}, {1, 4}, {4, 2}})
@@ -1541,6 +1542,13 @@ func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
 			settle(runs[:2])
 		}
 	}
+	relay.c.selective.retained = nil
+	rewind(relay, parameter.NetworkRejoinPassInterval)
+	relay.u.Receive(uint8(network.MsgAuthorityReport), 3, signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Host: 1}))
+	if got := arriving(runs[2], network.MsgStateManifest); got != 1 {
+		t.Errorf("a relay with nothing of the held tick to serve said its host's hold %d times; want 1", got)
+	}
+	rewind(relay, parameter.NetworkRejoinPassInterval)
 	relay.u.giveUp("criterion")
 	relay.u.Receive(uint8(network.MsgAuthorityReport), 3, signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Host: 1, Lost: true}))
 	if got := arriving(runs[2], network.MsgStateManifest); got != 0 {

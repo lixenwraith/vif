@@ -2163,23 +2163,27 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 
 	// The person's chain names the next host where nothing answers and its early link
 	// there drops, which is what a walk whose dial does not go through holds; the record
-	// it follows brings the address. The next host passes the list over, its way up another.
+	// it follows brings the address. The host's own next list, of the count of that one,
+	// has everyone else pass it over.
 	chain := person.authority.Chain()
 	for i := range chain {
 		if chain[i].ID == nextID {
 			chain[i].Addr = "127.0.0.1:1"
 		}
 	}
-	held := authorityOf(person)
-	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Count: 1 << 32, Chain: chain}.
-		Sign(host.membership.LocalKey()))
-	if err != nil {
-		t.Fatal(err)
+	held, named := authorityOf(person), ""
+	for count := uint64(1); named != "127.0.0.1:1"; count++ {
+		body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Count: count, Chain: chain}.
+			Sign(host.membership.LocalKey()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		person.authority.Receive(uint8(network.MsgPeerList), relay.membership.LocalParticipant(), body)
+		if named, _ = person.authority.Chain().Lookup(nextID); count > 1<<10 {
+			t.Fatalf("the person's chain names the next host at %q, want the address nothing answers at", named)
+		}
 	}
-	person.authority.Receive(uint8(network.MsgPeerList), relay.membership.LocalParticipant(), body)
-	if got, _ := person.authority.Chain().Lookup(nextID); got != "127.0.0.1:1" {
-		t.Fatalf("the person's chain names the next host at %q, want the address nothing answers at", got)
-	}
+	host.authority.PublishChain()
 	if !person.instance().DropParticipant(uint32(nextID)) {
 		t.Fatal("the person's early link to the next host would not drop")
 	}

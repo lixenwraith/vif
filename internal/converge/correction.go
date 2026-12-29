@@ -847,18 +847,18 @@ func (c *Corrections) sayAgain(id uint32) (due bool) {
 		return due
 	}
 	if due {
-		c.sayNewest(port, id)
+		c.sayNewest(port, false, id)
 	}
 	return due
 }
 
-// sayNewest sends each of ids, behind this relay, the newest index of its authority's, where
-// it can serve what one asks of it.
-func (c *Corrections) sayNewest(port engine.NetworkPort, ids ...uint32) {
+// sayNewest sends each of ids, behind this relay, the newest index of its authority's: where
+// it can serve what one asks of it, or for its word of a hold, which stands or is over.
+func (c *Corrections) sayNewest(port engine.NetworkPort, over bool, ids ...uint32) {
 	c.selectiveMu.Lock()
 	newest := c.selective.newest
 	c.selectiveMu.Unlock()
-	if !c.authority.wrote(newest.Header) || !c.holdsRetention(newest.Header.Tick) {
+	if !c.authority.wrote(newest.Header) || !newest.Header.Held && !over && !c.holdsRetention(newest.Header.Tick) {
 		return
 	}
 	if body, err := snapshot.EncodeManifest(newest); err == nil {
@@ -1376,9 +1376,9 @@ func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
 	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) {
 		return
 	}
-	if u.hears(h.Held) { // a relay passes on that its host's hold is over, its own epochs next
+	if u.hears(h) { // a relay passes on that its host's hold is over, its own epochs next
 		if port, behind := c.links(); port != nil {
-			c.sayNewest(port, behindLinks(behind, from)...)
+			c.sayNewest(port, true, behindLinks(behind, from)...)
 		}
 	}
 	if !c.inst.HearAuthority(h) || c.inst.Seated() {

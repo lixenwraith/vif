@@ -339,3 +339,38 @@ func TestAGuestAGameAheadOfItsAuthorityLetsItsLinkGo(t *testing.T) {
 		}
 	}
 }
+
+// TestAHostsLastWordOfItsHoldIsByWhatItDescribes: whether a guest's host holds the session is
+// what its newest header says, whatever order they come in: one of a tick before is passed
+// over, and at the tick held one that says the hold is over ends it, before or after.
+func TestAHostsLastWordOfItsHoldIsByWhatItDescribes(t *testing.T) {
+	t.Parallel()
+	guest := session(t, 2, [][2]int{{1, 2}})[1]
+	type word struct {
+		run, tick uint64
+		held      bool
+	}
+	for _, c := range []struct {
+		order string
+		says  []word
+		holds bool
+	}{
+		{"a running header behind the held one", []word{{1, 5, true}, {1, 4, false}}, true},
+		{"the end behind the held one", []word{{1, 5, true}, {1, 5, false}}, false},
+		{"the held one behind its end", []word{{1, 5, false}, {1, 5, true}}, false},
+		{"and once more", []word{{1, 5, true}, {1, 5, false}, {1, 5, true}}, false},
+		{"the next hold", []word{{1, 5, false}, {1, 9, true}}, true},
+		{"the next game's start", []word{{1, 5, false}, {2, 0, true}}, true},
+		{"the last game's end behind it", []word{{2, 0, true}, {1, 9, false}}, true},
+	} {
+		guest.open(1, chainOf(2), false)
+		for _, w := range c.says {
+			h := heldBy(guest, w.held).Header
+			h.Run, h.Tick = w.run, w.tick
+			guest.c.hear(h, 1)
+		}
+		if guest.u.holds != c.holds {
+			t.Errorf("%s: a guest has its host holding %t; want %t", c.order, guest.u.holds, c.holds)
+		}
+	}
+}

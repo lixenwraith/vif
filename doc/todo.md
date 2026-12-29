@@ -1527,6 +1527,11 @@ behind. What those rules leave:
 - **A survivor that applied a newcomer's arrival** its next host had yet to, or the
   reverse, refuses that host's record as naming other surviving players
   (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
+- **A survivor whose own link to its living host went**, its redial of that host over, goes
+  on alone though a relay it once followed that host through is linked yet and passes its
+  word on: a relay's word ends no walk but the one it opened (`Authority.regain`), which is
+  the owner's to widen (Tighten what a relay and a successor are trusted with). The walk's
+  fuzz meets it once in some seventy thousand random parties.
 - **Two relays deep**, the nearer sound and the further stopped, a survivor standing since a
   record may leave the nearer in the moment that one leaves the further, and then looks for
   a path as for any relay lost (read, not run).
