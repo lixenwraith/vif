@@ -465,7 +465,8 @@ authoritative move the prediction did not produce clears the queue and snaps, an
 the own placements already in flight are then consumed without touching a newer
 prediction. A sweep that outruns the ring sheds its oldest cells the same way, and
 an own placement an install discards, as already applied or as dropped by a roster change
-it is past, is consumed there, one such a change dropped behind it by the next. Replay
+it is past, is consumed there, and one such a change dropped apart from any by the next,
+by a session's opening write or as this run takes the term. Replay
 reconstructs prediction from the `EventCursorPredicted` note each placement journals,
 and consumes what an install did by the count its record carries
 (`JournalCapture.Settled`).

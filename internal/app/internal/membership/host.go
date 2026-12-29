@@ -1379,11 +1379,12 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	// install derives from the world it writes (the spatial gauges, what carriers
 	// publish as they load) stands here as it does on the replay that installs it.
 	after, err := m.glue.CaptureSharedLocked()
+	var settled uint64
 	if err == nil {
-		_, err = m.glue.WriteSharedLocked(after, &before, true, false)
+		_, settled, err = m.glue.WriteSharedLocked(after, &before, true, false)
 	}
 	if err == nil && journal != nil {
-		err = m.glue.JournalWritten(journal, place, mark, m.world.LocalParticipant(), m.BarrierLocked(), before, after)
+		err = m.glue.JournalWritten(journal, place, mark, m.world.LocalParticipant(), m.BarrierLocked(), settled, before, after)
 	}
 	if err != nil {
 		m.log.Error("session", "msg", "opened session not taken as written", "error", err.Error())

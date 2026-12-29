@@ -1511,29 +1511,18 @@ A membership report names the term joined and not the host, so each of two hosts
 term counts the other's members at its resume and its floor. Closes with the report naming
 its host, a wire change.
 
-### Judge what a departure drops by its own tick where it applies
+### Refuse what comes behind an arrival that applied
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/network.go` (`forgetParticipant`, `noteOwnCommit`,
-  `PendingAfter`), `internal/app/internal/corrector` (`WriteSharedLocked`)
+- Affected files: `internal/system/network.go` (`addParticipant`, `placeRecord.back`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
-An instance a world carries past a departure drops what was committed by its tick
-(`passDepartureLocked`). One it applies on drops all that waits, so where it applies late
-that is also what its authority keeps, committed since, and what comes behind it stays,
-committed before. Beside it:
-- **The run's own departure**, applied, settles none of the placements it drops, so the
-  D-18 queue stays longer by them until an authoritative move; and a commit by its tick
-  told after it leaves the crossing scheduled on that run alone.
-- **A joiner under a hold** reads an epoch of `PendingAfter`'s, which names no age, as
-  committed for the epoch's own number.
-- **What late frames left owing** waits for the next install (`settleOwed`): a session's
-  opening write settles it and journals no count (`JournalWritten`), so a replay keeps
-  those placements in flight, and a run that takes the term installs none and keeps them.
-
-Closes with the departure's tick kept where it applies as where it is passed
-(`placeRecord.left`), the age sent, and the count returned by the write.
+A copy of the last run's, committed and due by its participant's arrival and told after it,
+is refused behind a world past that arrival (`passedLocked`) and scheduled, late, where the
+arrival applied (read, not run), its number then standing in the next run's window. Closes
+with the arrival's tick kept where it applies (`placeRecord.back`), at the cost of a late
+copy's landing.
 
 ### End each wait a survivor stands still on
 

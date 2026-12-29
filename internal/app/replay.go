@@ -132,7 +132,7 @@ func (t replayTarget) Install(c event.JournalCapture) error {
 			a.world.MarkSessionShared()
 			a.ctx.PublishMapLock()
 		}
-		_, err = a.glue.WriteSharedLocked(cap, &before, true, c.Opens)
+		_, _, err = a.glue.WriteSharedLocked(cap, &before, true, c.Opens)
 		a.world.Resources.Player.SettleHeld(c.Settled)
 		if err == nil && c.Opens {
 			err = a.scribe.OpenedLocked(c, own)

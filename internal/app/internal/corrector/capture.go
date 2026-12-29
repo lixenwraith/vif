@@ -296,7 +296,7 @@ func (c *Corrector) writeShared(cap snapshot.SharedCapture, reconcile, reconcile
 			}
 			held = &cur
 		}
-		diff, err = c.WriteSharedLocked(cap, held, reconcileLocal, false)
+		diff, _, err = c.WriteSharedLocked(cap, held, reconcileLocal, false)
 	})
 	return diff, err
 }
@@ -305,14 +305,14 @@ func (c *Corrector) writeShared(cap snapshot.SharedCapture, reconcile, reconcile
 // lock, it moves the stores onto cap and reports how far they stood from it, and a
 // world already equal to cap takes clock and barrier alone, as a hash-only answer
 // does; without held it replaces them. own marks a world this instance wrote itself,
-// a journal's opening, whose cursor cells are its own already and none held back.
-func (c *Corrector) WriteSharedLocked(cap snapshot.SharedCapture, held *snapshot.SharedCapture, reconcileLocal, own bool) (diff engine.WorldDifference, err error) {
+// a journal's opening, whose cursor cells are its own already and none held back. settled
+// is the own placements in flight that went with it (adoptSnapshotBarrierLocked).
+func (c *Corrector) WriteSharedLocked(cap snapshot.SharedCapture, held *snapshot.SharedCapture, reconcileLocal, own bool) (diff engine.WorldDifference, settled uint64, err error) {
 	if held != nil {
 		diff = engine.SharedWorldDifference(held.World.WithoutLocalCursorState(), cap.World.WithoutLocalCursorState())
 		if diff.Entries == 0 && snapshot.HoldsBesideWorld(*held, cap) {
 			c.adoptClockLocked(cap.Header)
-			c.adoptSnapshotBarrierLocked(cap.Header)
-			return diff, nil
+			return diff, c.adoptSnapshotBarrierLocked(cap.Header), nil
 		}
 	}
 	func() {
@@ -365,13 +365,13 @@ func (c *Corrector) WriteSharedLocked(cap snapshot.SharedCapture, held *snapshot
 
 		// The barrier is rebased with the world. Tick classifies barrier-bound
 		// artifacts; each source's fence classifies its ordinary stream.
-		c.adoptSnapshotBarrierLocked(cap.Header)
+		settled = c.adoptSnapshotBarrierLocked(cap.Header)
 
 		// Last, so a carrier that publishes on load does not overwrite the
 		// captured surface with a value derived from this instance's own history.
 		InstallStatusLocked(c.world, cap.Status)
 	}()
-	return diff, err
+	return diff, settled, err
 }
 
 // adoptClockLocked moves the simulation clock, the event queue's record position and

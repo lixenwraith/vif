@@ -312,8 +312,9 @@ the live barrier is not fed — the barrier applies it at its tick, or its next 
 has passed, and an install leaves the barrier and the D-18 queue alone, but for what a
 world ahead of the clock holds already or a roster change it is past dropped (§5.4),
 whose own placements it settles and records for a replay (`PlayerResource.SettleHeld`);
-a change whose frames come behind that world leaves its own for the next install to
-settle. Retention is bounded by ticks, and each source's by records and bytes, so one
+a change that applies here, or whose frames come behind that world, leaves its own for the
+next install to settle, a session's opening write, or the handoff that makes this run the
+host. Retention is bounded by ticks, and each source's by records and bytes, so one
 that crosses far faster than the rest drops its own; if the local suffix has a hole,
 none of this instance's own crossings are fed and the replay is reported skipped, rather
 than guessing at a partial history; the others' and the barrier-bound ones still are.
@@ -596,22 +597,22 @@ scenario's own reset carries no `Wait`.
 A joiner admitted to a held session lands held. Its gate captures the held tick
 itself, since a held session never reaches the playout lead past it, and sends
 after the world what crossed to apply past that tick
-(`NetworkSystem.PendingAfter`), which a capture there does not contain; the
-offer's `Held` holds the joiner at the world it installed. A relay's gate does the
-same with the world it proved at the held tick (`Corrections.ProvedWorld`), kept
-while the hold stands for a join that arrives after the proof. A hold that reached the
-relay late found it past that tick, and the proof serves all the same, since its header
-says the world stood held (`Corrections.serves`), with what the relay has applied since.
-A hold that lands while a gate waits for its lead ends the wait at the held tick
-(`KeyframeAt`, `ProvedWorld`), and one that ends while the held world is read starts the
-gate over, running, until its join's deadline (`Membership.gateJoiner`): a relay past the
-held tick reads as held until its host is past it too. A journal records the hold with the world the
-join installed (`JournalCapture.Held`, `Start`), so a replay holds there as the run
-did, and the resume the run recorded ends it there. A joiner admitted while
-its host's new game waits for the host's press is held as a start
-(`SessionOffer.Start`): it waits as every guest there does, and the host's first
-epoch starts it with nothing said. The world it waits in is the boot's: the
-scenario's initial states settled and drawn, nothing a tick counts
+(`NetworkSystem.PendingAfter`), which a capture there does not contain, each epoch with
+its age, by which the joiner holds it to a departure as its host does; the offer's `Held`
+holds the joiner at the world it installed. A relay's gate does the same with the world it
+proved at the held tick (`Corrections.ProvedWorld`), kept while the hold stands for a join
+that arrives after the proof. A hold that reached the relay late found it past that tick,
+and the proof serves all the same, since its header says the world stood held
+(`Corrections.serves`), with what the relay has applied since. A hold that lands while a
+gate waits for its lead ends the wait at the held tick (`KeyframeAt`, `ProvedWorld`), and
+one that ends while the held world is read starts the gate over, running, until its join's
+deadline (`Membership.gateJoiner`): a relay past the held tick reads as held until its
+host is past it too. A journal records the hold with the world the join installed
+(`JournalCapture.Held`, `Start`), so a replay holds there as the run did, and the resume
+the run recorded ends it there. A joiner admitted while its host's new game waits for the
+host's press is held as a start (`SessionOffer.Start`): it waits as every guest there
+does, and the host's first epoch starts it with nothing said. The world it waits in is the
+boot's: the scenario's initial states settled and drawn, nothing a tick counts
 ([FSM §5](fsm-and-configuration.md#5-tick-processing)).
 
 A roster change crossed under a hold stays scheduled until the hold ends, since a
@@ -1568,7 +1569,7 @@ A crossing made around a return, that of a run that plays on or of one that supe
 another, applies on the run as often as at its authority, and once from the return on. The
 run sends none until its authority has closed the tick its place last changes at
 (`flushCrossings`), whose departure would have it forgotten there, and its own departure
-drops only what that one has returned committed. As the arrival applies,
+drops only what that one had committed by its tick. As the arrival applies,
 every instance starts that identity's windows and fence over (`startOverLocked`), so each
 takes the new run's crossings, which number from one, and lets go of what it retains of
 the identity (`unretainLocked`), or a projection of a later capture would apply it again.
@@ -1578,12 +1579,13 @@ admitted again as the new run's.
 A world installed past a roster change does what the change does where it applies
 (`passLocked`), whether its frames come ahead of that world or behind it, one that has
 given a seat's identity to another by then included. A departure drops the crossings its
-participant, and each seat it held, had committed by its tick, waiting or retained, and
-starts their sequences and fence over; what a run heard again had committed since stays,
-as do an own crossing yet to be committed and, for a projection until its arrival, what
-this run retains of its own. An arrival starts over this run's own identity, or one that
-was gone (`placeRecord`), and drops what was due by its tick, which applied ahead of it.
-A copy that comes behind such a world is held to the same two ticks (`passedLocked`)
+participant, and each seat it held, had committed by its tick, waiting or retained,
+however late it applies, and starts their sequences and fence over (`departLocked`); what
+a run heard again had committed since stays, as do an own crossing yet to be committed
+and, for a projection until its arrival, what this run retains of its own that applied. An
+arrival starts over this run's own identity, or one that was gone (`placeRecord`), and
+drops what was due by its tick, which applied ahead of it. A copy that comes behind such a
+world, or behind a departure that applied, is held to the same ticks (`passedLocked`)
 until a handoff, whose host may stand behind them.
 
 ### 5.5 Leaving a session

@@ -2479,3 +2479,88 @@ func recordsAt(recs []event.JournalRecord, run, tick uint64) []string {
 	}
 	return out
 }
+
+// TestAReplaySettlesWhatASessionsOpeningDid: the world a run opens its session on settles the
+// own placements it lets go of, here those its departure had, come as it leaves, and its
+// replay as many: neither holds one in flight that nothing is to land.
+func TestAReplaySettlesWhatASessionsOpeningDid(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host, guest, _ := guestOfAHost(t, AuthorityHost)
+	rec := journal.NewCapture()
+	guest.cfg.JournalSink = rec
+	if _, err := guest.scribe.OpenJournal(); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	inFlight := func(a *App) (n int) {
+		a.World().RunSafe(func() { n = a.World().Resources.Player.PredictedDepth() })
+		return n
+	}
+	until := func(done func(PendingAfter func(uint64) []event.WireBatch, Departing func() []uint32, local uint32) bool, what string) {
+		t.Helper()
+		for deadline, met := time.Now().Add(socketWait), false; !met; time.Sleep(time.Millisecond) { // [wall] a link bound
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+			host.ApplyPendingCorrections()
+			guest.ApplyPendingCorrections()
+			guest.World().RunSafe(func() {
+				for _, sys := range guest.World().Systems() {
+					if b, ok := sys.(interface {
+						PendingAfter(uint64) []event.WireBatch
+						Departing() []uint32
+					}); ok {
+						met = done(b.PendingAfter, b.Departing, guest.World().LocalParticipant())
+					}
+				}
+			})
+		}
+	}
+	for guest.Position().Tick < host.Position().Tick+4 {
+		guest.Tick(1) // past the tick its departure is crossed for
+	}
+	guest.World().RunSafe(func() { guest.World().Resources.Network.BarrierDelayTicks = parameter.NetworkBarrierMaxDelayTicks })
+	guest.ApplyPendingCorrections() // which reads the lead: its placement is still to land as it leaves
+	inject(t, guest, intentMotion(input.MotionRight, 1))
+	guest.Tick(1)
+	until(func(pending func(uint64) []event.WireBatch, _ func() []uint32, local uint32) bool {
+		return slices.ContainsFunc(pending(guest.Position().Tick), func(b event.WireBatch) bool { return b.Source == local })
+	}, "the guest's placement never came back committed")
+	id, slot := uint32(0), uint8(0)
+	guest.World().RunSafe(func() { id, slot = guest.World().LocalParticipant(), guest.World().Resources.Player.LocalSlot() })
+	host.World().RunSafe(func() {
+		host.World().PushEventFull(event.EventParticipantDeparted, &event.ParticipantDepartedPayload{Participant: id, Slot: slot},
+			event.OriginSession, core.DomainPlayer)
+	})
+	host.Tick(1)
+	until(func(_ func(uint64) []event.WireBatch, departing func() []uint32, local uint32) bool {
+		return slices.Contains(departing(), local)
+	}, "the guest never heard of its departure")
+	before := inFlight(guest)
+	guest.membership.LeaveSession() // as Run's loop does
+	if left := inFlight(guest); before == 0 || left != 0 {
+		t.Fatalf("of %d placement(s) in flight as the run left its session %d are still, want none", before, left)
+	}
+	guest.Tick(2)
+	guest.World().RunSafe(func() { _ = guest.scribe.StopJournalLocked(-1) })
+	guest.scribe.ServeJournal()
+
+	cfg, err := ConfigFromAnchor(rec.Anchors()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := NewHeadless(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rep.Close()
+	d, err := newReplayDriver(rep, journal.Set{Records: rec.Records(), Captures: rec.Captures()}.Stream())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RunAll(); err != nil {
+		t.Fatal(err)
+	}
+	if got := inFlight(rep); got != 0 {
+		t.Errorf("the replay holds %d placement(s) in flight that its run settled as it opened its session", got)
+	}
+}

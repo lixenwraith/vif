@@ -125,7 +125,7 @@ type JournalCapture struct {
 	// Settled is how many of this run's own placements in flight went with the world, held
 	// by it or dropped by a roster change it is past, which the run settled with it
 	// (PlayerResource.SettleHeld) and a replay does by this. With no Body the run held that
-	// world already, and this is all it wrote.
+	// world already, or took none, and this is all it wrote.
 	Settled uint64
 
 	Body []byte // snapshot.WrittenDelta: the world written, against the one before it
@@ -283,6 +283,11 @@ func (j *Journal) Capture(c JournalCapture) {
 		c.CSeq = j.written.Add(1)
 		j.sink.Capture(c)
 	}
+}
+
+// Settled emits the own placements the run settled at a stamp with no world written.
+func (j *Journal) Settled(at Stamp, n uint64) {
+	j.Capture(JournalCapture{JSeq: j.Mark(), Run: at.Run, Tick: at.Tick, Boundary: at.Boundary, Settled: n})
 }
 
 // record emits one event against the producer's own copy, before the queue slot
