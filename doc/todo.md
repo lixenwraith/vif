@@ -1498,6 +1498,50 @@ arrival applied (read, not run), its number then standing in the next run's wind
 with the arrival's tick kept where it applies (`placeRecord.back`), at the cost of a late
 copy's landing.
 
+### Part two hosts whose turns fall at one moment
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/converge/authority.go` (`turnsLocked`, `driveWalk`, `adopt`),
+  `internal/converge/authority_test.go` (`party.rivals`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
+
+Each survivor counts a candidate's turn from the loss it saw itself, and a host follows no
+record of a term below its own. What that leaves:
+- **Two whose turns fall at one moment**, one having seen the loss about a window after the
+  other, or its turn come by a newer list, each take a term before the other's record
+  comes, and both host, linked to each other (met in a scratch run, their losses 6 s
+  apart). The walk's fuzz passes such a pair over (`party.rivals`).
+- **A first candidate that redials nobody**, a script's or a bot's run, takes its turn at
+  once as its own link to a living host drops, before that one dials it back (read, not
+  run).
+
+The first might close with a host that, before its group resumes, reads the record of one
+ahead of it on the same list for the same loss, and follows that one.
+
+### Settle what a hold leaves beside a run that lags or stops
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/converge/authority.go` (`standing`, `hears`),
+  `internal/converge/correction.go` (`HoldEnded`), `internal/system/network.go`
+  (`landLateHold`)
+- Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session)
+
+A guest stands still on its host's word that it holds, and leaves one whose ticks stop as
+the hold ends. What that leaves:
+- **Behind a relay some 65 ticks or more past the held tick** a guest never takes the hold,
+  and closes that relay's link after 5 s of its own ticks (met in a scratch run, on the
+  code before that rule too).
+- **After quick pauses in a row** a joiner on its own link stood held at tick 38, its host
+  at 41, and stayed (met once over sockets, not traced).
+- **A host whose loop stops under its own pause** still says that it holds, off the
+  correction pump, and its guests stand until each leaves (read, not run).
+- **A hold's end lost to a full send queue**, that host's ticks stopping too, leaves the
+  guest on that link standing (read, not run).
+
+The walk's fuzz pauses nobody and stops no loop, so it meets none of these.
+
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3
