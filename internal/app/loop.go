@@ -178,6 +178,7 @@ func (a *App) Loop() (*restartRequest, error) {
 	if a.cfg.Mode != ModePlay {
 		return nil, fmt.Errorf("%s mode has no interactive loop", a.cfg.Mode)
 	}
+	a.left = a.cfg.wiring.left // ahead of any return, which hands it on
 	sigChan, stopSignals := notifySignals()
 	defer stopSignals()
 
@@ -534,16 +535,15 @@ func (a *App) setAway(away bool) {
 }
 
 // holdFirstGame holds the run's first game at its first tick until its player's press. One
-// away before the clock starts, behind Android's start screen or as the run before had them,
-// is unseen until they come, and their return is that press. Otherwise the setting decides,
-// unless the run joined a host, whose game it lands in, or its host took the press. The
-// launch waits behind the start screen where its host has none of its own.
+// away before the clock starts, behind Android's start screen, is unseen until they come,
+// and their return is that press, as it is of one the run before had away where no press is
+// asked for. Otherwise the setting decides, unless the run joined a host, whose game it lands
+// in, or its host took the press. The launch waits behind a start screen of its own.
 func (a *App) holdFirstGame(reports <-chan bool) {
-	a.left = a.cfg.wiring.left
 	if a.cfg.Membership.Watch {
 		return // a viewer's game is its session's, held and started by its host
 	}
-	a.unseen = a.left && a.cfg.Membership.JoinAddress == ""
+	a.unseen = a.left && a.cfg.Membership.JoinAddress == "" && !a.ctx.WaitStart.Load()
 	for drained := false; !drained; {
 		select {
 		case a.unseen = <-reports:

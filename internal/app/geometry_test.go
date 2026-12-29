@@ -24,6 +24,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vmath"
@@ -767,7 +768,8 @@ func TestAPausedRunItsPlayerLeftDrawsNothingUntilTheyReturn(t *testing.T) {
 
 // TestARunThatSleepsTakesUpWhatItsSessionLatched: a paused run its player left, drawing
 // nothing, is replaced by the run a door admitted in its place inside that door's wait, and
-// not once its player returns. That one has its player away too, until they do.
+// not once its player returns. That one has its player away too, until they do, and then
+// asks for the press a new game asks for.
 func TestARunThatSleepsTakesUpWhatItsSessionLatched(t *testing.T) {
 	// Not parallel: an interactive run is built on a presentation of its own.
 	screen := &awayScreen{framePresentation: framePresentation{w: 80, h: 24}, away: make(chan bool, 1)}
@@ -801,22 +803,35 @@ func TestARunThatSleepsTakesUpWhatItsSessionLatched(t *testing.T) {
 
 	req.left = a.left // as runScenario hands it on
 	a.Close()
-	cfg, _ := a.cfg.restarted(req)
-	b, err := newApp(cfg)
-	if err != nil {
-		t.Fatal(err)
+	for _, wait := range []bool{false, true} { // whether a new game asks for its player's press
+		cfg, _ := a.cfg.restarted(req)
+		cfg.Play = paths.DefaultPlay()
+		cfg.Play.Wait = wait
+		b, err := newApp(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		go func() { defer close(ended); _, _ = b.Loop() }()
+		paused := func() bool { return b.ctx.TimeCtl.IsPaused() }
+		time.Sleep(500 * time.Millisecond) // its first frames, and any tick already due
+		before := screen.drawn.Load()
+		time.Sleep(400 * time.Millisecond)
+		if n := screen.drawn.Load(); n != before || !paused() {
+			t.Fatalf("the run in place of one asleep drew %d frames with its player still away, paused %t; want none, paused", n-before, paused())
+		}
+		screen.away <- false
+		waitUntil(t, func() bool { return screen.drawn.Load() > before+1 && paused() == wait }, "the run going on once its player came back, or waiting for their press")
+		time.Sleep(200 * time.Millisecond)
+		if paused() != wait {
+			t.Fatalf("its player's return left a game that asks for their press %t paused %t", wait, paused())
+		}
+		if !(membershipRun{b}).ReplaceWith(&membership.RestartAsk{}) {
+			t.Fatal("the run took no ask to replace it")
+		}
+		<-ended
+		b.Close()
 	}
-	t.Cleanup(b.Close)
-	go func() { _, _ = b.Loop() }()
-	paused := func() bool { return b.ctx.TimeCtl.IsPaused() }
-	time.Sleep(500 * time.Millisecond) // its first frames, and any tick already due
-	before := screen.drawn.Load()
-	time.Sleep(400 * time.Millisecond)
-	if n := screen.drawn.Load(); n != before || !paused() {
-		t.Fatalf("the run in place of one asleep drew %d frames with its player still away, paused %t; want none, paused", n-before, paused())
-	}
-	screen.away <- false
-	waitUntil(t, func() bool { return screen.drawn.Load() > before && !paused() }, "the run going on once its player came back")
 }
 
 // TestAWaitingGameStartsOverAtTheScreensNewSize: a player away before the clock
