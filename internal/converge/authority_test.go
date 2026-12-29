@@ -1809,6 +1809,7 @@ type walker struct {
 	acted   time.Duration // the session's clock at its last round
 	heard   time.Duration // and as it heard of the last loss
 	stood   bool          // over half a window passed between two rounds of its walk
+	up      *walker       // whom it sent its raw artifacts to as it last acted
 	beside  int           // passes it has stood linked to a host in its own's place, or walked with a way to its own
 }
 
@@ -1957,6 +1958,7 @@ func (p *party) round(who ...*walker) {
 		waitDials(p.t, w.run, w.node, 0)
 		p.crossLost(w)
 		p.check(w)
+		w.up = p.up(w)
 	}
 	for _, w := range p.runs {
 		if !w.gone {
@@ -2052,7 +2054,7 @@ func (p *party) check(w *walker) {
 	}
 	if list := w.list(); alone && w.walking {
 		for _, by := range p.runs {
-			if !by.gone && p.up(by) == w && !by.u.Migrating() && by.u.Term() == w.u.Term() && by.acted > w.heard {
+			if !by.gone && by.up == w && p.up(by) == w && !by.u.Migrating() && by.u.Term() == w.u.Term() && by.acted > w.heard {
 				p.t.Fatalf("participant %d gave up its walk with none open at %d, behind it:%s", w.world.local, by.world.local, p)
 			}
 		}
