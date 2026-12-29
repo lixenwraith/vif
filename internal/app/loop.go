@@ -133,7 +133,7 @@ func runScenario(cfg runConfig, rejoin bool) (next *restartRequest, err error) {
 		next.Play = a.livePlay()
 		next.Journal = a.scribe.Journaling()
 		next.Console, _ = a.ctx.ConsoleLines(nil)
-		next.Fitted, next.keys = a.fitted(), a.keys
+		next.Fitted, next.keys, next.left = a.fitted(), a.keys, a.left
 		// A seat's journal closes with this run, which is the last its holder hears of it
 		for _, line := range a.seatJournalNotices() {
 			next.Notice = JoinNotice(next.Notice, line)
@@ -280,9 +280,9 @@ func (a *App) Loop() (*restartRequest, error) {
 	frames, inputs := frameTicker.C, inputTicker.C
 	var looks <-chan time.Time
 	var ticked <-chan struct{}
-	var away, asleep bool
+	var asleep bool
 	sleep := func() {
-		if asleep || !away || !a.ctx.TimeCtl.IsPaused() {
+		if asleep || !a.left || !a.ctx.TimeCtl.IsPaused() {
 			return
 		}
 		a.frame(true)
@@ -300,6 +300,9 @@ func (a *App) Loop() (*restartRequest, error) {
 	}
 
 	eventChan := a.pres.Events()
+	if a.left {
+		a.setAway(true) // as the run before had them
+	}
 
 	for {
 		// Before the wait, not inside it: a latched restart is serviced on the
@@ -317,7 +320,7 @@ func (a *App) Loop() (*restartRequest, error) {
 		}
 		if a.membership.Leaving() {
 			a.membership.LeaveSession()
-			if away {
+			if a.left {
 				a.setAway(true) // the session left would not pause for them
 			}
 			continue // a replacement latched while it ran is taken first
@@ -341,9 +344,9 @@ func (a *App) Loop() (*restartRequest, error) {
 				frameTicker.Reset(interval)
 			}
 
-		case away = <-awayChan:
-			a.takeAway(away, menuOps)
-			if away { // what the player set as they left, for a process the system may end
+		case a.left = <-awayChan:
+			a.takeAway(a.left, menuOps)
+			if a.left { // what the player set as they left, for a process the system may end
 				a.persistPlay()
 				a.persistCell()
 				sleep()
@@ -530,18 +533,21 @@ func (a *App) setAway(away bool) {
 	a.scheduler.DispatchEventsImmediately()
 }
 
-// holdFirstGame holds the run's first game at its first tick until its player's
-// press. One away before the clock starts, behind Android's start screen, is unseen
-// until they come, and their return is that press. Otherwise the setting decides,
-// unless the run joined a host, whose game it lands in, or its host took the press.
-// The launch waits behind the start screen where its host has none of its own.
+// holdFirstGame holds the run's first game at its first tick until its player's press. One
+// away before the clock starts, behind Android's start screen or as the run before had them,
+// is unseen until they come, and their return is that press. Otherwise the setting decides,
+// unless the run joined a host, whose game it lands in, or its host took the press. The
+// launch waits behind the start screen where its host has none of its own.
 func (a *App) holdFirstGame(reports <-chan bool) {
+	a.left = a.cfg.wiring.left
 	if a.cfg.Membership.Watch {
 		return // a viewer's game is its session's, held and started by its host
 	}
+	a.unseen = a.left && a.cfg.Membership.JoinAddress == ""
 	for drained := false; !drained; {
 		select {
 		case a.unseen = <-reports:
+			a.left = a.left && a.unseen
 		default:
 			drained = true
 		}

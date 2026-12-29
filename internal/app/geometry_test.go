@@ -767,7 +767,7 @@ func TestAPausedRunItsPlayerLeftDrawsNothingUntilTheyReturn(t *testing.T) {
 
 // TestARunThatSleepsTakesUpWhatItsSessionLatched: a paused run its player left, drawing
 // nothing, is replaced by the run a door admitted in its place inside that door's wait, and
-// not once its player returns.
+// not once its player returns. That one has its player away too, until they do.
 func TestARunThatSleepsTakesUpWhatItsSessionLatched(t *testing.T) {
 	// Not parallel: an interactive run is built on a presentation of its own.
 	screen := &awayScreen{framePresentation: framePresentation{w: 80, h: 24}, away: make(chan bool, 1)}
@@ -789,14 +789,34 @@ func TestARunThatSleepsTakesUpWhatItsSessionLatched(t *testing.T) {
 	if !(membershipRun{a}).ReplaceWith(&membership.RestartAsk{Notice: "back"}) {
 		t.Fatal("the run took no ask to replace it")
 	}
+	var req *restartRequest
 	select {
-	case req := <-next:
+	case req = <-next:
 		if req == nil || req.Notice != "back" {
 			t.Fatalf("the loop ended on %+v, want the run in its place", req)
 		}
 	case <-time.After(4 * time.Second): // under the five a door waits for the run it admitted
 		t.Fatal("a run asleep left the door that admitted the next one waiting past its time")
 	}
+
+	req.left = a.left // as runScenario hands it on
+	a.Close()
+	cfg, _ := a.cfg.restarted(req)
+	b, err := newApp(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	go func() { _, _ = b.Loop() }()
+	paused := func() bool { return b.ctx.TimeCtl.IsPaused() }
+	time.Sleep(500 * time.Millisecond) // its first frames, and any tick already due
+	before := screen.drawn.Load()
+	time.Sleep(400 * time.Millisecond)
+	if n := screen.drawn.Load(); n != before || !paused() {
+		t.Fatalf("the run in place of one asleep drew %d frames with its player still away, paused %t; want none, paused", n-before, paused())
+	}
+	screen.away <- false
+	waitUntil(t, func() bool { return screen.drawn.Load() > before && !paused() }, "the run going on once its player came back")
 }
 
 // TestAWaitingGameStartsOverAtTheScreensNewSize: a player away before the clock

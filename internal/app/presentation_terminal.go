@@ -26,6 +26,9 @@ type presentationState struct {
 	termBlocked time.Time
 	// awayPaused is a pause made because the player left the screen, undone on return
 	awayPaused bool
+	// left says the player has left the screen, as last reported to the loop or, until it
+	// is, to the run this one replaces, which hears of it once
+	left bool
 	// unseen is a run whose player was away when its clock started, behind Android's
 	// start screen, until they come
 	unseen bool
