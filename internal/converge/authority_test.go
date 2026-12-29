@@ -787,7 +787,7 @@ func TestASurvivorOfAHostThatSaysNothingFollowsTheNext(t *testing.T) {
 		}
 		r.u.Receive(uint8(network.MsgAuthorityReport), next, signed(network.AuthorityReport{Term: network.FirstTerm, From: next, Lost: lost}))
 		r.u.mu.Lock()
-		read := r.u.reportedLocked(next, network.FirstTerm)
+		_, read := r.u.reports[reportKey{next, network.FirstTerm, lost}]
 		r.u.mu.Unlock()
 		if read != (c.follows == next) {
 			t.Errorf("its host saying %s, a survivor read another's notice of the loss %t", c.word, read)
@@ -1679,6 +1679,39 @@ func TestTheWalkGoesDownTheList(t *testing.T) {
 	}
 }
 
+// TestASecondLossOpensAWalkBehindARelay: a relay's notice that its second host went is news
+// after its report of joining that one: the one candidate left, behind that relay and told by
+// it alone, takes its turn, and the relay follows it.
+func TestASecondLossOpensAWalkBehindARelay(t *testing.T) {
+	t.Parallel()
+	const second, relay, last = 2, 3, 4
+	mesh := network.NewMesh()
+	mesh.Link(1, second)
+	mesh.Link(1, relay)
+	mesh.Link(relay, last)
+	mesh.Peer(second, relay)
+	runs := make([]*run, 4)
+	for i := range runs {
+		runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(4))
+		runs[i].openThrough([]link.PeerID{0, 0, 0, relay}[i], 1, chainOf(second, last), false)
+		runs[i].c.SetBaseline(runs[i].world.world, 0)
+	}
+	for i, next := range []link.PeerID{second, last} {
+		_ = mesh.Node(link.PeerID(i + 1)).Close()
+		survivors := runs[i+1:]
+		for _, r := range survivors[:len(survivors)-1] {
+			r.c.QueuePeerLost(uint32(i + 1))
+		}
+		deliver(survivors, 4)
+		for _, r := range survivors {
+			if got := r.u.State(); got.Authority != next || got.Term != network.FirstTerm+network.AuthorityTerm(i+1) || got.Migrating {
+				t.Fatalf("host %d gone, participant %d follows %d of term %d, walking %t; want %d",
+					i+1, r.world.local, got.Authority, got.Term, got.Migrating, next)
+			}
+		}
+	}
+}
+
 // FuzzAWalkEndsWithOneHostAGroup: however a session is linked, whichever links drop, whoever
 // leaves, stands still or is out of a dial's reach, everyone still there comes to a living
 // host (settled), and to none too many (check).
@@ -1693,6 +1726,8 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	seed(4, nil, nil, all, 0, 0, 0, stepGo|1, stepGo|2)
 	// The next host goes too, once followed
 	seed(4, nil, []byte{0o23, 0o24}, all, 0, 0, 0, stepGo|1, stepRead, stepWait|2, stepRead, stepGo|2)
+	// The next host goes too, and the one candidate left is behind a relay
+	seed(4, []byte{1, 1, 3}, []byte{0o23}, 1<<2|1<<4, 0, 1<<2|1<<4, 0, stepGo|1, stepRead, stepWait|2, stepRead, stepGo|2)
 	// A candidate links to the next host only after that one's record went out
 	seed(4, nil, nil, all, 0, 1<<2|1<<4, 0, stepGo|1)
 	// Nobody reaches anybody, and one of them has no turn
@@ -1982,8 +2017,9 @@ func (p *party) keep(w *walker) {
 
 // check holds what w's last round came to against what a walk promises: down one list a
 // term has one host, which left each above it a window past the first's redial, and a loss
-// one host (rivals); whoever gives a walk up is not on its list, whose turns have all passed;
-// and nobody hosts, or goes on alone, with a way to its own host or beside one in its place.
+// one host (rivals); whoever gives a walk up is not on its list, whose turns have all passed,
+// nor has anyone behind it with none open; and nobody hosts, or goes on alone, with a way to
+// its own host or beside one in its place.
 func (p *party) check(w *walker) {
 	hosts, news, walked := false, w.world.handoffs[w.read:], time.Since(w.hosted)
 	if !w.walking && (w.u.Migrating() || len(news) != 0) {
@@ -2015,6 +2051,11 @@ func (p *party) check(w *walker) {
 		p.t.Fatalf("participant %d hosts %t, or went on alone %t, beside its own host or one in its place:%s", w.world.local, hosts, alone, p)
 	}
 	if list := w.list(); alone && w.walking {
+		for _, by := range p.runs {
+			if !by.gone && p.up(by) == w && !by.u.Migrating() && by.u.Term() == w.u.Term() && by.acted > w.heard {
+				p.t.Fatalf("participant %d gave up its walk with none open at %d, behind it:%s", w.world.local, by.world.local, p)
+			}
+		}
 		if turns := time.Duration(len(list) + 1); slices.Contains(list, link.PeerID(w.world.local)) ||
 			len(list) != 0 && walked < turns*parameter.NetworkSuccessionWindow {
 			p.t.Fatalf("participant %d gave up its walk down %v after %v:%s", w.world.local, list, walked, p)
@@ -2344,7 +2385,7 @@ func TestASurvivorCarriesOnlyWhomItRelaysFor(t *testing.T) {
 		t.Fatalf("the relay marked %v behind it; want participant 4", relay.world.carried)
 	}
 	host.u.mu.Lock()
-	in := host.u.reportedLocked(4, network.FirstTerm+1)
+	in := host.u.joinedLocked(4)
 	host.u.mu.Unlock()
 	if !in {
 		t.Fatal("the host did not count the carried survivor in its group")
@@ -2408,7 +2449,8 @@ func TestAReportMarksItsSenderBehindOnlyWhoCarriesIt(t *testing.T) {
 
 // TestAReportIsKeptOnlyForATermTheListReaches: a report is kept for the lost authority's
 // term, the one held, and each a candidate could take past that, no more of them than the
-// chain is long; a participant that names any other leaves nothing.
+// chain is long; a participant that names any other, or lost one never followed here, leaves
+// nothing.
 func TestAReportIsKeptOnlyForATermTheListReaches(t *testing.T) {
 	t.Parallel()
 	walking, following := session(t, 4, nil)[1], session(t, 4, nil)[1]
@@ -2427,7 +2469,9 @@ func TestAReportIsKeptOnlyForATermTheListReaches(t *testing.T) {
 		{"following the second of them", following, []network.AuthorityTerm{1, 2, 3, 4, 5, 6}},
 	} {
 		for term := range network.AuthorityTerm(12) {
-			c.r.u.Receive(uint8(network.MsgAuthorityReport), 4, signed(network.AuthorityReport{Term: term, From: 4, Lost: 1}))
+			for _, lost := range []link.PeerID{4, 1} {
+				c.r.u.Receive(uint8(network.MsgAuthorityReport), 4, signed(network.AuthorityReport{Term: term, From: 4, Lost: lost}))
+			}
 		}
 		var kept []network.AuthorityTerm
 		c.r.u.mu.Lock()

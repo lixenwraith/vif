@@ -27,9 +27,9 @@ const maxTermUnkeyed = 1 << 10
 
 // AuthorityReport floods loss news beyond the lost authority's direct neighbors. A
 // notice names the term the lost authority held; a survivor that adopted a record
-// reports that record's term, and Via the neighbor it reaches its host through,
-// zero on a link of its own. Deduplication uses (From, Term); the chain and the
-// roster, not reports, name the candidates.
+// reports that record's term and the predecessor it names, and Via the neighbor it
+// reaches its host through, zero on a link of its own. Each is read once by its sender,
+// its term and whom it names lost; the chain and the roster name the candidates.
 type AuthorityReport struct {
 	Term AuthorityTerm `json:"term"`
 	From link.PeerID   `json:"from"`

@@ -943,7 +943,8 @@ The procedure on each survivor is:
    neighbor of the authority sees the link drop, and the departure crossing that
    would have carried that news is produced by the participant that is gone, so a
    survivor two links away opens the same walk from the notice, which names the lost
-   term. With no walk open it takes that news, and a record, from its way up alone
+   term and who held it, where a report of joining that term (step 4) names the host
+   lost before it: each is read once, apart from the other. With no walk open it takes that news, and a record, from its way up alone
    (§3.5), or from any link while it has none (`Authority.heeds`). Off it, a notice is
    dropped and a record passed over: the answer to the survivor's own notice brings the
    record again (step 3). One with no walk open that meets a later term where it would

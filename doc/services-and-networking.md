@@ -939,8 +939,9 @@ nothing.
 - `MsgAuthorityReport` (0x2C)
   - Payload: term, sender, the participant lost, the link it follows its host through,
     and whether its arrival in a place it took back went with the lost host
-  - Sent by: every survivor, flooded once: a notice at the lost term, a membership
-    report at the term it joined
+  - Sent by: every survivor, flooded once: a notice at the lost term, naming its
+    authority lost, a membership report at the term it joined, naming that one's
+    predecessor
 - `MsgAuthorityHandoff` (0x2E)
   - Payload: term, authority, predecessor, the roster, the anchor, the succession chain
     without the predecessor, and the newest tick the host retains

@@ -1499,20 +1499,6 @@ the pairs they fuse past the bound of a hosted participant are refused where a r
 stands them. No shipped scenario does it. Closes with the system counting its materializes
 in flight and taking only a completion it queued.
 
-### Tell a loss notice from the membership report of its term
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/converge/authority.go` (`reportKey`, `recordReport`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A report is read once a participant and a term. A notice names the term lost and a
-membership report the term joined, so from a session's second host on, the report each
-survivor sent as it joined stands for the notice it sends as that host goes, which is
-passed over as read. Whoever is behind that survivor opens no walk on its word, and a
-candidate there takes no turn, until a record or the relay's own going reaches it. Closes
-with the two read apart, and the walk's tests losing a second host behind a relay.
-
 ### Name the host beside the term wherever two may hold one
 
 - Priority: P3

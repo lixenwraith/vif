@@ -142,9 +142,8 @@ type Authority struct {
 	following bool
 
 	// reports is each notice and membership report seen since the authority of term
-	// reportsFor went, by sender and named term: what ends the flood and tells a host
-	// who joined it. It outlives the handoff; resumeBy is when that host resumes, zero
-	// once it has.
+	// reportsFor went: what ends the flood and tells a host who joined it. It outlives
+	// the handoff; resumeBy is when that host resumes, zero once it has.
 	reports    map[reportKey]struct{}
 	reportsFor network.AuthorityTerm
 	resumeBy   time.Time // [wall]
@@ -733,10 +732,13 @@ func (u *Authority) refuse(from uint32, term network.AuthorityTerm, why string) 
 
 // === succession ===
 
-// reportKey is one report: who sent it, and the term it names.
+// reportKey is one report: who sent it, the term it names, and whom it names lost, which
+// tells a notice, of that term's own authority, from a membership report, whose term's
+// authority took it after the one lost.
 type reportKey struct {
 	from link.PeerID
 	term network.AuthorityTerm
+	lost link.PeerID
 }
 
 // peerLost is the transport's report that a direct neighbor has gone. It starts
@@ -979,11 +981,12 @@ func (u *Authority) currentRoster() []network.RosterEntry {
 // recordReport notes one report, reporting whether it was new. The set is what ends
 // the flood: a report says one thing and says it once. One naming a term before the
 // lost authority's is history, and one further past the held term than the chain is long
-// is no candidate's, so a sender leaves no more of them than the list reaches terms.
+// is no candidate's: with the two authorities onReport lets one name lost, that bounds
+// what a sender leaves here.
 func (u *Authority) recordReport(rep network.AuthorityReport) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	k := reportKey{from: rep.From, term: rep.Term}
+	k := reportKey{from: rep.From, term: rep.Term, lost: rep.Lost}
 	if u.term == 0 || rep.From == 0 || rep.Term < u.reportsFor || rep.Term > u.term+network.AuthorityTerm(len(u.chain)) {
 		return false
 	}
@@ -997,9 +1000,10 @@ func (u *Authority) recordReport(rep network.AuthorityReport) bool {
 	return true
 }
 
-// reportedLocked reports a membership id sent at term. Caller holds mu.
-func (u *Authority) reportedLocked(id link.PeerID, term network.AuthorityTerm) bool {
-	_, ok := u.reports[reportKey{from: id, term: term}]
+// joinedLocked reports a membership id sent of the term this instance holds, which the
+// record it follows opened. Caller holds mu.
+func (u *Authority) joinedLocked(id link.PeerID) bool {
+	_, ok := u.reports[reportKey{from: id, term: u.term, lost: u.record.Predecessor}]
 	return ok
 }
 
@@ -1142,7 +1146,7 @@ func (u *Authority) driveWalk(now time.Time) {
 // regain ends the walk of a survivor on the word of the authority it lost alone: an epoch of
 // its since, on a link here again, which a stalled one opens too, or through the relay whose
 // word the loss was. Its own redial goes on first, which takes back the place that loss cost,
-// as its next epoch on a link that one opened does. The reports go with the walk, for a second
+// as its next epoch on a link that one opened does. The notices go with the walk, for a second
 // loss under the term to open another.
 func (u *Authority) regain(now time.Time) bool {
 	u.mu.Lock()
@@ -1167,7 +1171,7 @@ func (u *Authority) regain(now time.Time) bool {
 	if linked {
 		u.direct, u.relay = true, 0
 	}
-	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term == term })
+	maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term == term && k.lost == lost })
 	u.mu.Unlock()
 	u.statMigrating.Store(false)
 	u.statHostLost.Store(false)
@@ -1251,7 +1255,7 @@ func (u *Authority) driveResume() {
 	roster := u.currentRoster()
 	u.mu.Lock()
 	missing := slices.ContainsFunc(roster, func(p network.RosterEntry) bool {
-		return p.ID != lost && p.Holder != lost && !p.Away && !u.reportedLocked(p.ID, u.term)
+		return p.ID != lost && p.Holder != lost && !p.Away && !u.joinedLocked(p.ID)
 	})
 	if u.resumeBy.IsZero() || missing && time.Now().Before(by) { // [wall]
 		u.mu.Unlock()
@@ -1275,7 +1279,7 @@ func (u *Authority) reconcile() {
 	var away []network.RosterEntry
 	for _, p := range roster {
 		if p.ID != u.local && p.ID != u.record.Predecessor && p.Holder == 0 && !p.Away &&
-			!u.reportedLocked(p.ID, u.term) {
+			!u.joinedLocked(p.ID) {
 			away = append(away, p)
 		}
 	}
@@ -1964,7 +1968,7 @@ func (u *Authority) livesOn(id link.PeerID) bool {
 }
 
 // flood forwards one succession frame to every direct neighbor but the link it
-// arrived on. Deduplication is by term and participant rather than by a hop count:
+// arrived on. Deduplication is by what a frame says rather than by a hop count:
 // a report says one thing once, and a handoff is adopted once.
 func (u *Authority) flood(kind link.MessageType, exclude uint32, body []byte) {
 	port := u.inst.Transport()
