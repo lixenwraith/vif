@@ -817,8 +817,8 @@ func (c *Corrections) peerLocked(id uint32) *peerPublisher {
 
 // sayAgain has id, behind this instance, hear its authority's word though its schedule or a
 // hold brings no other: this one, authoring, owes it a round, and a relay sends the newest
-// index it can serve. It reports whether it did: whoever asks does once a pass, so half of
-// one bounds what a link costs.
+// index it can serve. It reports whether id was due an answer: whoever asks does once a pass,
+// so half of one bounds what a link costs.
 func (c *Corrections) sayAgain(id uint32) (due bool) {
 	port, behind := c.links()
 	if port == nil || !slices.Contains(behind, id) {

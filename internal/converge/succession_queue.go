@@ -52,7 +52,7 @@ func (c *Corrections) QueuePeerLost(id uint32) {
 // maxQueuedAuthorityFrames bounds what one link may have waiting here, so one that floods
 // fills its own share: a notice, a membership report, a record and a chain for every
 // participant whose word it passes on, twice what a succession of a full roster brings on
-// one link, since a report past it is lost and only a notice is sent again.
+// one link, since a report past it is lost until its sender, walking or standing, repeats it.
 const maxQueuedAuthorityFrames = 4 * parameter.MaxPlayers
 
 // driveAuthority drains the succession queue and advances the election. It runs

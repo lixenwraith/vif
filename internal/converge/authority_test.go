@@ -501,8 +501,8 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 
 // TestARunWaitingForItsArrivalAsksItsNextHostForOne: a run that took its place back and
 // waits for its own arrival, which went with the authority that scheduled it, follows the
-// next host and is crossed in by it, live as that host still holds the run before it. It
-// takes no term at its own turn.
+// next host and is crossed in by it, live as that host still holds the run before it, once
+// however often it says its membership. It takes no term at its own turn.
 func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})
@@ -520,6 +520,8 @@ func TestARunWaitingForItsArrivalAsksItsNextHostForOne(t *testing.T) {
 	if got := back.u.State(); got.Fork || got.Authority != 2 {
 		t.Fatalf("the run waiting for its arrival holds %+v; want it following participant 2", got)
 	}
+	back.u.sayMember(2) // as it does each pass while its host resumes
+	deliver(runs[1:], 1)
 	if got := host.world.returned; len(got) != 1 || len(got[0]) != 1 || got[0][0].ID != 3 {
 		t.Fatalf("its next host crossed %v in; want the run that waits, once", got)
 	}
@@ -3653,6 +3655,48 @@ func TestAStandAfterARecordEnds(t *testing.T) {
 				t.Errorf("behind relay %d, %s, a survivor closes that link %v after the record; want %v, none being never", relay, c.when, got, want)
 			}
 		}
+	}
+}
+
+// TestAStandingSurvivorAsksALinkThatIsUp: a survivor that stands says its membership to its
+// relay each pass, that one's ticks going on, in case its first was lost there. With that
+// link gone it asks nobody, so its notice goes at once to a host of a later term.
+func TestAStandingSurvivorAsksALinkThatIsUp(t *testing.T) {
+	t.Parallel()
+	const next, relay, later, passes = 2, 4, 5, 20
+	mesh, far := network.NewMesh(), new(linkpace.Metrics)
+	mesh.Link(relay, 3)
+	mesh.Peer(3, later)
+	r := newRun(t, 3, answering{mesh.Node(3), far}, roster(5))
+	r.openThrough(relay, 1, chainOf(next, relay, 3), false)
+	r.u.beginSuccession(1)
+	r.u.Receive(uint8(network.MsgAuthorityHandoff), relay, handoff(record(r.u, network.FirstTerm+1, next, 1)))
+	said := func(to link.PeerID) int {
+		return arriving(&run{world: &stub{port: mesh.Node(to)}}, network.MsgAuthorityReport)
+	}
+	said(relay) // its notice, and the report it follows with
+	stand := func(passes int, then func()) {
+		for range 2 * passes {
+			r.c.Apply()
+			rewind(r, parameter.NetworkRejoinPassInterval/2)
+			then()
+		}
+	}
+	stand(passes, func() {
+		far.Samples += int(parameter.NetworkRejoinPassInterval / 2 / parameter.NetworkProbeInterval)
+		far.Tick++
+	})
+	if got := said(relay); got < passes-2 || got > passes || len(r.world.dropped) != 0 {
+		t.Errorf("a survivor stood %d passes behind a relay that ticks, said its membership %d times and closed the links to %v; want a pass each, and none",
+			passes, got, r.world.dropped)
+	}
+	mesh.Node(relay).Disconnect(3)
+	r.world.cut = true
+	said(later)
+	stand(2, func() {}) // short of where it walks for itself
+	r.c.Apply()
+	if r.u.admit(r.u.Term()+1, later) || said(later) != 1 {
+		t.Error("its relay gone, a survivor that stands sent a host of a later term no notice")
 	}
 }
 

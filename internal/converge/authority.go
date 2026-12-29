@@ -511,12 +511,11 @@ type stallWatch struct {
 	relayTick uint64
 }
 
-// watchStall closes the link this guest hears its authority on once its floor stands
-// breached and none of that one's epochs came for as long as a silent link is given, while
-// the link answered probes: an echo leaves off the tick and overtakes no epoch, so a loop
-// stalled, where one only slow still sends some. A relay's own tick stood still too: one
-// that ticks is sound, and its word on its way up, or its link's end, is waited for. A stand
-// after a record has no floor to breach nor ticks to count: its window is wall time (standing).
+// watchStall closes the link this guest hears its authority on once its floor stands breached
+// and none of that one's epochs came for as long as a silent link is given, the link answering
+// probes: a stalled loop, where one only slow still sends some. A relay's own tick stood still
+// too, since one that ticks is sound and its word or its link's end is waited for. A stand
+// after a record has no floor to breach nor ticks to count, and goes by the wall (standing).
 func (u *Authority) watchStall(breached bool) {
 	port, ok := u.inst.Transport().(engine.LinkMeasuringPort)
 	holder := u.Holder()
@@ -532,15 +531,15 @@ func (u *Authority) watchStall(breached bool) {
 	w := u.stall
 	window, stands := u.standing(now)
 	silent, quiet := w.silentAt(now.silenceWatch, u.inst.TickInterval())
+	if stands && quiet && w.holder == holder && u.linked(link.PeerID(on)) {
+		u.askStanding(on, now.at) // a relay that ticks too, which may have lost the first
+	}
 	if !quiet || w.holder != now.holder || w.on != now.on || w.relayTick != now.relayTick || now.answers < w.answers {
 		u.stall = now
 		return
 	}
 	if stands {
 		breached, silent = true, now.at.Sub(w.at)
-		if silent >= parameter.NetworkRejoinPassInterval {
-			u.askStanding(on, now.at)
-		}
 	}
 	answered := time.Duration(now.answers-w.answers) * parameter.NetworkProbeInterval
 	if !breached || silent < window || answered < parameter.NetworkProbeLostAfter || !u.inst.DropParticipant(on) {
@@ -1569,7 +1568,9 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 		u.inst.Freeze()
 	}
 	u.mu.Lock()
-	u.stands = !mine && u.local != 0 // a viewer's feed is its run's to judge
+	if u.stands = !mine && u.local != 0; u.stands { // a viewer's feed is its run's to judge
+		u.nextAsk = time.Now().Add(parameter.NetworkRejoinPassInterval) // [wall] it reports here
+	}
 	u.mu.Unlock()
 	u.statMigrations.Add(1)
 	u.statMigrating.Store(true)
@@ -1923,6 +1924,7 @@ func (u *Authority) onReport(from uint32, body []byte) {
 	}
 	if !u.recordReport(rep) { // read already, so it opens no second walk
 		if joins && from == uint32(rep.From) {
+			rep.Back = false      // crossed in as it was first read
 			u.takeBack(from, rep) // its link may have dropped and come back since
 		}
 		return

@@ -1025,12 +1025,12 @@ The procedure on each survivor is:
    went with it, and nothing reports for a Wraith. Each survivor resumes on the
    host's first epoch past its own tick, as from a hold (§3.6). Its own ticks stand
    meanwhile, so the wait is counted on the wall (`Authority.standing`): each pass it asks
-   its host for a word with that report again (`Authority.askStanding`), and an index that
-   says the session is held has it stand for as long as that hold does. With no epoch of
-   the host's for a window and two passes it closes the link it hears that host on, as
-   beside any whose ticks stopped (§3.5), and the loss opens the next walk. Behind a relay
-   it gives `NetworkFollowWindow`, since a relay that stands too closes its own link first
-   and says so.
+   its host, or its relay, for a word with that report again (`Authority.askStanding`), and
+   an index that says the session is held has it stand for as long as that does. With no
+   epoch of the host's for a window and two passes it closes the link it hears that host
+   on, as beside any whose ticks stopped (§3.5), and the loss opens the next walk. Behind a
+   relay it gives `NetworkFollowWindow`, since a relay that stands too closes its own link
+   first and says so.
 5. **Past the last candidate's turn, give up.** No record arrived a window past it, *n + 1*
    windows after the loss with *n* on the list, or at once with nobody on it, so this
    instance continues as an explicit local fork. In a session that does not migrate nothing
@@ -1096,8 +1096,8 @@ crosses at its holder's word, and a receiver a playout behind its relay may hold
 crossing unapplied when the record reaches it. The host produces the
 predecessor's departure as the ordinary crossing, because it may, and the place
 waits as a Wraith (§5.4). A convergence floor (`NetworkSuccessionTicks`) after its
-group resumes, every independent participant that reported no membership at its
-term departs the same way, its bots with it: a survivor that followed another host,
+group resumes, every independent participant that reported no membership in its
+group departs the same way, its bots with it: a survivor that followed another host,
 or forked. The floor comes after play resumes rather than at once, so a survivor
 still arriving through a relay hop is not sent away. One whose report reaches the host
 once its departure crossed, the floor's or the one its lost link crossed, is given

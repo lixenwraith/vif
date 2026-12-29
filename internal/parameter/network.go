@@ -381,7 +381,7 @@ const (
 	// closed as lost. The far end answers each probe on receipt, off its tick, so a live
 	// link is never this quiet, a paused or stalled run's included, but a dropped network's
 	// or a sleeping machine's is. A guest gives its authority's epochs, and its relay's own
-	// tick, as long over a link that answers (Authority.watchStall).
+	// tick, as long over a link that answers (Authority.watchStall), unless it stands.
 	NetworkLinkDeadAfter = 5 * time.Second
 
 	// SnapshotFloorGraceTicks is how far past the floor a receiver waits before

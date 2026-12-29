@@ -3133,12 +3133,11 @@ func TestALinkLetGoIsNoWayUp(t *testing.T) {
 	}
 }
 
-// TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt: a held session stands at one tick
-// with crossings still due after it, which a joiner given that world never heard.
-// They go to it as the committed epochs they went out in and when each was, what a relay
-// past that tick has applied since among them; an own crossing not yet sent or committed
-// comes in its own epoch's copy, whole where that epoch was made with nobody behind the relay,
-// and a void one applies nothing.
+// TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt: a held session stands at one tick with
+// crossings still due after it, which go to a joiner given that world as the committed epochs
+// they went out in and when each was, what a relay past that tick applied since among them. An
+// own crossing not yet sent or committed comes in its own epoch's copy, whole where nobody was
+// behind the relay as it made it, and a void one applies nothing.
 func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
