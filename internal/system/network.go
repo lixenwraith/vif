@@ -1558,6 +1558,9 @@ func (s *NetworkSystem) schedule(ev event.GameEvent) {
 	switch p := ev.Payload.(type) {
 	case *event.ParticipantJoinedPayload:
 		s.heard(p.Participant)
+		if id := int(p.Participant); id >= 0 && id < len(s.lost) && !s.lost[id].how.Dismissed {
+			s.lost[id] = lostChange{} // it stands for a departure the new game kept (keepLost)
+		}
 	case *event.ParticipantDepartedPayload:
 		s.heard(p.Participant)
 	}
