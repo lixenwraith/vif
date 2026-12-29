@@ -736,6 +736,7 @@ func (survivor) LocalKey() network.Key              { return network.Key{} }
 func (survivor) LocalParticipant() uint32           { return 3 }
 func (survivor) Position() event.Stamp              { return event.Stamp{} }
 func (survivor) WorldRoster() []network.RosterEntry { return nil }
+func (survivor) Arriving() []network.RosterEntry    { return nil }
 func (survivor) Heard(uint32) uint64                { return 0 }
 func (survivor) Redials() bool                      { return true }
 func (survivor) Redial(link.PeerID) bool            { return true }

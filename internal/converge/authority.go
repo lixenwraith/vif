@@ -1036,10 +1036,8 @@ func (u *Authority) report(rep network.AuthorityReport) {
 // keyOf is the roster's key for one participant, or that of one whose arrival has yet to
 // apply here, as behind a handoff, which speaks meanwhile; "" for any other.
 func (u *Authority) keyOf(id link.PeerID) string {
-	if key := rosterKey(u.currentRoster(), id); key != "" {
-		return key
-	}
-	return rosterKey(u.inst.Arriving(), id)
+	arriving := u.inst.Arriving() // ahead of the cursors, to which a tick between the two moves one
+	return cmp.Or(rosterKey(u.currentRoster(), id), rosterKey(arriving, id))
 }
 
 // currentRoster is the closed roster as the world holds it rather than as the offer
@@ -1055,6 +1053,17 @@ func (u *Authority) currentRoster() []network.RosterEntry {
 		u.mu.Unlock()
 	}
 	return out
+}
+
+// walkRoster is currentRoster as a walk and a record are read by: one away whose return the
+// lost authority crossed, still to apply here, is here.
+func (u *Authority) walkRoster() []network.RosterEntry {
+	arriving := u.inst.Arriving() // ahead of the cursors, as keyOf has it
+	roster := u.currentRoster()
+	for i := range roster {
+		roster[i].Away = roster[i].Away && !slices.ContainsFunc(arriving, func(p network.RosterEntry) bool { return p.ID == roster[i].ID })
+	}
+	return roster
 }
 
 // recordReport notes one report, reporting whether it was new. The set is what ends
@@ -1182,7 +1191,7 @@ func (u *Authority) turnsLocked(now time.Time) int {
 // to walk to. A redial nothing ended runs its window (redialWindowLocked), and a
 // follower waits on its relay for NetworkFollowWindow, or until that relay's link goes.
 func (u *Authority) driveWalk(now time.Time) {
-	roster := u.currentRoster()
+	roster := u.walkRoster()
 	u.mu.Lock()
 	relay, following, lost, since, listed := u.relay, u.following, u.lost, now.Sub(u.opened), now.Sub(u.listed)
 	u.mu.Unlock()
@@ -1310,7 +1319,7 @@ func (u *Authority) driveCutOff(cut bool, now time.Time) {
 	if opened {
 		u.redialRelay(relay)
 	}
-	turns := len(network.SuccessionCandidates(u.currentRoster(), holder, chain)) + 1
+	turns := len(network.SuccessionCandidates(u.walkRoster(), holder, chain)) + 1
 	if now.Sub(since) >= time.Duration(turns)*parameter.NetworkSuccessionWindow {
 		u.giveUp("no participant carries this instance to its authority")
 	}
@@ -1415,7 +1424,7 @@ func (u *Authority) restartRun(tick uint64) {
 // turn passes with no baseline to author from, once its player lets no session move here
 // (Instance.TakesOver), and while its cursor is still the run's it took its place from.
 func (u *Authority) trySucceed(now time.Time) {
-	roster := u.currentRoster()
+	roster := u.walkRoster()
 	u.mu.Lock()
 	if u.contested == 0 || u.published || u.local == 0 {
 		u.mu.Unlock()
@@ -1521,10 +1530,7 @@ func (u *Authority) giveUp(why string) {
 //
 // from is the link the record arrived on, or zero when this instance produced it.
 func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
-	roster, back := u.currentRoster(), rosterKey(u.inst.Arriving(), rec.Authority) != ""
-	for i := range roster { // one whose return applies behind this record is away no more
-		roster[i].Away = roster[i].Away && (roster[i].ID != rec.Authority || !back)
-	}
+	roster := u.walkRoster()
 	direct, heeded := from == 0 || u.linked(rec.Authority), from == 0 || u.heeds(from)
 	u.mu.Lock()
 	// The conflict check comes first, and the order is the invariant rather than a
@@ -1720,7 +1726,7 @@ func (u *Authority) reachedHost(host link.PeerID) {
 // successor is the first candidate this instance would walk to if the authority
 // went now, exposed so a survivor holds a link to it before it needs one.
 func (u *Authority) successor() (link.PeerID, bool) {
-	roster := u.currentRoster()
+	roster := u.walkRoster()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	list := network.SuccessionCandidates(roster, u.holder, u.chain)
@@ -1735,7 +1741,7 @@ func (u *Authority) successor() (link.PeerID, bool) {
 // carries it, once its redial of the relay it lost ends. Never itself, and nobody
 // once it goes on alone.
 func (u *Authority) walkTargets(now time.Time) []link.PeerID {
-	roster := u.currentRoster()
+	roster := u.walkRoster()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.fork || u.contested == 0 && u.cutRedialOpenLocked(u.relay, now) {

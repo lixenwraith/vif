@@ -50,7 +50,9 @@ func (m *Membership) TakesOver() bool {
 }
 
 func (m *Membership) Arriving() (in []network.RosterEntry) {
-	m.world.RunSafe(func() { in = m.withArrivingLocked(nil) })
+	m.links(func(l relayLinks) {
+		in = slices.DeleteFunc(m.withArrivingLocked(nil), func(p network.RosterEntry) bool { return l.Gone(uint32(p.ID)) })
+	})
 	return in
 }
 

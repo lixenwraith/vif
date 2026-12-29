@@ -1446,9 +1446,9 @@ func TestTheHostResumesOnceItsGroupIsIn(t *testing.T) {
 	}
 }
 
-// TestANextHostOnItsWayBackIsFollowed: a survivor that holds its next host away follows that
-// one's record where the arrival that brought it back, the lost authority's last word, is
-// still to apply here, and refuses it where nothing says it came back.
+// TestANextHostOnItsWayBackIsFollowed: a survivor that holds its next host away gives it its
+// turn, dials it and follows its record where the arrival that brought it back, the lost
+// authority's last word, is still to apply here, and none of it where nothing says so.
 func TestANextHostOnItsWayBackIsFollowed(t *testing.T) {
 	t.Parallel()
 	const next = 4
@@ -1462,6 +1462,9 @@ func TestANextHostOnItsWayBackIsFollowed(t *testing.T) {
 			r.world.arriving = roster(5)[next-1:]
 		}
 		r.u.beginSuccession(1)
+		if first := r.u.walkTargets(time.Now()); slices.Contains(first, next) != back {
+			t.Errorf("its return scheduled here %t, a survivor walks to %v; want its next host dialed %t", back, first, back)
+		}
 		r.u.Receive(uint8(network.MsgAuthorityHandoff), next, handoff(rec))
 		if got := r.u.Holder() == next; got != back {
 			t.Errorf("its return scheduled here %t, a next host held away is followed %t", back, got)
