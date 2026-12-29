@@ -151,6 +151,8 @@ func (s *stub) TakesOver() bool { return !s.declines }
 
 func (s *stub) Superseding() bool { return s.waits }
 
+func (s *stub) Arriving() []network.RosterEntry { return nil }
+
 func (s *stub) WorldRoster() []network.RosterEntry {
 	s.mu.Lock()
 	defer s.mu.Unlock()

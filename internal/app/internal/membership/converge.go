@@ -49,6 +49,11 @@ func (m *Membership) TakesOver() bool {
 	return pinned || m.ctx.Takeover.Load()
 }
 
+func (m *Membership) Arriving() (in []network.RosterEntry) {
+	m.world.RunSafe(func() { in = m.withArrivingLocked(nil) })
+	return in
+}
+
 // WorldRoster reads the roster off the cursors rather than off the lobby the offer
 // described: arrivals and departures are barrier-bound crossings, so this is the
 // same list on every instance.

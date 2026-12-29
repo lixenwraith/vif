@@ -45,6 +45,10 @@ type Instance interface {
 	// them, which the record this instance authors carries to its successors.
 	KeepOut() []string
 
+	// Arriving is each participant whose arrival is scheduled here and has yet to bring it a
+	// cursor, in the place it takes.
+	Arriving() []network.RosterEntry
+
 	// WorldRoster is the roster as the cursors hold it: the same list on every
 	// instance, because arrivals and departures are barrier-bound crossings. Empty
 	// before the cursors exist, which is what makes the offer the fallback.

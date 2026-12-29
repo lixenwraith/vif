@@ -1010,13 +1010,17 @@ func TestMembershipIsByteIdenticalAcrossAHandoff(t *testing.T) {
 // identity and slot at the successor, whose record is read off the cursors and names nobody
 // there: still scheduled, it applies behind the handoff into a place no newcomer was given,
 // under its own key; named by the chain alone, as one only another survivor heard, its
-// identity is given to nobody until a floor after play resumed, and then to the next.
+// identity is given to nobody until a floor after play resumed, and then to the next. One
+// whose run reported to that host before its arrival applied stays in past the floor, and one
+// that said nothing waits as a Wraith.
 func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		chain []link.PeerID
 		slot  uint8 // the first newcomer's
-	}{"scheduled": {[]link.PeerID{2, 3}, 4}, "named by the chain": {[]link.PeerID{2, 3, 4}, 3}} {
+		heard bool
+	}{"scheduled": {chain: []link.PeerID{2, 3}, slot: 4}, "scheduled, and heard": {chain: []link.PeerID{2, 3}, slot: 4, heard: true},
+		"named by the chain": {chain: []link.PeerID{2, 3, 4}, slot: 3}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			apps := meshSession(t, 0x5EEDBEEF, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}}, tc.chain...)
@@ -1026,7 +1030,8 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 				next.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 20})
 			})
 			primeRetention(t, apps)
-			came := network.RosterEntry{ID: 4, Slot: 3, Key: network.NewKey().ID()}
+			key := network.NewKey()
+			came := network.RosterEntry{ID: 4, Slot: 3, Key: key.ID()}
 			if scheduled {
 				host.World().RunSafe(func() {
 					host.World().PushEventFull(event.EventParticipantJoined, &event.ParticipantJoinedPayload{
@@ -1035,6 +1040,11 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 				host.Tick(1)
 			}
 			closeParticipant(host)
+			if tc.heard {
+				settleAuthority(t, apps[1:], func() bool { return next.authority.State().Authoring() })
+				said, _ := network.EncodeAuthorityReport(network.AuthorityReport{Term: network.FirstTerm + 1, From: came.ID, Host: 2}.Sign(key))
+				next.authority.Receive(uint8(network.MsgAuthorityReport), uint32(came.ID), said)
+			}
 			if !settleAuthority(t, apps[1:], func() bool { return next.authority.State().Authoring() && !next.Context().TimeCtl.Held() }) {
 				t.Fatalf("participant 2 took no session over: %+v", authorityOf(next))
 			}
@@ -1057,6 +1067,9 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 			}
 			held, _ := offer.Entry(came.ID)
 			i := slices.IndexFunc(next.membership.WorldRoster(), func(p network.RosterEntry) bool { return p.ID == came.ID && p.Key == came.Key })
+			if away := held.Away; away == tc.heard {
+				t.Fatalf("past the floor the arrival's place waits %t, its run heard %t", away, tc.heard)
+			}
 			if held.Away = false; held != came || i < 0 {
 				t.Fatalf("the arrival applied as %+v, its place offered as %+v; want %+v", next.membership.WorldRoster(), held, came)
 			}

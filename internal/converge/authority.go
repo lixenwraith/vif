@@ -1032,14 +1032,13 @@ func (u *Authority) report(rep network.AuthorityReport) {
 	u.flood(network.MsgAuthorityReport, 0, body)
 }
 
-// keyOf is the roster's key for one participant, "" for one the roster does not hold.
+// keyOf is the roster's key for one participant, or that of one whose arrival has yet to
+// apply here, as behind a handoff, which speaks meanwhile; "" for any other.
 func (u *Authority) keyOf(id link.PeerID) string {
-	for _, p := range u.currentRoster() {
-		if p.ID == id {
-			return p.Key
-		}
+	if key := rosterKey(u.currentRoster(), id); key != "" {
+		return key
 	}
-	return ""
+	return rosterKey(u.inst.Arriving(), id)
 }
 
 // currentRoster is the closed roster as the world holds it rather than as the offer
