@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/bot"
@@ -2240,6 +2241,72 @@ func TestAPersonRedialsItsRelayWhenTheLinkDrops(t *testing.T) {
 		t.Fatalf("the person was not admitted back into its own place through its relay: %+v", req)
 	}
 	req.Dialed.Abandon(errors.New("the test is over"))
+}
+
+// playThrough plays cfg as Run does, each run that replaces another included, until the
+// test ends.
+func playThrough(t *testing.T, cfg Config) {
+	t.Helper()
+	screen := &awayScreen{framePresentation: framePresentation{w: 60, h: 24}, events: make(chan terminal.Event, 1)}
+	cfg.Mode, cfg.Resources, cfg.Seed, cfg.AudioBackend, cfg.Play = ModePlay, resource.Options{Embedded: true}, fixtureSeed, "null", paths.DefaultPlay()
+	cfg.Play.Wait = false
+	run := runConfig{Config: cfg, host: Host{Presentation: screen}}
+	run.wiring.membership.Places = membership.NewPlaceKeeper(&keptPlaces{})
+	ended := make(chan error, 1)
+	go func() {
+		next, err := runScenario(run, false)
+		for err == nil && next != nil {
+			run, _ = run.restarted(next)
+			next, err = runScenario(run, next.Rejoin)
+		}
+		ended <- err
+	}()
+	t.Cleanup(func() {
+		screen.events <- terminal.Event{Type: terminal.EventClosed}
+		if err := <-ended; err != nil {
+			t.Errorf("a player's run ended on %v", err)
+		}
+	})
+}
+
+// TestARelaysOwnBlipCostsNobodyBehindItTheSession: a relay whose own link to a living host
+// dropped comes back on another run, which closes its links and serves the same door. The
+// person behind it redials that door into the place it had, whether the session migrates or
+// not, and its host, which has yet to miss it, gives that place up on its key.
+func TestARelaysOwnBlipCostsNobodyBehindItTheSession(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines, the hosts at real time.
+	const relaySlot, personSlot = 2, 3 // behind the host and its bot
+	var hosts []*App
+	for _, migrate := range []bool{false, true} {
+		addr, door := freeAddress(t), freeAddress(t)
+		host, _ := driveBot(t, Config{Membership: Membership{HostAddress: addr, Migrate: migrate, Bots: []string{"default"}}}, "default", nil)
+		waitForCursors(t, host, 2)
+		playThrough(t, Config{Membership: Membership{JoinAddress: addr, RelayAddress: door}})
+		waitListening(t, door)
+		playThrough(t, Config{Membership: Membership{JoinAddress: door}})
+		waitForCursors(t, host, 4)
+		hosts = append(hosts, host)
+	}
+	for _, host := range hosts {
+		roster := host.instance().WorldRoster()
+		if i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.Slot == relaySlot }); i < 0 || !portOf(t, host).Disconnect(uint32(roster[i].ID)) {
+			t.Fatalf("no relay's link to drop at the host of %+v", roster)
+		}
+	}
+	gone := make([]bool, len(hosts))
+	waitUntil(t, func() bool {
+		back := true
+		for i, host := range hosts {
+			gone[i] = gone[i] || wraithIn(host, personSlot)
+			back = back && gone[i] && !wraithIn(host, relaySlot) && !wraithIn(host, personSlot)
+		}
+		return back
+	}, "each relay back in its place and the person behind it, given up and taken back")
+	for _, host := range hosts {
+		if links := portOf(t, host).PeerCount(); links != 2 {
+			t.Fatalf("back in their places over %d links to the host; want its bot's and the relay's, the person behind that", links)
+		}
+	}
 }
 
 // TestAForkWithNoLoopTakesNobodyBackAtItsDoor: a script's run whose pinned host leaves

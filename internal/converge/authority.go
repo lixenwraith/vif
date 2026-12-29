@@ -125,8 +125,8 @@ type Authority struct {
 	// The succession in progress, if any. contested is the term the lost authority held, zero
 	// with no walk open; lost is that authority, opened when this instance saw it go, or heard
 	// it last while it stood, lostNews and lostIndex its news and the last index by then.
-	// walkFrom is when the walk began, zero while it waits on the redial (redialing) or for
-	// more of that one's word (regain), listed when it last took a newer list (driveWalk).
+	// walkFrom is when the walk began, zero while it waits on the redial (redialing), its relay
+	// (following) or more of that one's word (regain), listed when it last took a newer list (driveWalk).
 	contested network.AuthorityTerm
 	lost      link.PeerID
 	lostNews  silenceWatch
@@ -137,10 +137,11 @@ type Authority struct {
 	published bool
 	listed    time.Time // [wall]
 
-	// following marks a person a relay carries in a pinned session whose host went:
-	// it holds its walk open while that relay redials the host and forks, keeping
-	// it, then redials the relay as one cut off from it does, and gives the session
-	// up only once that ends (driveWalk, endFollow, followGone).
+	// following marks a person a relay carries whose host went: its walk waits on that
+	// relay, which redials the host, then redials the relay's door as its link goes, and
+	// takes a turn or gives the session up behind that (driveWalk). The walk stays open for a
+	// record meanwhile (driveFollow), but in a pinned session, where none may come and the
+	// relay forks keeping it, that redial is a cut-off one's (endFollow, followGone).
 	following bool
 
 	// reports is each notice and membership report read of the authority of term
@@ -160,8 +161,9 @@ type Authority struct {
 	said               event.Stamp
 
 	// cutSince is when this instance lost every path to its authority, zero while it
-	// has one, cutLinked that the relay it had one through is linked yet, let go, and
-	// cutRedialing that it redials that relay, its walk waiting; see driveCutOff.
+	// has one, or a follower its relay's link; cutLinked that the relay it had one through
+	// is linked yet, let go, and cutRedialing that it redials that relay, its walk waiting;
+	// see driveCutOff and driveFollow.
 	cutSince     time.Time // [wall]
 	cutLinked    bool
 	cutRedialing bool
@@ -836,15 +838,15 @@ func (u *Authority) peerLost(id uint32) {
 
 // beginSuccession opens the walk down the candidates for the authority that went and
 // floods this survivor's notice. One with a link of its own to that authority
-// redials it first, and its walk begins when the redial ends; any other walks at
-// once, but a person a relay carries in a pinned session waits on that relay
-// (following), or redials it at once if it has gone already (followGone).
+// redials it first, and its walk begins when the redial ends; a person a relay carries
+// waits on that relay (following), or, in a pinned session, redials it at once if it has
+// gone already (followGone); any other walks at once.
 func (u *Authority) beginSuccession(lost link.PeerID) {
 	redials := u.inst.Redials() // asked off the lock, as linked is
 	u.mu.Lock()
-	relay, follows := u.relay, u.fixed && !u.direct && u.relay != 0 && redials
+	relay, follows, pinned := u.relay, !u.direct && u.relay != 0 && redials, u.fixed
 	u.mu.Unlock()
-	if follows && !u.linked(relay) {
+	if follows && pinned && !u.linked(relay) {
 		u.followGone(lost)
 		return
 	}
@@ -881,7 +883,7 @@ func (u *Authority) beginSuccession(lost link.PeerID) {
 	u.lostNews, u.lostIndex = news, index
 	u.mu.Unlock()
 	u.statMigrating.Store(!fixed) // a pinned session reads Host lost while it redials
-	if following {
+	if following && fixed {
 		// As a survivor reads the loss its own link saw (NetworkSystem.reportDisconnect).
 		u.statHostLost.Store(true)
 	}
@@ -943,13 +945,15 @@ func (u *Authority) Redialing(lost link.PeerID) bool {
 
 // RedialAdmitted reports whether the run may go back to lost through the dial that
 // authority admitted, or a candidate relaying for it did: it may while the walk for
-// lost is open, having followed nobody else. On true this instance takes no turn and
-// follows no record: the run it is replaced by is in its place.
+// lost is open, having followed nobody else, or the one lost's relay's word opened. On true
+// this instance takes no turn and follows no record: the run it is replaced by is in its
+// place.
 func (u *Authority) RedialAdmitted(lost link.PeerID) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	now := time.Now() // [wall]
-	if !u.walkOpenLocked(lost) && !u.cutRedialOpenLocked(lost, now) {
+	now := time.Now()                                              // [wall]
+	followed := u.contested != 0 && u.following && u.relay == lost // past the redial's window too
+	if !u.walkOpenLocked(lost) && !followed && !u.cutRedialOpenLocked(lost, now) {
 		return false
 	}
 	u.contested, u.redialing, u.cutRedialing, u.fork = 0, false, false, true
@@ -1136,6 +1140,9 @@ func (u *Authority) drive() {
 	// work runs on the same loop and for the same reason: it is between two ticks,
 	// on every instance, whichever half of the protocol it is.
 	u.driveCutOff(cut, now)
+	if contested != 0 {
+		u.driveFollow(now)
+	}
 	u.reach.drive(contested != 0 || cut)
 	u.driveEviction(now)
 	u.driveIngress(now)
@@ -1189,15 +1196,17 @@ func (u *Authority) turnsLocked(now time.Time) int {
 // driveWalk takes this instance's turn on the list when it comes, and gives the
 // session up past the last one, or at once in a pinned session, which has nobody
 // to walk to. A redial nothing ended runs its window (redialWindowLocked), and a
-// follower waits on its relay for NetworkFollowWindow, or until that relay's link goes.
+// follower waits on its relay for as long as a turn waits, or for NetworkFollowWindow where
+// nobody's follows, then on that relay's door for a window from its link's end (driveFollow).
 func (u *Authority) driveWalk(now time.Time) {
 	roster := u.walkRoster()
 	u.mu.Lock()
-	relay, following, lost, since, listed := u.relay, u.following, u.lost, now.Sub(u.opened), now.Sub(u.listed)
+	relay, following, pinned, lost, since, listed := u.relay, u.following, u.fixed, u.lost, now.Sub(u.opened), now.Sub(u.listed)
 	u.mu.Unlock()
 	// Read on every pass, not at the loss: the notice that opened the walk and the
 	// relay's link going reach this instance in either order.
-	if following && !u.linked(relay) {
+	gone := following && !u.linked(relay)
+	if gone && pinned {
 		u.endFollow()
 		return
 	}
@@ -1212,17 +1221,22 @@ func (u *Authority) driveWalk(now time.Time) {
 		return
 	}
 	u.mu.Lock()
-	wait := u.redialWindowLocked()
-	if u.following {
+	list := network.SuccessionCandidates(roster, u.lost, u.chain)
+	wait, walked := u.redialWindowLocked(), now.Sub(u.opened)
+	if u.following && (u.fixed || len(list) == 0) {
 		wait = parameter.NetworkFollowWindow
 	}
-	if u.walkFrom.IsZero() && now.Sub(u.opened) >= wait {
-		u.walkFrom = u.opened.Add(wait)
+	door := u.cutRedialOpenLocked(relay, now)
+	if k := slices.Index(list, u.local) + 1; k != 0 { // its record is to reach the next one ahead of that one's turn
+		door = door && walked < time.Duration(k+1)*parameter.NetworkSuccessionWindow-parameter.NetworkRejoinPassInterval
+	}
+	if u.walkFrom.IsZero() && !door && (gone || walked >= wait) {
+		u.walkFrom = now
 	}
 	contested, fixed, turns := u.contested, u.fixed, u.turnsLocked(now)
-	past := turns > len(network.SuccessionCandidates(roster, u.lost, u.chain))
+	past := turns > len(list)
 	u.mu.Unlock()
-	if turns == 0 {
+	if turns == 0 || door {
 		return
 	}
 	if !fixed {
@@ -1238,6 +1252,24 @@ func (u *Authority) driveWalk(now time.Time) {
 	case past && listed >= parameter.NetworkSuccessionWindow+parameter.NetworkRejoinPassInterval:
 		u.giveUp("no candidate's record arrived") // whoever sent a shorter list may have just lost the host
 	}
+}
+
+// driveFollow has a follower redial its relay's door, in a session that migrates, once that
+// one's link goes: a relay its host took back is another run there. The walk waits a window
+// for it, or to a pass short of the turn past its own (driveWalk), and one alone however
+// often such a link comes and goes. No peer link to that relay is dialed meanwhile
+// (walkTargets), which would hold the identity its door gives back.
+func (u *Authority) driveFollow(now time.Time) {
+	u.mu.Lock()
+	relay, due := u.relay, u.following && !u.fixed && u.cutSince.IsZero()
+	u.mu.Unlock()
+	if !due || u.linked(relay) {
+		return
+	}
+	u.mu.Lock()
+	u.cutSince = now
+	u.mu.Unlock()
+	u.redialRelay(relay)
 }
 
 // regain ends the walk of a survivor on the word alone of the authority it lost, its hold or an
@@ -1265,6 +1297,7 @@ func (u *Authority) regain(now time.Time) bool {
 	term := u.contested
 	u.contested, u.lost, u.walkFrom = 0, 0, time.Time{}
 	u.redialing, u.published, u.following = false, false, false
+	u.cutSince, u.cutRedialing = time.Time{}, false
 	if linked {
 		u.direct, u.relay = true, 0
 	}
@@ -1297,7 +1330,7 @@ func (u *Authority) holdsSince() bool {
 func (u *Authority) driveCutOff(cut bool, now time.Time) {
 	u.mu.Lock()
 	relay := u.relay
-	if !cut {
+	if !cut && (u.contested == 0 || !u.following || u.fixed) { // a follower's walk keeps its own (driveFollow)
 		u.cutSince, u.cutRedialing = time.Time{}, false
 	}
 	// One that follows its relay heard its host go, and a fork goes on as what it lost.
@@ -1345,10 +1378,10 @@ func (u *Authority) redialRelay(relay link.PeerID) {
 	u.log.Warn("session", "msg", "path to the authority lost", "relay", uint64(relay), "redial", redial)
 }
 
-// cutRedialOpenLocked is the cut-off redial of lost at now, which its window ends.
-// Caller holds mu.
+// cutRedialOpenLocked is the redial at now of lost, the relay whose link went, which its
+// window ends. Caller holds mu.
 func (u *Authority) cutRedialOpenLocked(lost link.PeerID, now time.Time) bool {
-	return u.contested == 0 && u.cutRedialing && u.relay == lost && !u.cutSince.IsZero() &&
+	return u.cutRedialing && u.relay == lost && !u.cutSince.IsZero() &&
 		now.Sub(u.cutSince) < parameter.NetworkSuccessionWindow
 }
 
@@ -1598,6 +1631,7 @@ func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
 		maps.DeleteFunc(u.reports, func(k reportKey, _ struct{}) bool { return k.term < held })
 	}
 	u.contested, u.published, u.redialing, u.following = 0, false, false, false
+	u.cutSince, u.cutRedialing = time.Time{}, false
 	u.walkFrom, u.direct, u.relay = time.Time{}, direct, 0
 	if !direct {
 		u.relay = link.PeerID(from)
@@ -1738,20 +1772,21 @@ func (u *Authority) successor() (link.PeerID, bool) {
 
 // walkTargets is whom this instance dials: during a walk each candidate whose turn
 // has begun, the first while it redials; cut off, every candidate, for one that
-// carries it, once its redial of the relay it lost ends. Never itself, and nobody
-// once it goes on alone.
+// carries it, once its redial of the relay it lost ends. Never itself, a relay it
+// redials at its door, nor anybody once it goes on alone.
 func (u *Authority) walkTargets(now time.Time) []link.PeerID {
 	roster := u.walkRoster()
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.fork || u.contested == 0 && u.cutRedialOpenLocked(u.relay, now) {
+	redials := u.cutRedialOpenLocked(u.relay, now)
+	if u.fork || u.contested == 0 && redials {
 		return nil
 	}
 	list := network.SuccessionCandidates(roster, u.holder, u.chain)
 	if u.contested != 0 {
 		list = list[:min(max(u.turnsLocked(now), 1), len(list))]
 	}
-	return slices.DeleteFunc(list, func(id link.PeerID) bool { return id == u.local })
+	return slices.DeleteFunc(list, func(id link.PeerID) bool { return id == u.local || redials && id == u.relay })
 }
 
 // appendChain adds one participant that declared a port, which only the

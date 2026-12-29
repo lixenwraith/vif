@@ -929,7 +929,7 @@ Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only w
 its turn comes: the first's as its walk begins, the *k*-th's *k* windows
 (`parameter.NetworkSuccessionWindow`, 5 s on the wall clock, since the session stands
 frozen) after the loss, whoever counts, since the first may wait out a redial of the lost
-host that one a relay carries, or a run that redials nothing, never makes
+host, or of its relay's door, that a run that redials nothing never makes
 (`Authority.turnsLocked`). A receiver refuses a
 record whose authority is not the candidate for that term on a list it reads for itself,
 so two hosts that walked one list never share a term: its own chain, and what
@@ -984,17 +984,21 @@ The procedure on each survivor is:
    it plays on, predicting alone, and says so (`Membership.freeze`), so a game whose
    server ended goes on without a hitch and one whose link is gone a while is not
    stopped for it; the run admitted back takes its place, the host's world with it, and
-   what it played alone meanwhile is the fork's or nobody's. One a relay carries waits
-   on that relay, standing still. A survivor that reached its host through another
-   participant walks at once, but for a person in play a relay carries in a session
-   that does not migrate: that relay redials the host and then forks keeping the
-   person's place (§5.5), so the person waits on it, frozen, while its link to the
-   relay stands, up to `NetworkFollowWindow` (two windows), and once that link goes it
-   redials the relay at the door it joined it at, as a person cut off from its relay
-   does (below), and goes on in the session the relay opened (`Authority.following`,
-   `Authority.endFollow`). The link's going and the notice may reach it in either
-   order, and the notice again later; a bot and a script's run fork with the relay. The
-   place is the dial's to prove while the redial and the walk last, and the run is its
+   what it played alone meanwhile is the fork's or nobody's. A person in play a relay
+   carries waits on that relay, frozen (`Authority.following`): it redials the host, and
+   taken back plays on as another run, which closes the links of the one before it and
+   serves the same door. Once its link to the relay goes the person redials the relay at
+   the door it joined it at, for a window, as a person cut off from its relay does
+   (below), and the host gives its place up on its key (§5.4). Where the session
+   migrates the walk stays open meanwhile: it follows a record that comes, and takes a turn
+   of its own or gives up only once the wait, a window while the relay stays linked, and
+   that redial are over (`Authority.driveFollow`), or for a turn a pass short of the next
+   candidate's, for its record to reach that one first. Where nobody's turn follows, no guest
+   taking over or the session pinned, the wait is `NetworkFollowWindow` (two windows), and
+   in a pinned one that relay's fork keeps the person's place (§5.5), who goes on in the
+   session it opened (`Authority.endFollow`). The link's going and the notice may reach it
+   in either order, and the notice again later; a bot and a script's run wait on no relay.
+   The place is the dial's to prove while the redial and the walk last, and the run is its
    participant throughout: its key signs its notices, its links and, its turn come, the
    record it takes the term with (`Membership.LocalKey`, which answers through the
    loan, `Membership.lent`, while the run's own place is nil: what signs for the run
@@ -1048,8 +1052,8 @@ The procedure on each survivor is:
    its relay carries once `NetworkFollowWindow` passes with that relay linked, or as a
    person cut off from its relay does once that relay has gone (step 2); only that
    wait on a relay freezes it, a redial of its host being played through. A migrate
-   session none of whose guests takes
-   over has no candidate, and each survivor forks as its walk opens.
+   session none of whose guests takes over has no candidate, and each survivor forks as
+   its walk opens, or as the wait and the redial of step 2 end.
 
 Retention *ordering* is deliberately not an eligibility test: the list decides who
 is next, and a host a cadence behind a peer costs that peer one correction.

@@ -1485,20 +1485,6 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
-### Take a relayed person back where its relay's own link blips
-
-- Priority: P2
-- Status: needs decision
-- Affected files: `internal/converge/authority.go` (`beginSuccession`, `drive`, `driveWalk`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-In a session that migrates, a person behind a relay walks at once on that relay's word that
-the host went. Where the host lives and the relay is admitted back, the relay's next run
-closes the link and serves the same door, which the walk never dials: the person goes on
-alone, at once with no candidate, or takes a turn of its own (read, not run). A pinned
-session waits on the relay, then redials its door (`following`). To decide: whether a
-migrating one redials that door too before its walk gives up or takes a turn.
-
 ### Do a roster change's whole part where a world is past it
 
 - Priority: P3
@@ -2182,8 +2168,6 @@ of these still goes on alone:
 - those behind a relay that takes longer than a succession window to come back to its own
   relay, or that redials a host gone silent for the away window, while they wait two
   succession windows;
-- a person whose relay is taken back by a host that stalled rather than went, and that
-  still holds the person's place as linked;
 - a person behind another's door whose process starts again as the relay ahead forks, that
   door naming the new session;
 - a person the relay admitted whose arrival had not applied there as it forked, who has no
