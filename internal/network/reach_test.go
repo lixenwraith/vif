@@ -117,8 +117,9 @@ func TestAnAddressIsNotRosterIdentity(t *testing.T) {
 
 // TestWhoIsAwayIsTheRecordsWord: a record of one away at its author alone, or its receiver
 // alone, is taken, once everyone the receiver's chain and the record's roster put ahead of
-// its author has had a turn, or the author's chain alone does. One is refused by whom the
-// receiver holds away, and with any player in another's place or under another key.
+// its author has had a turn, or the author's chain alone does, and so is one of a place that
+// waits at one of them and is gone for good at the other. One is refused by whom the receiver
+// holds away, and with any player in another's place or under another key.
 func TestWhoIsAwayIsTheRecordsWord(t *testing.T) {
 	const crossed, author, last = 2, 3, 4
 	chain := SuccessionChain{{ID: crossed, Addr: "10.0.0.2:7777"}, {ID: author, Addr: "10.0.0.3:7777"}, {ID: last, Addr: "10.0.0.4:7777"}}
@@ -159,6 +160,8 @@ func TestWhoIsAwayIsTheRecordsWord(t *testing.T) {
 		"of a player it holds for a bot":                    {with(func(e *RosterEntry) { e.Holder = author }), here, FirstTerm + 2, false},
 		"of a player it holds for another's run":            {with(func(e *RosterEntry) { e.Bot = true }), here, FirstTerm + 2, false},
 		"of a player fewer":                                 {here[:last-1], here, FirstTerm + 2, false},
+		"of one away at its receiver, dismissed since":      {here[:last-1], without(last), FirstTerm + 2, true},
+		"of one away at its author, dismissed since":        {without(last), here[:last-1], FirstTerm + 2, true},
 	} {
 		of := func(roster []RosterEntry) (out SuccessionChain) { // as each departure leaves it
 			out = chain

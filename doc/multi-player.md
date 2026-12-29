@@ -1100,26 +1100,28 @@ refuses a higher term met later, because partition merging is not implemented.
 
 A handoff preserves every surviving player's place exactly: identity, slot, key and
 name. Who of them is away is the record's word, since each end holds what it applied of
-the lost authority's crossings, and one cut off or a playout behind lacks the last. The
-lost predecessor may differ when its departure straddles the handoff, and any bot may: a
-seat crosses at its holder's word, and a receiver a playout behind its relay may hold
-that crossing unapplied when the record reaches it. The host produces the predecessor's
-departure as the ordinary crossing, because it may, and the place waits as a Wraith
-(§5.4); a dedicated host, which has no place to wait in, leaves for good with its bots.
-A convergence floor (`NetworkSuccessionTicks`) after its group resumes, every
-independent participant that reported no membership in its group departs the same way,
-its bots with it: a survivor that followed another host, or forked, and so does a bot
-that reported none beside a holder that did, one that ended with nobody to cross it out.
-Whoever the host itself seated or gave a place back since is of its group and reports
-nothing (`Authority.NoteJoined`). The floor comes after play resumes rather than at
-once, so a survivor still arriving through a relay hop is not sent away. One whose
-report reaches the host once its departure crossed, the floor's or the one its lost link
-crossed, is given its place back over a link that stands, with the bots that departure
-took, as a key's return gives one, and its entry in the chain, which goes at everyone
-with that departure (`Authority.takeBack`, `Instance.CrossReturn`): the floor is the
-deadline for the report, not for the survivor. Its arrival stands behind a departure
-still to apply, which then closes no link of its (§5.4), and its cursor stands
-everywhere, on its own run too, as the session last committed it.
+the lost authority's crossings, and one cut off or a playout behind lacks the last: a
+place that waits at one end and is dismissed at the other is no surviving player, and a
+next host held away whose return is still to apply is here. The lost predecessor may
+differ when its departure straddles the handoff, and any bot may: a seat crosses at its
+holder's word, and a receiver a playout behind its relay may hold that crossing
+unapplied when the record reaches it. The host produces the predecessor's departure as
+the ordinary crossing, because it may, and the place waits as a Wraith (§5.4); a
+dedicated host, which has no place to wait in, leaves for good with its bots. A
+convergence floor (`NetworkSuccessionTicks`) after its group resumes, every independent
+participant that reported no membership in its group departs the same way, its bots with
+it: a survivor that followed another host, or forked, and so does a bot that reported
+none beside a holder that did, one that ended with nobody to cross it out. Whoever the
+host itself seated or gave a place back since is of its group and reports nothing
+(`Authority.NoteJoined`). The floor comes after play resumes rather than at once, so a
+survivor still arriving through a relay hop is not sent away. One whose report reaches
+the host once its departure crossed, the floor's or the one its lost link crossed, is
+given its place back over a link that stands, with the bots that departure took, as a
+key's return gives one, and its entry in the chain, which goes at everyone with that
+departure (`Authority.takeBack`, `Instance.CrossReturn`): the floor is the deadline for
+the report, not for the survivor. Its arrival stands behind a departure still to apply,
+which then closes no link of its (§5.4), and its cursor stands everywhere, on its own
+run too, as the session last committed it.
 
 A place the lost host was giving holds at its successor. An arrival it crossed that is
 still scheduled there applies behind the handoff, so the successor's roster has it
