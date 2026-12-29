@@ -3348,6 +3348,12 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		// measures the path to the authority, and it names one where there is none.
 		if s.noteOwnCommit(batch) {
 			s.adoptRelay(batch.ProducedTick)
+			if batch.Leaf && !s.leaf() { // made with nobody behind, it came back as its age alone
+				own := func(b event.WireBatch) bool { return b.Source == local && b.ProducedTick == batch.ProducedTick }
+				if held := s.PendingAfter(0); slices.ContainsFunc(held, own) {
+					batch.Frames = held[slices.IndexFunc(held, own)].Frames
+				}
+			}
 			s.forwardDown(from, network.MsgEvent, batch)
 		}
 		return
@@ -4081,9 +4087,11 @@ func (s *NetworkSystem) noteOwnCommit(batch event.WireBatch) bool {
 	made := batch.ProducedTick < s.productionEpoch
 	fresh := made && s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
 	committed := batch.ProducedTick + uint64(batch.Age)
-	for i := range s.scheduled {
-		if a := &s.scheduled[i]; fresh && a.source == batch.Source && a.produced == batch.ProducedTick {
-			a.committed = committed
+	for _, kept := range [][]barrierArtifact{s.scheduled, s.applied} {
+		for i := range kept {
+			if a := &kept[i]; fresh && a.source == batch.Source && a.produced == batch.ProducedTick {
+				a.committed = committed
+			}
 		}
 	}
 	for i := range s.suffix {

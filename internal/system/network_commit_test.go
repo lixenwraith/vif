@@ -3137,7 +3137,8 @@ func TestALinkLetGoIsNoWayUp(t *testing.T) {
 // with crossings still due after it, which a joiner given that world never heard.
 // They go to it as the committed epochs they went out in and when each was, what a relay
 // past that tick has applied since among them; an own crossing not yet sent or committed
-// comes in its own epoch's copy, and a void one applies nothing.
+// comes in its own epoch's copy, whole where that epoch was made with nobody behind the relay,
+// and a void one applies nothing.
 func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -3205,8 +3206,10 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	// A relay a tick past its host as the hold reached it has some of that applied already
 	relay := sessionSystem(t, 2, 98, &linkedPort{peers: []uint32{1, 3}})
 	relay.Flush(98)
-	if !relay.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer}) {
-		t.Fatal("the barrier did not take the relay's own crossing") // of epoch 99, for the tick its lead gives it
+	for _, et := range []event.EventType{event.EventGoldJumpRequest, event.EventDrainDefeated} { // one of them the barrier's
+		if !relay.Cross(event.GameEvent{Type: et, Domain: core.DomainPlayer}) {
+			t.Fatal("the barrier did not take the relay's own crossing") // of epoch 99, for the tick its lead gives it
+		}
 	}
 	at := uint64(99 + parameter.NetworkBarrierDelayTicks)
 	relay.scheduleCrossings(1, rawBatch(t, 1, 99, at-1, at, at+1))
@@ -3215,7 +3218,7 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 		relay.world.Resources.Game.State.SetGameTicks(next)
 		relay.Flush(next)
 	}
-	for _, own := range [][]uint64{nil, {at}} { // its own once it came back committed: its copy is still to come to both before
+	for _, own := range [][]uint64{nil, {at, at}} { // its own once it came back committed: its copy is still to come to both before
 		sent := map[uint32][]uint64{}
 		for _, b := range relay.PendingAfter(at - 1) {
 			if committed := map[uint32]uint64{1: 99, 2: at - 1}[b.Source]; b.ProducedTick != 99 || b.ProducedTick+uint64(b.Age) != committed {
@@ -3233,6 +3236,28 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 	}
 	if !relay.AuthorityStandsAt(at-1) || relay.AuthorityStandsAt(98) {
 		t.Fatalf("the relay reads its host, its last epoch 99, as standing at %d %t and at 98 %t", at-1, relay.AuthorityStandsAt(at-1), relay.AuthorityStandsAt(98))
+	}
+
+	port := &linkedPort{peers: []uint32{1}}
+	relay = sessionSystem(t, 2, 98, port)
+	relay.Flush(98)
+	relay.Cross(event.GameEvent{Type: event.EventGoldJumpRequest, Domain: core.DomainPlayer})
+	relay.Receive(99)
+	relay.world.Resources.Game.State.SetGameTicks(99)
+	relay.Flush(99)
+	port.peers, port.sent = []uint32{1, 3}, nil
+	relay.Carry(3) // which joined through it since
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, ProducedTick: 99, Committed: true, Age: 1, Leaf: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay.scheduleCrossings(1, body)
+	i := slices.IndexFunc(port.sent, func(f sentFrame) bool { return f.to == 3 && f.kind == network.MsgEvent })
+	if i < 0 {
+		t.Fatalf("the copy of an epoch the relay made as a leaf went to %v, want one who joined since", sentTo(port))
+	}
+	if b, err := event.DecodeWireBatch(port.sent[i].body); err != nil || b.ProducedTick != 99 || b.Age != 1 || len(b.Frames) != 1 {
+		t.Errorf("one who joined since is sent epoch %d, of age %d, with %d crossings (%v); want epoch 99 whole", b.ProducedTick, b.Age, len(b.Frames), err)
 	}
 }
 

@@ -179,7 +179,7 @@ func (s *DrainSystem) HandleEvent(ev event.GameEvent) {
 
 	if p, ok := ev.Payload.(*event.MaterializeCompletedPayload); ok && p.Type == component.SpawnTypeDrain && s.takeCompletedSpawn(p.X, p.Y) {
 		switch {
-		case !s.enabled || s.spawningPaused(): // none stands once a fuse sequence started
+		case !s.enabled:
 			s.statSpawnFailure.Add(1)
 		case s.world.Components.Drain.CountEntities() < s.calcTargetDrainCount(): // heat may have fallen meanwhile
 			s.materializeDrainAt(p.X, p.Y)
