@@ -1364,8 +1364,9 @@ a player's run redials the relay's door and takes the place back by its key. Nob
 speaks for a place that waits, so one that finds another path only after the window is
 not heard through it: it goes on alone as its walk ends, and its key takes the place
 back. Over a link of its own to the authority it has its place back at once: a departure
-closes its participant's link as it applies, so an epoch off one opened since is of a run
-that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
+closes its participant's link as it applies, so an epoch off one opened since, and none
+that one had brought, is of a run that plays on, and the authority crosses its return
+(`NetworkResource.OnReturn`).
 The person watches its relay as a guest watches its host (§3.5): with its floor breached,
 one whose authority's epochs stopped closes that relay's link once the relay's own tick
 stood still for `NetworkLinkDeadAfter` too, and looks for another path
@@ -2382,11 +2383,12 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     link with latency takes the host's crossings late, so stand it the latency behind
     (`shapedFightOf`).
   - `meshSession`'s idle cursors hold no energy and run out of heat near tick 29, so
-    the game resets near tick 35: a test that waits a fixed count of ticks past that
-    reads the reset. A new game starts the tick count over (`Stamp.Run` moves), so a
-    tick read before one bounds nothing after it: wait for the condition, bounded, and
-    end a wait for a tick when the run moves (`KeyframeAt`, `ProvedWorld`,
-    `gateJoiner`).
+    the game resets near tick 35, and an idle headless host's near tick 406: a test that
+    waits a fixed count of ticks past that, or on the wall under load, reads the reset,
+    and one that compares entities across its waits has its host in `:god`. A new game
+    starts the tick count over (`Stamp.Run` moves), so a tick read before one bounds
+    nothing after it: wait for the condition, bounded, and end a wait for a tick when the
+    run moves (`KeyframeAt`, `ProvedWorld`, `gateJoiner`).
   - The harness's host ticks every 10 ms, five times the game's rate, so a wait that
     outlasts a 5 s deadline in play is over in a test unless the test ticks its host
     by hand. A headless run ticks `WraithTimeout` of game time in a fraction of a

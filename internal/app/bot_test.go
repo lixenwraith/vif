@@ -1733,6 +1733,7 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
 	tickUntilCursor(t, host)
+	injectExCommand(t, host, "god") // an idle host's defeat starts a game over, its entities with it
 	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
@@ -1752,13 +1753,6 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	}
 	// As the floor sends away a survivor that reported nothing, its bot with it.
 	host.membership.CrossDepartures(survivor)
-	waitForWraiths(t, host, 2)
-	// What the closed link had sent is read first: an epoch gives the place back, the link's end crosses it out again
-	waitUntil(t, func() bool {
-		return !host.membership.SessionTransport().(engine.PeerDialingPort).Connected(uint32(survivor[0].ID))
-	}, "the host's link to the survivor closed")
-	read := host.Position().Tick + 2*parameter.NetworkBarrierDelayTicks
-	waitUntil(t, func() bool { return host.Position().Tick >= read }, "the host past what that link brought")
 	waitForWraiths(t, host, 2)
 	// As its late report gives the places back.
 	if !host.membership.CrossReturn(survivor[0].ID, false) {
