@@ -1438,6 +1438,29 @@ func TestTheHostResumesOnceItsGroupIsIn(t *testing.T) {
 	}
 }
 
+// TestANextHostOnItsWayBackIsFollowed: a survivor that holds its next host away follows that
+// one's record where the arrival that brought it back, the lost authority's last word, is
+// still to apply here, and refuses it where nothing says it came back.
+func TestANextHostOnItsWayBackIsFollowed(t *testing.T) {
+	t.Parallel()
+	const next = 4
+	for _, back := range []bool{true, false} {
+		r, _ := follower(t, false)
+		rec := record(r.u, network.FirstTerm+1, next, 1)
+		rec.Chain = chainOf(next, 2, 3)
+		rec.Roster = roster(5)
+		r.world.CrossDepartures([]network.RosterEntry{{ID: next}})
+		if back {
+			r.world.arriving = roster(5)[next-1:]
+		}
+		r.u.beginSuccession(1)
+		r.u.Receive(uint8(network.MsgAuthorityHandoff), next, handoff(rec))
+		if got := r.u.Holder() == next; got != back {
+			t.Errorf("its return scheduled here %t, a next host held away is followed %t", back, got)
+		}
+	}
+}
+
 // TestTheFloorEndsABotThatLeftInTheWalk: a bot that ended while nobody authored, its holder's
 // notice of it told to a session with no host, reports nothing, so its next host crosses it
 // out at the floor beside the survivors that joined no group. One that reported stays, and one

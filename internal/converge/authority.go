@@ -1520,7 +1520,10 @@ func (u *Authority) giveUp(why string) {
 //
 // from is the link the record arrived on, or zero when this instance produced it.
 func (u *Authority) adopt(rec network.HandoffRecord, from uint32) error {
-	roster := u.currentRoster()
+	roster, back := u.currentRoster(), rosterKey(u.inst.Arriving(), rec.Authority) != ""
+	for i := range roster { // one whose return applies behind this record is away no more
+		roster[i].Away = roster[i].Away && (roster[i].ID != rec.Authority || !back)
+	}
 	direct, heeded := from == 0 || u.linked(rec.Authority), from == 0 || u.heeds(from)
 	u.mu.Lock()
 	// The conflict check comes first, and the order is the invariant rather than a
