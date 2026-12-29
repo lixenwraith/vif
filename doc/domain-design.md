@@ -776,7 +776,8 @@ Four states replace the badge, in this order: `Migrating [k]` (a succession is o
 a session that migrates or a handoff was just adopted, k passes down the succession
 list so far), `Relay lost` (this run's relay went and it has no other path, its host as
 far as it knows alive), `Host lost` (this guest lost its link to the authority or
-continues as a local fork, until a handoff is adopted), and `Net: down` or `Net: wait`
+continues as a local fork, until a handoff is adopted or that host's word ends the
+walk), and `Net: down` or `Net: wait`
 while the link is down or still connecting. The measurements behind each are in the
 status snapshot and in `:session`.
 

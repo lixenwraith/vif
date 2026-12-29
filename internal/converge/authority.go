@@ -1949,17 +1949,18 @@ func (u *Authority) linked(id link.PeerID) bool {
 	return id != 0 && slices.Contains(u.peers(), uint32(id))
 }
 
-// livesOn is linked, but for the authority this instance walks for while no epoch of its
-// came since the last weighed (regain): one whose ticks stopped dials back too, and stands
-// between no survivor and the next host.
+// livesOn reports the authority this instance follows linked here and playing on: while a
+// walk for it is open, only where an epoch of its came since the last weighed (regain). One
+// whose ticks stopped dials back too, and stands neither between a survivor and the next host
+// nor, once that one is followed, between it and its group.
 func (u *Authority) livesOn(id link.PeerID) bool {
 	if !u.linked(id) {
 		return false
 	}
 	u.mu.Lock()
-	walks, then := u.walkOpenLocked(id), u.lostNews.heard
+	holds, walks, then := u.holder == id, u.walkOpenLocked(id), u.lostNews.heard
 	u.mu.Unlock()
-	return !walks || u.inst.Heard(uint32(id)) != then
+	return holds && (!walks || u.inst.Heard(uint32(id)) != then)
 }
 
 // flood forwards one succession frame to every direct neighbor but the link it

@@ -1003,7 +1003,8 @@ The procedure on each survivor is:
    while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for that
    word, and again after an epoch short of the tick the survivor stands at, which would
    leave it standing should that host stop again. Meanwhile another's notice is read and
-   the next host's record followed as if the link were gone (`Authority.livesOn`). A held
+   the next host's record followed as if the link were gone, and what that one's group
+   reports once it is followed (`Authority.livesOn`). A held
    host closes no epoch, so under a hold the walk goes on. A redial of its own runs its
    course first and takes the place back, as the survivor's next epoch on a link its host
    opened does (§5.4).

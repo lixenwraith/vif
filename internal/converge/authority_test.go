@@ -800,6 +800,59 @@ func TestASurvivorOfAHostThatSaysNothingFollowsTheNext(t *testing.T) {
 	}
 }
 
+// TestTheNextHostCountsItsGroupWithTheLostOneLinked: with the lost host's link here again, its
+// ticks stopped, the one that took its term reads what its group reports of joining it, and a
+// relay that follows that one passes on what comes from behind it: the group resumes, and
+// nobody is sent away at the floor.
+func TestTheNextHostCountsItsGroupWithTheLostOneLinked(t *testing.T) {
+	t.Parallel()
+	const lost, next, relay, behind = 1, 2, 3, 4
+	for _, back := range []link.PeerID{0, next, relay} {
+		mesh := network.NewMesh()
+		mesh.Link(lost, next)
+		mesh.Link(lost, relay)
+		mesh.Link(relay, behind)
+		mesh.Peer(next, relay)
+		runs := make([]*run, 4)
+		for i := range runs {
+			runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(4))
+			runs[i].world.heard = make(map[uint32]uint64)
+			runs[i].openThrough([]link.PeerID{0, 0, 0, relay}[i], lost, chainOf(next, relay), false)
+			runs[i].c.SetBaseline(runs[i].world.world, 0)
+		}
+		runs[relay-1].world.redial = back == relay // which its own turn waits on
+		group, host := runs[1:], runs[next-1]
+		for _, id := range []uint32{next, relay} {
+			mesh.Node(link.PeerID(id)).Disconnect(lost)
+			runs[id-1].c.QueuePeerLost(lost)
+		}
+		if back == relay {
+			mesh.Peer(lost, relay)
+		}
+		if deliver(group[1:], 2); back == next {
+			host.c.Apply() // takes the term, then finds that link
+			mesh.Peer(lost, next)
+		}
+		deliver(group, 4)
+		for range 7 {
+			for _, r := range group {
+				rewind(r, parameter.NetworkRejoinPassInterval)
+			}
+			deliver(group, 2)
+		}
+		host.world.advance(parameter.NetworkSuccessionTicks)
+		deliver(group, 1)
+		for _, r := range group {
+			if r.u.Holder() != next {
+				t.Errorf("the lost host linked to %d, participant %d follows %d; want %d", back, r.world.local, r.u.Holder(), next)
+			}
+		}
+		if host.world.thawed != 1 || len(host.world.departed) != 0 {
+			t.Errorf("the lost host linked to %d, the next one resumed %d time(s) and sent away %v; want once and nobody", back, host.world.thawed, host.world.departed)
+		}
+	}
+}
+
 // TestARecordPassedOverIsTakenOnceItsWayUpSaysOrGoes: the next host's record reaches a
 // survivor beside its way up before any word of the loss, and is passed over. It follows
 // that host once its relay's notice opens its walk, its own answered with the record, or
@@ -1682,6 +1735,8 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	seed(3, nil, nil, all, 0, 0, 1<<2, stepCut|0o12, stepRead|2, stepRead|1, stepGo|1)
 	// The next host does, and that one, its redial refused at once, has its word yet to come
 	seed(4, []byte{1, 2, 2}, nil, all, 0, 0, 1<<2|1<<3|1<<4, stepGo|1, stepRead, stepCut|0o23, stepRead, stepCut|0o24)
+	// The lost host dials back one that follows its next, which hears its group still
+	seed(0, []byte{6, 6, 3}, []byte{0}, 0o157, 0o220, 0o20, 0o44, 0o41, 0o67, 0o42, 0o100, 0o307, 0o15, 0o145, 0o207)
 	f.Fuzz(func(t *testing.T, size uint8, joined, peers []byte, listed, relays, far, refused uint8, script []byte) {
 		newParty(t, 2+(int(size)+3)%5, joined, peers[:min(len(peers), 15)], listed, relays, far, refused).play(script[:min(len(script), 24)])
 	})

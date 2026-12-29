@@ -1609,7 +1609,8 @@ behind. What those rules leave:
   (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
 - **An author whose list is newer than its roster** names a term early: the host's list
   dropped a player the author's roster still holds, and a survivor on the older list
-  refuses its record as that player's turn (read, not reproduced).
+  refuses its record as that player's turn. The walk's fuzz meets it once in some forty
+  thousand scripts (`FuzzAWalkEndsWithOneHostAGroup`).
 - **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.

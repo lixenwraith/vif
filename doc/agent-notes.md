@@ -346,6 +346,10 @@ Tests · Locks · Docs · Git and branches.
   directory (`vlog.Configure`, `Start`), `Shutdown`s it before reading and
   configures it back empty, and checks only strings its own flows made: other
   tests' goroutines write to the same file.
+- A stub that embeds the interface it stands for (`tickless` and `survivor` for
+  `converge.Instance`) compiles without a method its code newly calls and panics as
+  that runs: after `internal/converge` asks an `Instance` something more, run
+  `./internal/app/internal/membership` too.
 - A new or moved telemetry key is held by `internal/app`'s tests alone, which a
   system's own package never runs: a card's 15 keys
   (`TestTelemetryGroupsFitOverlayCards`), the bootstrap keys a fresh game sets
