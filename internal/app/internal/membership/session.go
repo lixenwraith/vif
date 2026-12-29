@@ -951,19 +951,16 @@ func (m *Membership) giveUpLocked(keys, drop []string) (freed bool) {
 	return freed
 }
 
-// nextDismissal hands the authority's tick the participant whose Wraith goes next:
-// the one a full session gives a newcomer the place of, else one whose player gave
-// its place up. The tick retires the relayed joins out of time too, as it ends every
-// other wait. Caller MUST hold updateMutex.
+// nextDismissal hands the authority's tick whose Wraith goes next: one whose player gave its
+// place up, else the one a full session gives a newcomer the place of, at each tick until it
+// has gone, since a bot whose holder is on its way back is passed over (expireWraiths). The
+// tick retires the relayed joins out of time too. Caller MUST hold updateMutex.
 func (m *Membership) nextDismissal() uint32 {
 	m.retireRelayedLocked()
-	if id := m.dismissWraith.Swap(0); id != 0 {
-		return id
-	}
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	if len(m.dropping) == 0 {
-		return 0
+		return uint32(m.yielding)
 	}
 	id := m.dropping[0]
 	m.dropping = m.dropping[1:]
@@ -1567,11 +1564,7 @@ func (m *Membership) yieldLocked() bool {
 		return true
 	}
 	m.yielding = m.yieldableLocked()
-	if m.yielding == 0 {
-		return false
-	}
-	m.dismissWraith.Store(uint32(m.yielding))
-	return true
+	return m.yielding != 0
 }
 
 // PlaceWaits reports whether a place waits for a participant away and not coming

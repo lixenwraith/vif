@@ -82,11 +82,10 @@ type Membership struct {
 
 	// awayOrder is who of the roster is away, in the order they left: a full session
 	// of more than one place gives a newcomer the place of the first (yieldsPlaces).
-	// yielding is that one while its dismissal is on its way, and dismissWraith hands
-	// it to the authority's next tick.
-	awayOrder     []link.PeerID
-	yielding      link.PeerID
-	dismissWraith atomic.Uint32
+	// yielding is that one until its dismissal has applied, which each tick of the
+	// authority's is asked for (nextDismissal).
+	awayOrder []link.PeerID
+	yielding  link.PeerID
 	// dropping is each place its player gave up to come in as a new one
 	// (network.SeatChoice.Drop), handed to the authority's ticks one at a time.
 	dropping []link.PeerID

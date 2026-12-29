@@ -144,9 +144,9 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 	}
 	for range 2 {
 		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID()}, network.SeatChoice{}, nil, nil, seatAnyone)
-		if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || m.dismissWraith.Load() != 0 {
+		if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || m.yielding != 0 {
 			t.Fatalf("a newcomer to a one-place session whose player left was answered %v, participant %d dismissed; want it full, nobody dismissed",
-				err, m.dismissWraith.Load())
+				err, m.yielding)
 		}
 	}
 	if p, err := m.keyedLocked([]string{key}, 0, nil, false); err != nil || p.ID != 2 {
@@ -174,7 +174,7 @@ func TestASeatInPlaceOfItsOwnAsksForNoOthers(t *testing.T) {
 		}
 		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID(), own},
 			network.SeatChoice{New: true, Drop: []string{own}}, nil, nil, seatAnyone)
-		others := m.dismissWraith.Load()
+		others := m.yielding
 		if given := m.nextDismissal(); !errors.Is(err, &network.Refusal{Code: network.RefusalYielding}) || others != 0 || given != 2 {
 			t.Errorf("in a session of %d, a seat in place of its own was answered %v, %d dismissed and %d asked for; want its own, 2, on its way",
 				len(waiting), err, given, others)

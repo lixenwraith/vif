@@ -1245,7 +1245,6 @@ func (m *Membership) GameDoor() string {
 // MUST hold updateMutex.
 func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
 	m.awayOrder, m.yielding, m.returning, m.relayed, m.dropping = m.awayOrderLocked(kept), 0, nil, nil, nil
-	m.dismissWraith.Store(0)
 }
 
 // doorsText names every door a port answers at, as a status line reads them.

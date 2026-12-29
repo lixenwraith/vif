@@ -124,11 +124,10 @@ func TestASessionARunOpensIsAwayOnlyFromWhomItKept(t *testing.T) {
 	m.awayOrder, m.yielding = []link.PeerID{5}, 5
 	m.returning = map[link.PeerID]returnPlace{6: {entry: network.RosterEntry{ID: 6, Slot: 4, Away: true}}}
 	m.relayed = map[link.PeerID]*relayedJoin{6: {relay: 7}, 8: {relay: 7}}
-	m.dismissWraith.Store(5)
 	m.openAwayLocked([]network.RosterEntry{{ID: 2, Slot: 1, Away: true}, {ID: 3, Slot: 2, Away: true}})
-	if want := []link.PeerID{3, 2}; !slices.Equal(m.awayOrder, want) || m.yielding != 0 || len(m.returning) != 0 || len(m.relayed) != 0 || m.dismissWraith.Load() != 0 {
-		t.Fatalf("the session opened with %v away, %d yielding, %d on the way back, %d in through a relay and %d to dismiss; want %v away and nobody else",
-			m.awayOrder, m.yielding, len(m.returning), len(m.relayed), m.dismissWraith.Load(), want)
+	if want := []link.PeerID{3, 2}; !slices.Equal(m.awayOrder, want) || m.yielding != 0 || len(m.returning) != 0 || len(m.relayed) != 0 || m.nextDismissal() != 0 {
+		t.Fatalf("the session opened with %v away, %d yielding, %d on the way back and %d in through a relay; want %v away and nobody else",
+			m.awayOrder, m.yielding, len(m.returning), len(m.relayed), want)
 	}
 }
 

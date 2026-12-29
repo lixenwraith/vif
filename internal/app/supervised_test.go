@@ -486,3 +486,38 @@ func TestAFullSessionGivesTheLongestWaitingWraithsPlaceToANewcomer(t *testing.T)
 		t.Fatal("the Wraith that waited less gave up its place too")
 	}
 }
+
+// TestAPlaceAskedOfAReturningPlayersBotIsGivenUpOnceItMayBe: a newcomer that dials a full
+// session as an away player comes back is promised the place of that player's bot, which
+// waits with its holder until the return has applied. The place is given up then, not once
+// the bot's own wait has run out, and the newcomer's retry takes it.
+func TestAPlaceAskedOfAReturningPlayersBotIsGivenUpOnceItMayBe(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	host, store := mustHosting(t, Membership{Participants: 3}), &keptPlaces{}
+	defer tickInBackground(host)()
+	player, leave := driveBot(t, Config{Membership: Membership{JoinAddress: host.HostAddr(), PlaceStore: store, Bots: []string{DefaultBotGraph}}}, DefaultBotGraph, nil)
+	waitForCursors(t, host, 3)
+	slot, bot := player.membership.LocalSlot(), uint8(parameter.NoPlayerSlot)
+	for at := range places(host, heldBy(player.membership.LocalParticipant())) {
+		bot = at
+	}
+	leave()
+	waitForWraiths(t, host, 2)
+	back, offered := dialSession(t, host.HostAddr(), store.key(t))
+	if assignedSlot(offered) != slot {
+		t.Fatalf("the player's key was given slot %d, want its own, %d", assignedSlot(offered), slot)
+	}
+	if _, _, err := dialOnce(host.HostAddr()); !errors.Is(err, &network.Refusal{Code: network.RefusalYielding}) {
+		t.Fatalf("a newcomer to the full session was answered %v; want a place on its way", err)
+	}
+	from := host.Position().Tick
+	waitUntil(t, func() bool { return host.Position().Tick > from+2 }, "ticks that pass over the bot, its holder still away")
+	takePlace(t, back, offered, network.JoinerReport{Width: 120, Height: 40})
+	waitUntil(t, func() bool { return !wraithIn(host, slot) }, "the player back")
+	waitUntil(t, func() bool { return !cursorIn(host, bot) }, "its bot's place given up")
+	pending, offered := dialSession(t, host.HostAddr())
+	defer pending.Close()
+	if assignedSlot(offered) != bot {
+		t.Fatalf("the newcomer's retry was given slot %d; want the bot's, %d", assignedSlot(offered), bot)
+	}
+}
