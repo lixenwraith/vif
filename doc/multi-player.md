@@ -1229,12 +1229,14 @@ predecessor and the bots — are not the receiver's, place for place, whoever is
 `Addr` field on that struct would make a guest that rebound its port look like a different
 roster and fail every handoff.
 
-**Append-only is what makes it a legal succession input.** The list
-(`SuccessionCandidates`) must be a function of state every survivor holds
-identically, and a broadcast is identical only eventually. Appending never reorders,
-so any two participants hold a chain and one of its prefixes — and a prefix and its
-extension list the same candidates in the same order as far as the prefix goes. That
-is the whole of the agreement, and it needs no barrier crossing.
+**The last list published is what makes it a legal succession input.** The list
+(`SuccessionCandidates`) must be a function of state every survivor holds identically,
+and a broadcast is identical only eventually. Its holder alone writes the chain: a
+joiner goes at its end, a departure drops its entry and one back in its place goes at
+its end again, each published whole under a higher count, and nobody re-sorts it. A
+survivor walks down the last list published, which each passes on (below), less whom the
+roster holds away or gone. That is the whole of the agreement, and it needs no barrier
+crossing.
 
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds

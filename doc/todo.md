@@ -1485,6 +1485,88 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
+### Take a relayed person back where its relay's own link blips
+
+- Priority: P2
+- Status: needs decision
+- Affected files: `internal/converge/authority.go` (`beginSuccession`, `drive`, `driveWalk`)
+- Guide: [Multi-player §5.1](multi-player.md#51-succession)
+
+In a session that migrates, a person behind a relay walks at once on that relay's word that
+the host went. Where the host lives and the relay is admitted back, the relay's next run
+closes the link and serves the same door, which the walk never dials: the person goes on
+alone, at once with no candidate, or takes a turn of its own (read, not run). A pinned
+session waits on the relay, then redials its door (`following`). To decide: whether a
+migrating one redials that door too before its walk gives up or takes a turn.
+
+### Do a roster change's whole part where a world is past it
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/system/network.go` (`passLocked`, `retire`, `AdoptSnapshot`)
+- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
+
+A world installed past a departure or an arrival has the instance keep the crossings and
+syncs one it applied on keeps. What is left (read, not run):
+- **Neither frame read here**, both refused past the horizon or lost with a path: nothing
+  starts the participant's windows over, and its next run's crossings are taken only once
+  they pass the last one's count. The fence the world names, below what applied here of that
+  participant by then, says it.
+- **The session layer's part**: `OnDropped`, so a next host keeps out whom the session did,
+  `OnDismissed`, and the link and relay records a departure ends.
+
+### Hold a returning place to one reading of who is gone
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/app/internal/membership/session.go` (`takenLocked`),
+  `internal/system/network.go` (`keepLost`), `internal/system/cursor.go` (`wraith`),
+  `pkg/network/transport.go` (`handshake`)
+- Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
+
+Whether a participant is gone is read off its Wraith, the door's roster, the barrier and what
+a new game kept (`Waits`, `Gone`), and the door's own reading (`Departing`) takes in the
+second and third alone. What that leaves (read, not run):
+- **A dismissal scheduled under a hold** has yet to end the place its key is given, which
+  goes as the hold ends. The door should tell that key to retry (`RefusalReturning`).
+- **A departure a new game kept**, while it waits for its host's press, is no departure to
+  the door, which tells the key to retry until then.
+- **A bot turned Wraith at the tick a new game applies at**, its holder's return behind it,
+  is rebuilt live. A Wraith request that meets a cleared world should write the roster the
+  reset rebuilds, as `RestartWaits` does.
+- **A place taken back whose stream is refused its link** after the handshake is held for
+  that dial for good: the door should hear of the refusal as it does of a join given up.
+
+### Carry the accounts kept out to a next host
+
+- Priority: P2
+- Status: backlog
+- Affected files: `internal/app/internal/membership/session.go` (`keepOutKey`),
+  `internal/event/payload.go` (`ParticipantDepartedPayload`)
+- Guide: [Auth and session design §3.4](auth-session-design.md#34-session-passes)
+
+A drop keeps out the key at every instance and the account at the authority's alone, off its
+door's roster: a next host's roster is read off the cursors, which name no account. A
+successor's doors are to refuse what the first host's did, so the drop's crossing should
+carry the account (read, not run). The wire form moves with it.
+
+### Name each participant where its present run listens
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/converge/authority.go` (`RestoreReachable`, `ForgetReachable`),
+  `internal/converge/reach.go` (`NoteDeclared`), `internal/network/session.go`
+  (`PendingJoin.hold`)
+- Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate)
+
+A place given back is put on the chain where the record its host took the term by had it,
+though its run may listen elsewhere or nowhere since, and a run back with no port keeps the
+entry of the one before it where that departure never applied (read, not run): a walk then
+waits a turn for an address nobody answers at. `ForgetReachable` should keep the entry it
+drops for `RestoreReachable` to put back, a first host's too, and `NoteDeclared` clear one its
+joiner no longer declares. A join's gate, full past `maxDeferredJoinFrames`, should let its
+oldest epoch go and never a list, which its sender counts as sent.
+
 ### Refuse what comes behind an arrival that applied
 
 - Priority: P3
@@ -1539,6 +1621,14 @@ the hold ends. What that leaves:
   correction pump, and its guests stand until each leaves (read, not run).
 - **A hold's end lost to a full send queue**, that host's ticks stopping too, leaves the
   guest on that link standing (read, not run).
+- **A relay whose loop stops under the pause of a host that plays on** leaves those behind
+  it standing, since only one that stands on no such word asks, and judges (`watchStall`;
+  read, not run).
+- **A run cut off while it stands** finds no other relay, linked or dialed: a path is named
+  by an epoch of its own come back committed (`adoptRelay`), which only a tick closes, and
+  it goes on alone once its walk's windows pass. Closes with the run's membership report
+  sent each link in turn, which a carrier answers with its newest index (`sayAgain`), and the
+  link that brings one of its own host and term followed.
 
 The walk's fuzz pauses nobody and stops no loop, so it meets none of these.
 
@@ -1576,6 +1666,11 @@ behind. What those rules leave:
   word on: a relay's word ends no walk but the one it opened (`Authority.regain`), which is
   the owner's to widen (Tighten what a relay and a successor are trusted with). The walk's
   fuzz meets it once in some seventy thousand random parties.
+- **A peer link to the relay whose own link went** reads as the way up again, by its
+  participant alone (`NetworkSystem.up`), though that relay carries only whom it served or
+  its player offers to: the run looks for no other and is behind nobody until its place
+  lapses. Letting the relay go as that link opens would have a run that stands find none
+  (Settle what a hold leaves; read, not run).
 - **Two relays deep**, the nearer sound and the further stopped, a survivor standing since a
   record may leave the nearer in the moment that one leaves the further, and then looks for
   a path as for any relay lost (read, not run).

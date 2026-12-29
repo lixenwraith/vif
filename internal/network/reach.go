@@ -25,11 +25,10 @@ type ChainEntry struct {
 	Door string      `json:"door,omitempty"`
 }
 
-// SuccessionChain is the ordered candidate list every participant holds.
-//
-// Append-only in join order, never re-sorted. That is what keeps succession safe
-// without agreement: every held chain is a prefix of the newest, and a prefix and
-// its extension list the same candidates in the same order.
+// SuccessionChain is the ordered candidate list every participant holds, in join order, one
+// back in its place at its end. Its holder publishes it whole under a count
+// (PeerListRecord), and a walk goes down the last published, whoever brought it: that, and
+// the roster's word of who is here, is what has two survivors list the same candidates.
 type SuccessionChain []ChainEntry
 
 // Lookup returns the address published for one participant.
