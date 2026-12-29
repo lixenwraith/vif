@@ -1500,12 +1500,11 @@ func TestTheNextHostsHeldRoundReachesWhoeverFollowsIt(t *testing.T) {
 	}
 }
 
-// TestAHeldRoundIsSaidAgainToWhoeverAsks: a report of the term held, the notice of one that
-// lost the host or of one that joined it, is answered with the newest index, by that host and
-// by a relay to one behind it, though the hold brings no round. A relay that missed it asks on,
-// and says it at the next, though it cannot serve that tick, having run past it. However many a
-// link brings, it is answered once in half a pass, and neither a neighbor beside a relay nor
-// whoever is behind one gone on alone is.
+// TestAHeldRoundIsSaidAgainToWhoeverAsks: a report of the term held, of its host lost or
+// joined, is answered with the newest index, by that host and by a relay to one behind it,
+// though the hold brings no round. A relay that missed it asks on, and says it at the next,
+// though it can serve nothing of that tick. A link is answered once in half a pass, and
+// neither a neighbor beside a relay nor whoever is behind one gone on alone is.
 func TestAHeldRoundIsSaidAgainToWhoeverAsks(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 4, [][2]int{{1, 2}, {2, 3}, {1, 4}, {4, 2}})

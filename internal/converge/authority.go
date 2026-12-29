@@ -123,11 +123,10 @@ type Authority struct {
 	relay  link.PeerID
 
 	// The succession in progress, if any. contested is the term the lost authority held, zero
-	// when no walk is open; lost is that authority, opened when this instance saw it go, or
-	// heard it last while it stood, lostNews its news of that one by then and lostIndex the
-	// last index to have come. walkFrom is when the walk down the candidates began, zero while
-	// it waits on this instance's redial of that one (redialing), or for more of its word (regain).
-	// listed is when a walk last took a newer list, whose turns wait a pass (driveWalk).
+	// with no walk open; lost is that authority, opened when this instance saw it go, or heard
+	// it last while it stood, lostNews and lostIndex its news and the last index by then.
+	// walkFrom is when the walk began, zero while it waits on the redial (redialing) or for
+	// more of that one's word (regain), listed when it last took a newer list (driveWalk).
 	contested network.AuthorityTerm
 	lost      link.PeerID
 	lostNews  silenceWatch
@@ -1841,9 +1840,8 @@ func (u *Authority) RestoreReachable(id link.PeerID) {
 // onPeerList adopts one chain broadcast of exactly the term held, so one of a term it left
 // resurrects no departed peer, under that term's authority key, which the roster lacks for
 // a dedicated host. The way up alone brings it, as it does the roster; off another link it
-// waits for a walk (takeBeside), so everyone a lost authority left goes down the last it
-// signed, whoever saw it go first and sent it then. One of the count held or before is passed
-// over; one taken is passed on, whoever brought it, once a link.
+// waits for a walk, all of which go down the last list signed (takeBeside). One of the count
+// held or before is passed over; one taken is passed on, whoever brought it, once a link.
 func (u *Authority) onPeerList(from uint32, body []byte) {
 	rec, err := network.DecodePeerList(body)
 	if err != nil {

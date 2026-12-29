@@ -141,12 +141,11 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 	}
 }
 
-// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly
-// the term held, under its authority's key, a dedicated host's with no cursor included,
-// and naming each participant once, where it could be dialed; any other counts as refused, or
-// as stale where its term is one left.
-// One of the count held or before is passed over uncounted, as one come back to its holder is
-// and one off a link beside, whose newest a run cut off takes once it has a way up.
+// TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly the
+// term held, under its authority's key, a dedicated host's with no cursor included, naming each
+// participant once, where it could be dialed; any other counts as refused, or of a term left
+// as stale. One of the count held or before is passed over uncounted, as one come back to its
+// holder is and one off a link beside, whose newest a run cut off takes with its way up.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
 	const held, count, routed = network.FirstTerm + 1, 5, "vifs://router.example:7777/0123456789abcdef"
@@ -3786,13 +3785,11 @@ func TestAGuestJudgesItsRelayByThatOnesOwnTick(t *testing.T) {
 	}
 }
 
-// TestAStandAfterARecordEnds: a survivor that took the next host's record and stands closes
-// the link it hears that host on, one still answering probes, once that one had the time to
-// resume and a pass more with no epoch of its: a relay's later, since a sound one closes its
-// own first and says so. An epoch starts the count over; this run's play, a header of that
-// host's hold or a walk, whose own turns end it, ends it for good. A header by which that hold
-// is over starts one, whatever the guest stood by it for; one that joined and was told nothing
-// yet stands on, since nobody answers it until its arrival applies.
+// TestAStandAfterARecordEnds: a guest that stands since its next host's record, or since a hold
+// is over, closes the link it hears that host on, one still answering probes, past its time
+// to resume and a pass, a relay's later, since a sound one closes its own first. An epoch
+// starts the count over; play, a header of a hold or a walk ends it. One that joined and was
+// told nothing yet stands on, since nobody answers it until its arrival applies.
 func TestAStandAfterARecordEnds(t *testing.T) {
 	t.Parallel()
 	const next, relay, step = 2, 4, parameter.NetworkRejoinPassInterval / 2
