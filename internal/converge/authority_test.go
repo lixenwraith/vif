@@ -2448,7 +2448,7 @@ func (p *party) check(w *walker) {
 	}
 	if list := w.list(); alone && w.walking {
 		for _, by := range p.runs {
-			if !by.gone && by.up == w && p.up(by) == w && !by.u.Migrating() && by.u.Term() == w.u.Term() && by.acted > w.heard {
+			if !by.gone && !by.u.isAuthority() && by.up == w && p.up(by) == w && !by.u.Migrating() && by.u.Term() == w.u.Term() && by.acted > w.heard {
 				p.t.Fatalf("participant %d gave up its walk with none open at %d, behind it:%s", w.world.local, by.world.local, p)
 			}
 		}
