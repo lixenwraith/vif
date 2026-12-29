@@ -24,6 +24,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
+	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/render"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vmath"
@@ -762,6 +763,74 @@ func TestAPausedRunItsPlayerLeftDrawsNothingUntilTheyReturn(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the loop did not end on the closed event")
+	}
+}
+
+// TestARunThatSleepsTakesUpWhatItsSessionLatched: a paused run its player left, drawing
+// nothing, is replaced by the run a door admitted in its place inside that door's wait, and
+// not once its player returns. That one has its player away too, until they do, and then
+// asks for the press a new game asks for.
+func TestARunThatSleepsTakesUpWhatItsSessionLatched(t *testing.T) {
+	// Not parallel: an interactive run is built on a presentation of its own.
+	screen := &awayScreen{framePresentation: framePresentation{w: 80, h: 24}, away: make(chan bool, 1)}
+	a, err := newApp(runConfig{Config: Config{Mode: ModePlay, Resources: resource.Options{Embedded: true}, Seed: 0x5746,
+		AudioBackend: "null"}, host: Host{Presentation: screen}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	next := make(chan *restartRequest, 1)
+	go func() {
+		req, _ := a.Loop()
+		next <- req
+	}()
+	waitUntil(t, func() bool { return screen.drawn.Load() > 0 }, "the run's first frame")
+	screen.away <- true
+	waitUntil(t, func() bool { return a.ctx.TimeCtl.IsPaused() }, "the run pausing for its player")
+	time.Sleep(200 * time.Millisecond) // the frame of the world as left, and any tick already due
+	if !(membershipRun{a}).ReplaceWith(&membership.RestartAsk{Notice: "back"}) {
+		t.Fatal("the run took no ask to replace it")
+	}
+	var req *restartRequest
+	select {
+	case req = <-next:
+		if req == nil || req.Notice != "back" {
+			t.Fatalf("the loop ended on %+v, want the run in its place", req)
+		}
+	case <-time.After(4 * time.Second): // under the five a door waits for the run it admitted
+		t.Fatal("a run asleep left the door that admitted the next one waiting past its time")
+	}
+
+	req.left = a.left // as runScenario hands it on
+	a.Close()
+	for _, wait := range []bool{false, true} { // whether a new game asks for its player's press
+		cfg, _ := a.cfg.restarted(req)
+		cfg.Play = paths.DefaultPlay()
+		cfg.Play.Wait = wait
+		b, err := newApp(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		go func() { defer close(ended); _, _ = b.Loop() }()
+		paused := func() bool { return b.ctx.TimeCtl.IsPaused() }
+		time.Sleep(500 * time.Millisecond) // its first frames, and any tick already due
+		before := screen.drawn.Load()
+		time.Sleep(400 * time.Millisecond)
+		if n := screen.drawn.Load(); n != before || !paused() {
+			t.Fatalf("the run in place of one asleep drew %d frames with its player still away, paused %t; want none, paused", n-before, paused())
+		}
+		screen.away <- false
+		waitUntil(t, func() bool { return screen.drawn.Load() > before+1 && paused() == wait }, "the run going on once its player came back, or waiting for their press")
+		time.Sleep(200 * time.Millisecond)
+		if paused() != wait {
+			t.Fatalf("its player's return left a game that asks for their press %t paused %t", wait, paused())
+		}
+		if !(membershipRun{b}).ReplaceWith(&membership.RestartAsk{}) {
+			t.Fatal("the run took no ask to replace it")
+		}
+		<-ended
+		b.Close()
 	}
 }
 

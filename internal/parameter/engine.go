@@ -46,6 +46,10 @@ const (
 	// InputTickInterval drives the router input tick: auto-fire, macro playback, etc.
 	InputTickInterval = 16 * time.Millisecond
 
+	// AwayLookInterval is how often the loop of a paused run its player left looks at what
+	// its session has for it, inside the wait of a door that admitted the run replacing it.
+	AwayLookInterval = time.Second
+
 	// TerminalBlockedAfter is how long the terminal may hold one write before the
 	// frame loop stops drawing for it: past any write a reading terminal takes, so
 	// only one that stopped reading (a hidden tab, a gone client) crosses it [wall]

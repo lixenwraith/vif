@@ -25,11 +25,10 @@ type ChainEntry struct {
 	Door string      `json:"door,omitempty"`
 }
 
-// SuccessionChain is the ordered candidate list every participant holds.
-//
-// Append-only in join order, never re-sorted. That is what keeps succession safe
-// without agreement: every held chain is a prefix of the newest, and a prefix and
-// its extension list the same candidates in the same order.
+// SuccessionChain is the ordered candidate list every participant holds, in join order, one
+// put back after its entry went at its end. Its holder publishes it whole under a count
+// (PeerListRecord), and a walk goes down the last published, whoever brought it: that, and
+// the roster's word of who is here, is what has two survivors list the same candidates.
 type SuccessionChain []ChainEntry
 
 // Lookup returns the address published for one participant.
@@ -41,8 +40,7 @@ func (c SuccessionChain) Lookup(id link.PeerID) (string, bool) {
 	return c[i].Addr, true
 }
 
-// Append adds or updates one participant, keeping its position when it already
-// has one so the order stays a prefix of what peers hold.
+// Append adds or updates one participant, keeping its position when it already has one.
 func (c SuccessionChain) Append(id link.PeerID, addr string) SuccessionChain {
 	if id == 0 || addr == "" {
 		return c

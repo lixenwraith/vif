@@ -1245,7 +1245,6 @@ func (m *Membership) GameDoor() string {
 // MUST hold updateMutex.
 func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
 	m.awayOrder, m.yielding, m.returning, m.relayed, m.dropping = m.awayOrderLocked(kept), 0, nil, nil, nil
-	m.dismissWraith.Store(0)
 }
 
 // doorsText names every door a port answers at, as a status line reads them.
@@ -2075,7 +2074,8 @@ func (m *Membership) crossParticipantArrival(id link.PeerID, slot uint8) {
 // crossArrivalLocked is crossParticipantArrival under the world lock. A participant
 // back in a place its key took back is no longer away from here, and comes back with
 // what this session holds of its cursor, never with its own word; the join a relay
-// carried it by is spent. Caller MUST hold updateMutex.
+// carried it by is spent. A key's return is another run's, which carries nobody the one
+// before it did (NetworkSystem.RelayReturned). Caller MUST hold updateMutex.
 func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionMu.Lock()
 	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
@@ -2085,12 +2085,19 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	}
 	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(m.sessionRoster[i].Holder),
 		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.world.CursorRecord(uint32(id), slot)}
+	_, back := m.returning[id]
 	delete(m.returning, id)
 	delete(m.relayed, id)
 	m.sessionRoster[i].Away = false
 	m.awayOrder = slices.DeleteFunc(m.awayOrder, func(away link.PeerID) bool { return away == id })
 	m.sessionMu.Unlock()
+	if m.authority != nil {
+		m.authority.NoteJoined(id)
+	}
 	m.world.PushEventFull(event.EventParticipantJoined, p, event.OriginSession, core.DomainPlayer)
+	if back {
+		m.linksLocked(func(l relayLinks) { l.RelayReturned(uint32(id)) })
+	}
 }
 
 // ResumeJoinedSession hands the traffic the gate held to the port and closes the gap

@@ -913,8 +913,37 @@ func (m *Membership) assignWith(a network.Admission, seats seating) (network.Ses
 	var anchor event.JoinAnchor
 	var departing []uint32
 	m.world.RunSafe(func() { anchor, departing = m.joinAnchorLocked(), m.departingLocked() })
-	o, err := m.assignFor(anchor, relayedJoin{}, departing, a.Keys(), a.Seat, a.Pass, a.Ticket, seats)
+	assign := func() (network.SessionOffer, error) {
+		return m.assignFor(anchor, relayedJoin{}, departing, a.Keys(), a.Seat, a.Pass, a.Ticket, seats)
+	}
+	o, err := assign()
+	var left uint32
+	if err != nil {
+		m.world.RunSafe(func() { left = m.leftBehindLocked(err) })
+	}
+	if left != 0 {
+		departing = append(departing, left)
+		o, err = assign()
+	}
 	return o, m.settleStaleLink(err, m.SessionTransport())
+}
+
+// leftBehindLocked is whose place, refused a dial as linked still (err), a relay carried and
+// no link here leads to, that one gone or back on another run, zero for none: the key asking is
+// its player's, so its departure crosses now, with no silence window to pass first, and the
+// dial takes the place as a departing one's. Caller MUST hold updateMutex.
+func (m *Membership) leftBehindLocked(err error) (id uint32) {
+	var s *staleLink
+	if !errors.As(err, &s) {
+		return 0
+	}
+	m.linksLocked(func(l relayLinks) {
+		if l.LeftBehind(uint32(s.id)) {
+			id = uint32(s.id)
+			m.log.Info("session", "msg", "place nobody carries given up for its returning player", "peer", uint64(s.id))
+		}
+	})
+	return id
 }
 
 // seatKeys is the keys a seat's place is found among, of those its dial proved, in its
@@ -951,19 +980,16 @@ func (m *Membership) giveUpLocked(keys, drop []string) (freed bool) {
 	return freed
 }
 
-// nextDismissal hands the authority's tick the participant whose Wraith goes next:
-// the one a full session gives a newcomer the place of, else one whose player gave
-// its place up. The tick retires the relayed joins out of time too, as it ends every
-// other wait. Caller MUST hold updateMutex.
+// nextDismissal hands the authority's tick whose Wraith goes next: one whose player gave its
+// place up, else the one a full session gives a newcomer the place of, at each tick until it
+// has gone, since a bot whose holder is on its way back is passed over (expireWraiths). The
+// tick retires the relayed joins out of time too. Caller MUST hold updateMutex.
 func (m *Membership) nextDismissal() uint32 {
 	m.retireRelayedLocked()
-	if id := m.dismissWraith.Swap(0); id != 0 {
-		return id
-	}
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
 	if len(m.dropping) == 0 {
-		return 0
+		return uint32(m.yielding)
 	}
 	id := m.dropping[0]
 	m.dropping = m.dropping[1:]
@@ -1009,8 +1035,8 @@ var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this p
 // settleStaleLink is the refusal a dial a place still linked refused is given. A link
 // that stopped (NetworkProbeLostAfter, so jitter closes none) is one its player left,
 // closed so its departure crosses and the retry takes the place back; one that answers
-// refuses the dial as in use; a place held through a relay waits for the relay to see
-// its link go, or with the relay gone for the authority's silence window.
+// refuses the dial as in use; a place held through a relay waits for that relay, while it
+// stands, to see its link go (leftBehindLocked).
 func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 	var s *staleLink
 	p, ok := port.(engine.PeerDroppingPort)
@@ -1560,18 +1586,16 @@ func (m *Membership) leaveRoster(id link.PeerID, final bool) (back bool) {
 
 // yieldLocked asks the authority to dismiss the participant away longest, for a dial
 // a full session cannot otherwise admit, and reports whether a place is on its way.
-// It asks once until that dismissal applies; a bot whose holder is away waits for
-// its holder's, and a place coming back is not away. Caller holds sessionMu.
+// It asks for one until that dismissal applies; a bot whose holder is away, or is again,
+// waits for its holder's, and a place coming back is not away. Caller holds sessionMu.
 func (m *Membership) yieldLocked() bool {
-	if _, ok := m.awayLocked(m.yielding); ok {
-		return true
+	if p, ok := m.awayLocked(m.yielding); ok {
+		if _, waits := m.awayLocked(p.Holder); !waits {
+			return true
+		}
 	}
 	m.yielding = m.yieldableLocked()
-	if m.yielding == 0 {
-		return false
-	}
-	m.dismissWraith.Store(uint32(m.yielding))
-	return true
+	return m.yielding != 0
 }
 
 // PlaceWaits reports whether a place waits for a participant away and not coming
@@ -1654,20 +1678,18 @@ func (m *Membership) awayLocked(id link.PeerID) (network.RosterEntry, bool) {
 
 // crossPredecessorDeparture removes the authority that was lost from the roster. A
 // departure is a shared entity's destruction, so exactly one instance may produce it
-// (D-11) and that instance is the authority — which is the one that went. The
-// successor is the first instance that may, so it does, under the new term.
+// (D-11), the authority, which is the one that went: its successor is the first that may.
+// One that drove no cursor, a dedicated host, has no place to wait in, so it leaves for
+// good and its bots with it, as the session layer has it (NetworkSystem.retire).
 func (m *Membership) crossPredecessorDeparture(rec network.HandoffRecord) {
 	if rec.Predecessor == 0 {
 		return
 	}
-	i := slices.IndexFunc(rec.Roster, func(p network.RosterEntry) bool {
-		return p.ID == rec.Predecessor
-	})
-	slot := uint8(parameter.NoPlayerSlot)
-	if i >= 0 {
-		slot = rec.Roster[i].Slot
+	p := event.ParticipantDepartedPayload{Participant: uint32(rec.Predecessor), Slot: parameter.NoPlayerSlot, Dismissed: true}
+	if i := slices.IndexFunc(rec.Roster, func(e network.RosterEntry) bool { return e.ID == rec.Predecessor }); i >= 0 {
+		p.Slot, p.Dismissed = rec.Roster[i].Slot, false
 	}
-	m.crossDeparture(rec.Predecessor, slot)
+	m.pushDeparture(p, core.DomainPlayer)
 }
 
 // dropAbandonedCursors removes the participants an instance left alone will never

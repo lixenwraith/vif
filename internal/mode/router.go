@@ -650,7 +650,7 @@ func (r *Router) walkOn(now time.Time) {
 			if x < 0 || y < 0 || x >= config.MapWidth || y >= config.MapHeight || isCursorBlocked(r.ctx, x, y) {
 				if r.walk.blocks = 0; r.walk.bumped != way {
 					r.walk.bumped = way
-					r.ctx.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{ID: parameter.Sfx.MetalHit})
+					r.ctx.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{Name: parameter.SoundMetalHit})
 				}
 				return
 			}

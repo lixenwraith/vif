@@ -43,6 +43,7 @@ type stub struct {
 	// declines is a player that turned taking over off: the zero stub takes its turn.
 	declines bool
 	roster   []network.RosterEntry
+	arriving []network.RosterEntry // whose arrivals its barrier holds
 	port     engine.NetworkPort
 	u        *Authority // whose offer and records name this run's way up
 	world    snapshot.SharedCapture
@@ -150,6 +151,8 @@ func (s *stub) Redials() bool { return !s.seated && !s.loopless }
 func (s *stub) TakesOver() bool { return !s.declines }
 
 func (s *stub) Superseding() bool { return s.waits }
+
+func (s *stub) Arriving() []network.RosterEntry { return s.arriving }
 
 func (s *stub) WorldRoster() []network.RosterEntry {
 	s.mu.Lock()

@@ -835,6 +835,69 @@ func TestARecordOutlivesADepartureAlreadyScheduled(t *testing.T) {
 	}
 }
 
+// TestAPersonNobodyCarriesDepartsAsItsKeyAsks: a person whose relay left, or came back on
+// another run, which carries nobody the last one did and may be back under a hold before the
+// departure of that one applies, departs as its key asks for its place, and one whose arrival
+// waits does behind that; but nobody its relay carries, on a link of their own, or whose
+// link's loss has yet to be read, heard behind another since or gone already, nor a seat,
+// which goes with its holder.
+func TestAPersonNobodyCarriesDepartsAsItsKeyAsks(t *testing.T) {
+	t.Parallel()
+	const relay, other, left, moved, linked, away, deep, bot, arriving, unlinked = 7, 3, 4, 5, 6, 8, 9, 10, 11, 12
+	for name, held := range map[string]bool{"played": false, "held": true} {
+		port := &linkedPort{peers: []uint32{relay, other}}
+		s := sessionSystem(t, 1, 100, port)
+		s.CarriedOn(arriving, relay)
+		for i, id := range []uint32{relay, left, moved, linked, away, deep, bot, unlinked} {
+			e := spawnRemoteCursor(t, s.world, uint8(i+2), 10, 10, id)
+			if id != relay && id != unlinked {
+				s.CarriedOn(id, relay)
+			}
+			switch id {
+			case bot:
+				c, _ := s.world.Components.Cursor.GetPtr(e)
+				c.Holder = left
+			case away:
+				s.world.Components.Wraith.SetComponent(e, component.WraithComponent{})
+			}
+		}
+		s.CarriedOn(deep, left)
+		asks := func() (out []uint32) {
+			s.world.Resources.Event.Queue.Consume()
+			for id := range uint32(participantSlots) {
+				if s.LeftBehind(id) {
+					out = append(out, id)
+				}
+			}
+			var crossed []uint32
+			for _, ev := range s.world.Resources.Event.Queue.Consume() {
+				if p, ok := ev.Payload.(*event.ParticipantDepartedPayload); ok && !p.Dismissed {
+					crossed = append(crossed, p.Participant)
+				}
+			}
+			if !slices.Equal(crossed, out) {
+				t.Errorf("%s: the departures of %v crossed, those of %v reported", name, crossed, out)
+			}
+			return out
+		}
+		if out := asks(); len(out) != 0 {
+			t.Errorf("%s: their relay carrying them, %v departed", name, out)
+		}
+		crossRoster(s, 1, leaves)
+		if !held && !applyRoster(s.world, s) {
+			t.Fatal("the relay's departure was not due")
+		}
+		s.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: arriving, Slot: 13}})
+		port.peers = []uint32{relay, other, linked} // the relay's next run
+		s.RelayReturned(relay)
+		s.scheduleCrossings(other, rawBatch(t, moved, 100))
+		if out, want := asks(), []uint32{left, deep, arriving}; !slices.Equal(out, want) {
+			t.Errorf("%s: the relay back on another run, %v departed; want %v", name, out, want)
+		}
+	}
+}
+
 // TestWhoIsBehindAParticipantIsTakenWhereItIs: a record names whom a participant is
 // behind, so those behind one, however deep and its bots, are taken where it is from the
 // moment it has a link here or is heard on another, not after a window of their own, and
@@ -1560,7 +1623,8 @@ func TestSyncsWaitInsideTheApplyWindowAFewASlot(t *testing.T) {
 // TestADepartedIdentityLeavesNoFence: an identity is handed out again and its next
 // holder's sequence starts at one, so nothing of the departed holder may keep its fence
 // up, a crossing it had committed for a tick after its departure and the last capture's
-// among it, nor its link a place behind this run, though its cursor was gone already.
+// among it, one read ahead of that departure and installed since the next holder's arrival
+// too, nor its link a place behind this run, though its cursor was gone already.
 func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -1584,6 +1648,27 @@ func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	guest.scheduleCrossings(1, numbered(t, 2, 103, 104, 105, event.EventGoldJumpRequest, 1))
 	if behind := guest.Downstream(); len(guest.scheduled) != 1 || len(behind) != 0 {
 		t.Fatalf("the next holder's first crossing is scheduled %d times and %v are behind this run, want once and nobody", len(guest.scheduled), behind)
+	}
+
+	last := link.CrossingFences{{Source: 2, Seq: 57}} // of a capture read ahead of the departure, or of the arrival
+	for _, behind := range []bool{false, true} {
+		guest.scheduled, guest.applied = nil, nil
+		guest.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+		if !behind {
+			guest.AdoptSnapshot(101, 1, last)
+		}
+		guest.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
+		guest.scheduleCrossings(1, numbered(t, 2, 102, 103, 101, event.EventGoldJumpRequest, 1))
+		guest.applyDue(101)
+		if behind {
+			guest.AdoptSnapshot(100, 1, last)
+		}
+		guest.scheduleCrossings(1, numbered(t, 2, 103, 104, 105, event.EventGoldJumpRequest, 2))
+		fed, _, _, _ := guest.RetainedAfter(100, last, 0)
+		if len(guest.scheduled) != 1 || len(fed) != 1 {
+			t.Fatalf("such a capture installed behind the arrival %t, the next holder's second crossing is scheduled %d times and %d that applied are fed a projection of one, want one and its first",
+				behind, len(guest.scheduled), len(fed))
+		}
 	}
 }
 
@@ -1821,6 +1906,59 @@ func returnOf(t *testing.T, departs, arrives uint64) []byte {
 		t.Fatal(err)
 	}
 	return body
+}
+
+// TestASlotsSyncsStartOverWithTheRunAWorldIsPast: a guest that takes a world past a player's
+// departure and return, their frames ahead of it or behind, takes the owner syncs of the run
+// that came back, which count from one, and passes them down, and writes none of the last
+// run's that waited here over that world.
+func TestASlotsSyncsStartOverWithTheRunAWorldIsPast(t *testing.T) {
+	t.Parallel()
+	for _, behind := range []bool{false, true} {
+		port := &linkedPort{peers: []uint32{1, 5}}
+		s := sessionSystem(t, 3, 100, port)
+		s.Carry(5)
+		cursor := spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+		s.AdoptSnapshot(100, 1, nil)
+		sync := func(seq, at uint64, energy int64) {
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, Committed: true,
+				Frames: []event.ScheduledWireFrame{{Frame: stateFrame(syncFor(cursor, 5, seq, energy)), ApplyTick: at}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.scheduleCursorState(1, body)
+		}
+		holds := func(tick uint64, want int64) {
+			t.Helper()
+			s.applyDue(tick)
+			for _, ev := range slices.Clone(s.world.Resources.Event.Queue.Consume()) {
+				s.HandleEvent(ev)
+			}
+			s.world.Resources.Game.State.SetGameTicks(tick)
+			if c, _ := s.world.Components.Energy.GetComponent(cursor); c.Current != want {
+				t.Fatalf("the frames behind the world %t, at tick %d the cursor holds %d energy, want %d", behind, tick, c.Current, want)
+			}
+		}
+		sync(50, 101, 40)
+		holds(101, 40)
+		sync(51, 105, 41)
+		if !behind {
+			s.scheduleCrossings(1, returnOf(t, 110, 120))
+		}
+		s.world.Resources.Game.State.SetGameTicks(130)
+		s.world.Components.Energy.SetComponent(cursor, component.EnergyComponent{Current: 7}) // as the world installed has it
+		s.AdoptSnapshot(130, 1, nil)
+		if behind {
+			s.scheduleCrossings(1, returnOf(t, 110, 120))
+		}
+		holds(131, 7)
+		port.sent = nil
+		sync(1, 132, 63)
+		holds(132, 63)
+		if len(port.sent) != 1 {
+			t.Fatalf("the frames behind the world %t, %d of the new run's syncs went down, want one", behind, len(port.sent))
+		}
+	}
 }
 
 // numbered is one committed epoch of source's: the epoch it numbered it, the tick its

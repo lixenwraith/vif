@@ -236,7 +236,7 @@ func (s *TypingSystem) emitTypingError(cursor core.Entity) {
 	})
 
 	s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
-		ID: parameter.Sfx.Error,
+		Name: parameter.SoundError,
 	})
 
 	s.statErrors.Add(1)

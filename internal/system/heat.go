@@ -253,7 +253,7 @@ func (s *HeatSystem) addHeat(cursor core.Entity, delta, drain int) {
 	// A penalty resets overheat; a gain fills the burst meter
 	if delta < 0 {
 		heatComp.Overheat = 0
-		s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{ID: parameter.Sfx.MetalHit})
+		s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{Name: parameter.SoundMetalHit})
 	} else {
 		heatComp.Burst = min(heatComp.Burst+delta*parameter.BurstPerHeat, parameter.BurstFull)
 	}

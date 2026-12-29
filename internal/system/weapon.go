@@ -1241,7 +1241,7 @@ func (s *WeaponSystem) fireTracers(cursor core.Entity, originX, originY int, vol
 		}
 	}
 	if fired {
-		s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{ID: parameter.Sfx.Bullet})
+		s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{Name: parameter.SoundBullet})
 	}
 	return fired
 }

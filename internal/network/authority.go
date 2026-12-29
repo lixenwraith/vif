@@ -141,18 +141,20 @@ func (h HandoffRecord) Validate(roster []RosterEntry, chain SuccessionChain, hel
 		return fmt.Errorf("handoff %w", err)
 	}
 	// Only players may author, so only they must agree, and on their places alone: a seat
-	// crosses at its holder's word, and who is away is what each end applied of the lost
-	// authority's crossings, where one cut off, or a playout behind, lacks the last.
-	players := func(in []RosterEntry) []RosterEntry {
+	// crosses at its holder's word, and who is away, or gone for good since, is what each end
+	// applied of the lost authority's crossings, where one cut off, or a playout behind, lacks
+	// the last.
+	players := func(in, other []RosterEntry) []RosterEntry {
 		out := slices.DeleteFunc(slices.Clone(in), func(p RosterEntry) bool {
-			return p.ID == h.Predecessor || p.Holder != 0
+			return p.ID == h.Predecessor || p.Holder != 0 ||
+				p.Away && !slices.ContainsFunc(other, func(o RosterEntry) bool { return o.ID == p.ID })
 		})
 		for i := range out {
 			out[i].Away = false
 		}
 		return out
 	}
-	if !SameRoster(players(h.Roster), players(roster)) {
+	if !SameRoster(players(h.Roster, roster), players(roster, h.Roster)) {
 		return errors.New("handoff carries different surviving players")
 	}
 	// The lost authority's own word that this one was gone ahead of it: what it plays split

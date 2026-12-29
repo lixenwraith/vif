@@ -328,6 +328,31 @@ func TestAPersonToldNothingOfItsNextHostAsksForItsRecord(t *testing.T) {
 	}
 }
 
+// TestAPersonCutOffHearsOfItsNextHostFromWhomeverCarriesIt: a person whose relay went with
+// their host, and that heard of the relay alone, has no walk open. Linked to a guest that
+// relays for others once that one follows the next host, it is told of that host by it and
+// follows it there, and never goes on alone.
+func TestAPersonCutOffHearsOfItsNextHostFromWhomeverCarriesIt(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x5EED0A, 5, [][2]int{{1, 2}, {1, 3}, {1, 4}, {2, 5}, {3, 4}}, 3)
+	localCursors(t, apps)
+	primeRetention(t, apps)
+	group, carrier, person := apps[2:], apps[3], apps[4]
+	carrier.ctx.Relaying.Store(true)
+	closeParticipant(apps[1])
+	closeParticipant(apps[0])
+	if !settleAuthority(t, group[:2], func() bool { return authorityOf(carrier).Authority == 3 && !carrier.Context().TimeCtl.Held() }) {
+		t.Fatalf("the carrier holds %+v, want the next host", authorityOf(carrier))
+	}
+	transportOf(t, carrier).Mesh().Peer(4, 5)
+	if !settleAuthority(t, group, func() bool {
+		_ = group[0].corrections.PublishDue()
+		return authorityOf(person).Authority == 3 || authorityOf(person).Fork
+	}) || authorityOf(person).Fork || !person.membership.Reaches() {
+		t.Fatalf("the person holds %+v, a way up %t; want the next host, through its carrier", authorityOf(person), person.membership.Reaches())
+	}
+}
+
 // TestTheFirstGuestSucceedsAHostThatLeaves is the case every real session is, and the
 // one a quorum rule could never serve: one survivor out of a roster of two is a
 // majority of nothing, so under a vote it could only fork — a guest playing on with a
@@ -765,6 +790,12 @@ func TestASuccessorTakesPlayersAsTheFirstHostDid(t *testing.T) {
 		t.Fatal("the successor offers a session that ends with it; want the migrate policy its players hold")
 	}
 	waitForCursors(t, successor, 4) // the first host's Wraith among them
+	// Past the floor by which its survivors report, it keeps whom it seated itself
+	floor := successor.Position().Tick + parameter.NetworkSuccessionTicks + parameter.NetworkBarrierMaxDelayTicks
+	waitUntil(t, func() bool { return successor.Position().Tick > floor }, "the successor past its floor")
+	if joined := player.membership.LocalParticipant(); wraithIn(successor, player.membership.LocalSlot()) || !portOf(t, successor).Connected(joined) {
+		t.Fatalf("past its floor the successor sent participant %d away, whom it seated after it took the term", joined)
+	}
 
 	at := freeAddress(t)
 	var fixed, opened, again error
@@ -979,13 +1010,17 @@ func TestMembershipIsByteIdenticalAcrossAHandoff(t *testing.T) {
 // identity and slot at the successor, whose record is read off the cursors and names nobody
 // there: still scheduled, it applies behind the handoff into a place no newcomer was given,
 // under its own key; named by the chain alone, as one only another survivor heard, its
-// identity is given to nobody until a floor after play resumed, and then to the next.
+// identity is given to nobody until a floor after play resumed, and then to the next. One
+// whose run reported to that host before its arrival applied stays in past the floor, and one
+// that said nothing waits as a Wraith.
 func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		chain []link.PeerID
 		slot  uint8 // the first newcomer's
-	}{"scheduled": {[]link.PeerID{2, 3}, 4}, "named by the chain": {[]link.PeerID{2, 3, 4}, 3}} {
+		heard bool
+	}{"scheduled": {chain: []link.PeerID{2, 3}, slot: 4}, "scheduled, and heard": {chain: []link.PeerID{2, 3}, slot: 4, heard: true},
+		"named by the chain": {chain: []link.PeerID{2, 3, 4}, slot: 3}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			apps := meshSession(t, 0x5EEDBEEF, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}}, tc.chain...)
@@ -995,7 +1030,8 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 				next.World().Components.Energy.SetComponent(own, component.EnergyComponent{Current: 1 << 20})
 			})
 			primeRetention(t, apps)
-			came := network.RosterEntry{ID: 4, Slot: 3, Key: network.NewKey().ID()}
+			key := network.NewKey()
+			came := network.RosterEntry{ID: 4, Slot: 3, Key: key.ID()}
 			if scheduled {
 				host.World().RunSafe(func() {
 					host.World().PushEventFull(event.EventParticipantJoined, &event.ParticipantJoinedPayload{
@@ -1004,6 +1040,11 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 				host.Tick(1)
 			}
 			closeParticipant(host)
+			if tc.heard {
+				settleAuthority(t, apps[1:], func() bool { return next.authority.State().Authoring() })
+				said, _ := network.EncodeAuthorityReport(network.AuthorityReport{Term: network.FirstTerm + 1, From: came.ID, Host: 2}.Sign(key))
+				next.authority.Receive(uint8(network.MsgAuthorityReport), uint32(came.ID), said)
+			}
 			if !settleAuthority(t, apps[1:], func() bool { return next.authority.State().Authoring() && !next.Context().TimeCtl.Held() }) {
 				t.Fatalf("participant 2 took no session over: %+v", authorityOf(next))
 			}
@@ -1026,10 +1067,36 @@ func TestASuccessorGivesNoIdentityAnArrivalHolds(t *testing.T) {
 			}
 			held, _ := offer.Entry(came.ID)
 			i := slices.IndexFunc(next.membership.WorldRoster(), func(p network.RosterEntry) bool { return p.ID == came.ID && p.Key == came.Key })
+			if away := held.Away; away == tc.heard {
+				t.Fatalf("past the floor the arrival's place waits %t, its run heard %t", away, tc.heard)
+			}
 			if held.Away = false; held != came || i < 0 {
 				t.Fatalf("the arrival applied as %+v, its place offered as %+v; want %+v", next.membership.WorldRoster(), held, came)
 			}
 		})
+	}
+}
+
+// TestALostDedicatedHostsBotsLeaveNoPlaceTaken: a host that drove no cursor has no place to
+// come back to, so where it is lost its bots go with it for good, and a newcomer at its
+// successor is given a slot no cursor holds.
+func TestALostDedicatedHostsBotsLeaveNoPlaceTaken(t *testing.T) {
+	t.Parallel()
+	apps := meshRostered(t, Config{Seed: 0x5EEDBEEF, Width: 120, Height: 40}, 4, [][2]int{{1, 2}, {1, 3}, {1, 4}, {2, 4}}, func(r []network.RosterEntry) {
+		r[0].Slot, r[1].Slot, r[2].Slot, r[3].Slot = parameter.NoPlayerSlot, 0, 1, 2
+		r[2].Holder, r[2].Bot = 1, true
+	}, 2)
+	primeRetention(t, apps)
+	next, group := apps[1], []*App{apps[1], apps[3]}
+	closeParticipant(apps[2])
+	closeParticipant(apps[0])
+	if !settleAuthority(t, group, func() bool {
+		return next.authority.State().Authoring() && !slices.ContainsFunc(group, func(a *App) bool { return cursorIn(a, 1) })
+	}) {
+		t.Fatalf("with its host gone for good, participant 2 holds %+v and the roster %+v; want the host's term and no bot of its", authorityOf(next), next.membership.WorldRoster())
+	}
+	if offer := seatOnPipe(t, next); cursorIn(next, assignedSlot(offer)) {
+		t.Fatalf("a newcomer is given slot %d, which a cursor holds", assignedSlot(offer))
 	}
 }
 

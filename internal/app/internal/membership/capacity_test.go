@@ -144,9 +144,9 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 	}
 	for range 2 {
 		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID()}, network.SeatChoice{}, nil, nil, seatAnyone)
-		if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || m.dismissWraith.Load() != 0 {
+		if !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || m.yielding != 0 {
 			t.Fatalf("a newcomer to a one-place session whose player left was answered %v, participant %d dismissed; want it full, nobody dismissed",
-				err, m.dismissWraith.Load())
+				err, m.yielding)
 		}
 	}
 	if p, err := m.keyedLocked([]string{key}, 0, nil, false); err != nil || p.ID != 2 {
@@ -174,11 +174,28 @@ func TestASeatInPlaceOfItsOwnAsksForNoOthers(t *testing.T) {
 		}
 		_, err := m.assignFor(event.JoinAnchor{}, relayedJoin{}, nil, []string{network.NewKey().ID(), own},
 			network.SeatChoice{New: true, Drop: []string{own}}, nil, nil, seatAnyone)
-		others := m.dismissWraith.Load()
+		others := m.yielding
 		if given := m.nextDismissal(); !errors.Is(err, &network.Refusal{Code: network.RefusalYielding}) || others != 0 || given != 2 {
 			t.Errorf("in a session of %d, a seat in place of its own was answered %v, %d dismissed and %d asked for; want its own, 2, on its way",
 				len(waiting), err, given, others)
 		}
+	}
+}
+
+// TestAPlaceIsPromisedOnlyWhileItMayBeGivenUp: the place of a bot asked for while its holder
+// was on its way back is asked for no more once that return came to nothing, the holder away
+// again and its bot's place going with its own: that one's is asked for instead.
+func TestAPlaceIsPromisedOnlyWhileItMayBeGivenUp(t *testing.T) {
+	t.Parallel()
+	const holder, bot = 2, 3
+	m := &Membership{awayOrder: []link.PeerID{bot, holder}, returning: map[link.PeerID]returnPlace{},
+		sessionRoster: []network.RosterEntry{{ID: 1}, {ID: holder, Slot: 1, Away: true}, {ID: bot, Slot: 2, Holder: holder, Away: true}}}
+	m.returning[holder] = returnPlace{entry: m.sessionRoster[1]}
+	for _, want := range []link.PeerID{bot, holder} {
+		if !m.yieldLocked() || m.yielding != want {
+			t.Fatalf("with the holder on its way back %t, participant %d's place is asked for; want %d's", want == bot, m.yielding, want)
+		}
+		m.giveBack(holder)
 	}
 }
 

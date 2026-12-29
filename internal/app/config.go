@@ -96,6 +96,9 @@ type wiring struct {
 	// unjournaled, not unstarted.
 	journalCarried bool
 
+	// left says the run this one replaces ended with its player away (App.left)
+	left bool
+
 	// console is the console's lines the run this one replaces listed, and keys the
 	// keymap it read (App.keys)
 	console []engine.ConsoleLine
@@ -247,7 +250,7 @@ func (c runConfig) restarted(next *restartRequest) (runConfig, *runConfig) {
 	c.Membership.Passphrase, c.Membership.PhraseKeys = next.Passphrase, next.PhraseKeys
 	c.wiring.membership.Door, c.wiring.membership.KeepsGate = next.Door, next.KeepsGate
 	c.Journal, c.wiring.journalCarried = next.Journal, next.Journal
-	c.wiring.console, c.wiring.keys = next.Console, next.keys
+	c.wiring.console, c.wiring.keys, c.wiring.left = next.Console, next.keys, next.left
 	if next.Fitted != (screen{}) { // a map fixed to fit keeps its size, whatever the screen is by now
 		c.Width, c.Height, c.FitSize = next.Fitted.w, next.Fitted.h, false
 	}

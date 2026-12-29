@@ -294,7 +294,7 @@ func (s *NuggetSystem) findCell() (cell component.PositionComponent, found bool)
 // collectNugget rewards the cursor that collected the active nugget.
 func (s *NuggetSystem) collectNugget(cursor core.Entity) {
 	s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
-		ID: parameter.Sfx.Whoosh,
+		Name: parameter.SoundWhoosh,
 	})
 
 	s.world.DestroyEntity(s.activeNuggetEntity)

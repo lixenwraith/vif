@@ -80,6 +80,14 @@ Tests · Locks · Docs · Git and branches.
   the probes a link answered shapes the far end (`link.LinkShape{LatencyTicks: 2}`); and
   `PublishDue` on a guest says an index in its authority's name, so only the coordinator
   publishes there, as in a live run.
+- A mesh fight ticks faster than the wall, by which a host budgets what a link sends
+  (`driveIngress`): one of minutes evicts its guest, who then hosts alone. Run it with
+  `authority.SetSlowPolicy(converge.SlowPolicy{})`, and with no `LossEvery` where it reads
+  what is refused: a stream loses no frame, and a world short of one numbers bodies apart.
+- The walk's fuzz gives a run that stands, and one cut off, the way up any neighbor with a
+  host has, a later term's included, and has every relay joined at carry whoever asks
+  (`party.keep`, `newParty`): what a path is found by, an epoch come back committed, is
+  tested over `internal/app`'s mesh.
 - Random parties of the walk's fuzz (`newParty`) split thirty times as often where the
   script is weighted to a cut from the host, a pass and a host going as where its bytes are
   drawn: soak a succession change that way, and shrink what fails to its seed.
@@ -223,6 +231,13 @@ Tests · Locks · Docs · Git and branches.
 - A run's `Position` is a whole `event.Stamp`, whose `Boundary` moves with each settle
   between two ticks and stands at zero in `converge`'s stub: to ask whether a run ticked,
   compare its `Run` and `Tick`, or ask `Held`.
+- From a new game's `Init` to the next drain, a tick's or the correction loop's between two
+  (`DrainOffTick`), the barrier is down, and what is pushed to cross applies here alone: a
+  test that crosses while a new game waits for its press calls `ApplyPendingCorrections`
+  first, as the loop had.
+- An authority knows its group by the reports it read and whom it seated itself
+  (`Authority.joinedLocked`), and a participant's key by its cursor or its arrival scheduled
+  here (`keyOf`): a rule read off the cursors alone misses whoever a crossing still brings.
 - A hold brings no tick and no index after its one round: a need left to the next of
   either waits for the resume, so it is asked at once (`Corrections.askHeld`), or its host
   asked again (`Authority.askStanding`).
@@ -423,10 +438,10 @@ Tests · Locks · Docs · Git and branches.
   a seek loses it. A
   setting only the speakers read sits on `engine.AudioResource` (`Pref`, `Bed`),
   which `system.HandOverAudio` moves to the copy.
-- `parameter.Sfx` is written by every App's `AudioService.Start`, and tests run
-  several Apps in one process: code that runs every tick reads none of it, or CI's
-  race run halts on the pair; a drone names its sound instead
-  (`parameter.SoundHum`).
+- A process runs several Apps at once, a player's, each of their bots' and a test's, so a
+  package-level variable a run's start writes races with what another's tick reads: what a
+  start resolves sits on the run, or is resolved where it is used, as `AudioSystem`
+  resolves the names Go asks for sounds by (`parameter.SoundCoin`).
 
 ## Docs
 

@@ -73,8 +73,10 @@ type restartRequest struct {
 	// which the next one keeps as the size named, zeros where it fitted none
 	Fitted screen
 
-	// keys is this run's keymap (App.keys), which the next keeps where its own fails
+	// keys is this run's keymap (App.keys), which the next keeps where its own fails, and
+	// left that its player was away (App.left), which nothing tells the next again
 	keys *input.KeyTable
+	left bool
 }
 
 // replaceWith latches req as the run to build next, as joinAnew alone does beside it.

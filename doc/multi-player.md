@@ -929,7 +929,7 @@ Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only w
 its turn comes: the first's as its walk begins, the *k*-th's *k* windows
 (`parameter.NetworkSuccessionWindow`, 5 s on the wall clock, since the session stands
 frozen) after the loss, whoever counts, since the first may wait out a redial of the lost
-host that one a relay carries, or a run that redials nothing, never makes
+host, or of its relay's door, that a run that redials nothing never makes
 (`Authority.turnsLocked`). A receiver refuses a
 record whose authority is not the candidate for that term on a list it reads for itself,
 so two hosts that walked one list never share a term: its own chain, and what
@@ -984,17 +984,21 @@ The procedure on each survivor is:
    it plays on, predicting alone, and says so (`Membership.freeze`), so a game whose
    server ended goes on without a hitch and one whose link is gone a while is not
    stopped for it; the run admitted back takes its place, the host's world with it, and
-   what it played alone meanwhile is the fork's or nobody's. One a relay carries waits
-   on that relay, standing still. A survivor that reached its host through another
-   participant walks at once, but for a person in play a relay carries in a session
-   that does not migrate: that relay redials the host and then forks keeping the
-   person's place (§5.5), so the person waits on it, frozen, while its link to the
-   relay stands, up to `NetworkFollowWindow` (two windows), and once that link goes it
-   redials the relay at the door it joined it at, as a person cut off from its relay
-   does (below), and goes on in the session the relay opened (`Authority.following`,
-   `Authority.endFollow`). The link's going and the notice may reach it in either
-   order, and the notice again later; a bot and a script's run fork with the relay. The
-   place is the dial's to prove while the redial and the walk last, and the run is its
+   what it played alone meanwhile is the fork's or nobody's. A person in play a relay
+   carries waits on that relay, frozen (`Authority.following`): it redials the host, and
+   taken back plays on as another run, which closes the links of the one before it and
+   serves the same door. Once its link to the relay goes the person redials the relay at
+   the door it joined it at, for a window, as a person cut off from its relay does
+   (below), and the host gives its place up on its key (§5.4). Where the session
+   migrates the walk stays open meanwhile: it follows a record that comes, and takes a turn
+   of its own or gives up only once the wait, a window while the relay stays linked, and
+   that redial are over (`Authority.driveFollow`), or for a turn a pass short of the next
+   candidate's, for its record to reach that one first. Where nobody's turn follows, no guest
+   taking over or the session pinned, the wait is `NetworkFollowWindow` (two windows), and
+   in a pinned one that relay's fork keeps the person's place (§5.5), who goes on in the
+   session it opened (`Authority.endFollow`). The link's going and the notice may reach it
+   in either order, and the notice again later; a bot and a script's run wait on no relay.
+   The place is the dial's to prove while the redial and the walk last, and the run is its
    participant throughout: its key signs its notices, its links and, its turn come, the
    record it takes the term with (`Membership.LocalKey`, which answers through the
    loan, `Membership.lent`, while the run's own place is nil: what signs for the run
@@ -1048,8 +1052,8 @@ The procedure on each survivor is:
    its relay carries once `NetworkFollowWindow` passes with that relay linked, or as a
    person cut off from its relay does once that relay has gone (step 2); only that
    wait on a relay freezes it, a redial of its host being played through. A migrate
-   session none of whose guests takes
-   over has no candidate, and each survivor forks as its walk opens.
+   session none of whose guests takes over has no candidate, and each survivor forks as
+   its walk opens, or as the wait and the redial of step 2 end.
 
 Retention *ordering* is deliberately not an eligibility test: the list decides who
 is next, and a host a cadence behind a peer costs that peer one correction.
@@ -1098,26 +1102,29 @@ refuses a higher term met later, because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 
-A handoff preserves every surviving player's place exactly: identity, slot, key and name.
-Who of them is away is the record's word, since each end holds what it applied of the
-lost authority's crossings, and one cut off or a playout behind lacks the last. The lost
-predecessor may differ when its departure straddles the handoff, and any bot may: a seat
-crosses at its holder's word, and a receiver a playout behind its relay may hold that
-crossing unapplied when the record reaches it. The host produces the
-predecessor's departure as the ordinary crossing, because it may, and the place
-waits as a Wraith (§5.4). A convergence floor (`NetworkSuccessionTicks`) after its
-group resumes, every independent participant that reported no membership in its
-group departs the same way, its bots with it: a survivor that followed another host,
-or forked. The floor comes after play resumes rather than at once, so a survivor
-still arriving through a relay hop is not sent away. One whose report reaches the host
-once its departure crossed, the floor's or the one its lost link crossed, is given
-its place back over a link that stands, with the bots that departure took, as a key's
-return gives one, and its entry in the
-chain, which goes at everyone with that departure (`Authority.takeBack`,
-`Instance.CrossReturn`): the floor is the deadline for the report, not for the
-survivor. Its arrival stands behind a departure still to apply, which then closes
-no link of its (§5.4), and its cursor stands everywhere, on its own run too, as the
-session last committed it.
+A handoff preserves every surviving player's place exactly: identity, slot, key and
+name. Who of them is away is the record's word, since each end holds what it applied of
+the lost authority's crossings, and one cut off or a playout behind lacks the last: a
+place that waits at one end and is dismissed at the other is no surviving player, and
+one held away whose return is still to apply is here. The lost predecessor may differ
+when its departure straddles the handoff, and any bot may: a seat crosses at its
+holder's word, and a receiver a playout behind its relay may hold that crossing
+unapplied when the record reaches it. The host produces the predecessor's departure as
+the ordinary crossing, because it may, and the place waits as a Wraith (§5.4); a
+dedicated host, which has no place to wait in, leaves for good with its bots. A
+convergence floor (`NetworkSuccessionTicks`) after its group resumes, every independent
+participant that reported no membership in its group departs the same way, its bots with
+it: a survivor that followed another host, or forked. Whoever the host itself seated or
+gave a place back since is of its group and reports nothing (`Authority.NoteJoined`).
+The floor comes after play resumes rather than at once, so a survivor still arriving
+through a relay hop is not sent away. One whose report reaches the host once its
+departure crossed, the floor's or the one its lost link crossed, is given its place back
+over a link that stands, with the bots that departure took, as a key's return gives one,
+and its entry in the chain, which goes at everyone with that departure
+(`Authority.takeBack`, `Instance.CrossReturn`): the floor is the deadline for the
+report, not for the survivor. Its arrival stands behind a departure still to apply,
+which then closes no link of its (§5.4), and its cursor stands everywhere, on its own
+run too, as the session last committed it.
 
 A place the lost host was giving holds at its successor. An arrival it crossed that is
 still scheduled there applies behind the handoff, so the successor's roster has it
@@ -1225,12 +1232,15 @@ predecessor and the bots — are not the receiver's, place for place, whoever is
 `Addr` field on that struct would make a guest that rebound its port look like a different
 roster and fail every handoff.
 
-**Append-only is what makes it a legal succession input.** The list
-(`SuccessionCandidates`) must be a function of state every survivor holds
-identically, and a broadcast is identical only eventually. Appending never reorders,
-so any two participants hold a chain and one of its prefixes — and a prefix and its
-extension list the same candidates in the same order as far as the prefix goes. That
-is the whole of the agreement, and it needs no barrier crossing.
+**The last list published is what makes it a legal succession input.** The list
+(`SuccessionCandidates`) must be a function of state every survivor holds identically,
+and a broadcast is identical only eventually. Its holder alone publishes the chain,
+whole and under a higher count each time: a joiner goes at its end, and so does one back
+in its place after its departure dropped its entry, where it dials in and declares its
+port again or its holder's own record has it. A survivor walks down the last list
+published, which each passes on (below), less whom the roster holds gone, or away with
+no return still to apply (`Authority.walkRoster`). That is the whole of the agreement,
+and it needs no barrier crossing.
 
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
@@ -1536,9 +1546,15 @@ that answers is another run of the player's playing there, one that proves a pla
 another run holds, as a build without place locks does: the dial is refused
 `RefusalInUse`, for good, and the link kept, so two such runs never take the place
 from each other in turn; a run redialing its own place, whose host has yet to see
-the link it lost stop, dials on through that answer (`redialEnds`). A place held through a relay waits for the relay to see its
-link go, or with the relay gone for the silence window, and one another dial is
-taking back is refused `RefusalReturning`. The roster carries public keys alone
+the link it lost stop, dials on through that answer (`redialEnds`). A place held through a
+relay waits for that relay, while it stands, to see its link go. Where no link leads to
+that person any more, as the relay left or came back by its own key, on another run, which
+carries nobody the last one did (`NetworkSystem.RelayReturned`), nobody is left to report
+them, and their key says it: the departure crosses as the dial asks, and the same answer
+gives the place back, under a hold too (`Membership.leftBehindLocked`,
+`NetworkSystem.LeftBehind`). One who dials nothing waits out the silence window, heard
+meanwhile through whoever else carries them. A place another dial is taking back is
+refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce on the channel it was made on, so no other peer can
 take a place from what it reads; a relay carries a dial's proofs to the authority
 over a challenge it asked the authority for (`RelayNonce`), so it can take none
@@ -1577,24 +1593,26 @@ The run that comes back lands on a world whose cursor in its place is the last r
 live, and **supersedes** that run (`SessionState.Superseding`): until its own arrival
 applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and applies what its
 identity crossed as a peer's, since every instance forgets that sequence only as the
-departure applies. Its own crossings number on from that run's, so a capture read
-before its arrival counts none of them. The wait ends as its arrival dispatches
+departure applies. Its own crossings number on from that run's, so a capture read before
+its arrival counts none of them. The wait ends as its arrival dispatches
 (`World.TakePlace`), at a world installed at or past the tick the arrival applies at
 (`NetworkSystem.settleArrival`), which drops what that run crossed as its departure
 would, or as the run leaves or forks, which takes the cursor in its place
 (`takeOwnPlaceLocked`). A run whose authority goes first follows the next host as any
 survivor does, taking no term itself: a held host flushed nothing, so no successor's
 group holds its arrival, and the membership report it makes says so
-(`AuthorityReport.Back`). Its host answers that with the departure of the run before
-it, which has everyone forget that run's sequence and its seats wait, and the arrival
-behind it (`Membership.CrossReturn`). The session note carries the wait
+(`AuthorityReport.Back`), as a run's does whose place waited as a Wraith, of an arrival
+no other holds. Its host answers that with the departure of the run before it where that
+has yet to be crossed, which has everyone forget that run's sequence and its seats wait,
+and the arrival behind it, and its seats come back by their own keys
+(`Membership.CrossReturn`). The session note carries the wait
 (`SessionStatePayload.Superseding`), so a replay binds the cursor where the run did.
-Session state a replay must follow changes only through that note
-(`World.LatchSession`, `Supersede`): a flag an install or a link event flips with no
-note binds the replay's cursor at another tick, while a change a dispatch makes needs
-none, since the replay dispatches too (`World.TakePlace`). Its bots are seated once the
-hold ends, their retries lasting it (`playSeat`): a relay that joined under a hold has
-proved no world to gate them with.
+Session state a replay must follow changes only through that note (`World.LatchSession`,
+`Supersede`): a flag an install or a link event flips with no note binds the replay's
+cursor at another tick, while a change a dispatch makes needs none, since the replay
+dispatches too (`World.TakePlace`). Its bots are seated once the hold ends, their
+retries lasting it (`playSeat`): a relay that joined under a hold has proved no world to
+gate them with.
 
 A crossing made around a return, that of a run that plays on or of one that supersedes
 another, applies on the run as often as at its authority, and once from the return on. The

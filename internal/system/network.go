@@ -449,11 +449,12 @@ type lostChange struct {
 
 // carrierRecord is the participant another is behind, and the tick that was named or an
 // epoch of the other's last taken. ahead marks one named with a departure of the other's
-// still to apply here: it is of whoever has the place next.
+// still to apply here: it is of whoever has the place next. left marks one whose relay
+// left, or came back on another run, with nobody named since.
 type carrierRecord struct {
-	via   uint32
-	at    uint64
-	ahead bool
+	via         uint32
+	at          uint64
+	ahead, left bool
 }
 
 // placeRecord is whose seat a participant is, zero for nobody's, whose it was where a world gave
@@ -802,7 +803,9 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
 		(e == 0 || id == s.participantID() || s.places[id].parted || s.world.Components.Wraith.HasEntity(e)) {
 		s.mu.Lock()
-		s.startOverLocked(id, s.changeTick(id))
+		if s.startOverLocked(id, s.changeTick(id)); id != s.localSource { // one of its own numbers on
+			s.dropFencesLocked(func(source uint32) bool { return source == id })
+		}
 		s.mu.Unlock()
 	}
 	control := component.ControlRemote
@@ -821,7 +824,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	}
 	d := s.dueFor(p.Participant)
 	d.spawning, d.slot, d.holder, d.left = true, p.Slot, p.Holder, false
-	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
+	s.openSlot(p.Slot, s.changeTick(p.Participant))
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant], s.search.letGo[p.Participant] = false, false, false
 		s.places[p.Participant].holder, s.places[p.Participant].was, s.places[p.Participant].parted = p.Holder, 0, false
@@ -831,6 +834,13 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 		s.noteDismissal(&left)
 		s.retire(&left, s.changeTick(p.Participant))
 	}
+}
+
+// openSlot starts a slot's owner syncs over for the run an arrival at tick at gives it, whose
+// own count from one, and drops what waits of the last run's by then.
+func (s *NetworkSystem) openSlot(slot uint8, at uint64) {
+	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
+	s.states = slices.DeleteFunc(s.states, func(st pendingState) bool { return st.payload.Slot == slot && st.applyTick <= at })
 }
 
 // holderGone reports a seat's holder away, or dismissed, by Shared state alone: a seat
@@ -1016,7 +1026,7 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 			// not this run's way up and brought no later term
 			for id := range s.carriers {
 				if s.carriers[id].via == p.Participant {
-					s.carriers[id] = carrierRecord{}
+					s.carriers[id] = carrierRecord{left: true}
 				}
 			}
 			s.search.letGo[p.Participant] = false
@@ -1309,9 +1319,9 @@ func (s *NetworkSystem) forgetLocked(gone func(uint32) bool, drop func(barrierAr
 
 // passLocked takes a roster change the world installed holds, which never applies here, as an
 // instance it applies on does: refused off anyone but the authority, a departure drops the
-// crossings of its participant and of each seat it held, and an arrival starts over the
-// windows of one that was gone, whose crossings due by then applied ahead of it. Reports the
-// own placements among what went. Caller holds s.mu.
+// crossings of its participant and of each seat it held, and an arrival starts over the slot's
+// syncs and the windows of one that was gone, whose crossings due by then applied ahead of it.
+// Reports the own placements among what went. Caller holds s.mu.
 func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 	if !s.admissibleFromSource(a.frame.Event, a.frame.Domain, nil, a.source, a.authored) {
 		return 0
@@ -1335,6 +1345,9 @@ func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 			s.places[id].back = max(s.places[id].back, a.applyTick)
 		}
 		s.places[id].holder, s.places[id].was, s.places[id].parted = p.Holder, 0, false
+		if int(p.Slot) < parameter.MaxPlayers {
+			s.openSlot(p.Slot, a.applyTick)
+		}
 	}
 	return settled
 }
@@ -1546,6 +1559,9 @@ func (s *NetworkSystem) schedule(ev event.GameEvent) {
 	switch p := ev.Payload.(type) {
 	case *event.ParticipantJoinedPayload:
 		s.heard(p.Participant)
+		if id := int(p.Participant); id >= 0 && id < len(s.lost) && !s.lost[id].how.Dismissed {
+			s.lost[id] = lostChange{} // it stands for a departure the new game kept (keepLost)
+		}
 	case *event.ParticipantDepartedPayload:
 		s.heard(p.Participant)
 	}
@@ -1807,6 +1823,7 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 func (s *NetworkSystem) RetainedAfter(tick uint64, fences link.CrossingFences, fed uint64) (frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin, last uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fences = s.standingLocked(tick, fences)
 	for _, a := range s.applied {
 		if held, _ := capturedBy(a, tick, fences); held || a.nth <= fed {
 			continue
@@ -1898,6 +1915,16 @@ func capturedBy(a barrierArtifact, tick uint64, fences link.CrossingFences) (hel
 	return held, held
 }
 
+// standingLocked is the fences of a capture read at tick, less each peer's that departed here
+// past it: what that one counted, which went as it left, says nothing of who has its identity
+// since. Caller holds s.mu.
+func (s *NetworkSystem) standingLocked(tick uint64, fences link.CrossingFences) link.CrossingFences {
+	return slices.DeleteFunc(slices.Clone(fences), func(f link.CrossingFence) bool {
+		id := uint32(f.Source)
+		return id != s.localSource && int(id) >= 0 && int(id) < len(s.places) && s.places[id].left > tick
+	})
+}
+
 // ScheduleReplay puts artifacts another instance retained on this barrier's
 // schedule, for a projection world to apply at their ticks. One due at or before
 // the next tick applies then: a record the capture missed because it reached the
@@ -1911,7 +1938,7 @@ func (s *NetworkSystem) ScheduleReplay(fresh bool, frames []event.ScheduledWireF
 	}
 	for i, f := range frames {
 		a := barrierArtifact{frame: f.Frame, applyTick: f.ApplyTick, source: sources[i], origin: origins[i]}
-		if barrierBound(f.Frame.Event) {
+		if crossingRules[f.Frame.Event].holds != nil || barrierBound(f.Frame.Event) {
 			a.origin = event.OriginNetwork // or an own one's handler takes it for one nobody crossed (holdsYet)
 		}
 		s.scheduled = append(s.scheduled, a)
@@ -2006,6 +2033,7 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 	at := s.localTick()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fences = s.standingLocked(captured, fences)
 	s.snapshotFloor = captured
 	s.snapshotAuthority = authority
 	s.snapshotFences = fences
@@ -2241,18 +2269,21 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 }
 
 // otherAuthority refuses a batch made or committed under another authority than this
-// instance follows, by its term or by the host that holds it, and reports whether it did.
-// Off the way up, one of a later term, or of another host of this one, says that link's
-// participant follows a host this instance does not, and will not come over to it inside the
-// term: it is let go here, as an index is (Corrections.answerManifest), a cadence sooner.
+// instance follows, by its term or its host, and reports whether it did. Off the way up, a
+// later term, or another host of this one, lets that link go, as an index does
+// (Corrections.answerManifest), a cadence sooner. A raw one of a term this one left, off a
+// link carried here, leaves it behind this one, whose next index has its sender ask (admit).
 func (s *NetworkSystem) otherAuthority(from uint32, batch event.WireBatch) bool {
 	term := s.term()
 	if batch.Term == term && batch.Authority == s.authorityParticipant() {
 		return false
 	}
 	s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
-	if batch.Term >= term && s.WayUp(from) {
+	switch {
+	case batch.Term >= term && s.WayUp(from):
 		s.LetGo(from)
+	case batch.Term < term && !batch.Committed && batch.Source != batch.Authority && s.carries(from):
+		s.noteDown(from)
 	}
 	return true
 }
@@ -3942,6 +3973,27 @@ func (s *NetworkSystem) noteCarrier(source, from uint32) {
 		c.via = from
 	}
 	c.at = s.localTick()
+}
+
+// RelayReturned has a relay back in its place on another run, which carries nobody the one
+// before it did, as its departure says once it applies, past a hold's end. Caller holds the
+// world lock.
+func (s *NetworkSystem) RelayReturned(relay uint32) {
+	for i := range s.carriers {
+		if s.carriers[i].via == relay {
+			s.carriers[i] = carrierRecord{left: true}
+		}
+	}
+}
+
+// LeftBehind crosses the departure of a person in whom a relay carried and no link here
+// leads to any more, and reports it: nobody else is left to say so, where the loss of a
+// link of their own is on its way here (drainWith). Caller holds the world lock.
+func (s *NetworkSystem) LeftBehind(id uint32) bool {
+	if int(id) >= len(s.carriers) || !s.carriers[id].left && s.carriers[id].via == 0 {
+		return false
+	}
+	return s.CrossedIn(id) && s.Carrier(id) == 0 && !s.seat(id) && !s.Gone(id) && s.announceDeparture(id, 0, false)
 }
 
 // linked reports whether a participant is on a direct link of this instance.

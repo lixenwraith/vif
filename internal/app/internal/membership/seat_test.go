@@ -99,6 +99,8 @@ type sessionLinks struct {
 	up      uint32
 	carried map[uint32]uint32
 	gone    uint32 // whose place waits
+	left    uint32 // whom no link leads to any more, until their departure crosses
+	again   uint32 // who came back last on another run
 	stopped bool
 }
 
@@ -107,6 +109,13 @@ func (l *sessionLinks) WayUp(from uint32) bool  { return from != 0 && from == l.
 func (l *sessionLinks) Carries(uint32) bool     { return !l.stopped }
 func (l *sessionLinks) CarriedOn(id, on uint32) { l.carried[id] = on }
 func (l *sessionLinks) Gone(id uint32) bool     { return id == l.gone }
+func (l *sessionLinks) RelayReturned(id uint32) { l.again = id }
+func (l *sessionLinks) LeftBehind(id uint32) (crosses bool) {
+	if crosses = id == l.left; crosses {
+		l.left = 0
+	}
+	return crosses
+}
 func (l *sessionLinks) Carrier(id uint32) (on uint32) {
 	for on = l.carried[id]; on != l.up+2 && l.carried[on] != 0; on = l.carried[on] {
 	}
@@ -199,6 +208,36 @@ func TestASessionWithNoIdentityFreeSeatsNobody(t *testing.T) {
 	err := joinAt(next.sessionAcceptor(nil, true), network.JoinerReport{}, nil)
 	if !errors.Is(err, errSessionHandoff) || !slices.Equal(next.sessionRoster, held) {
 		t.Fatalf("a newcomer is answered %v, the roster %+v; want it told to come back, the roster %+v", err, next.sessionRoster, held)
+	}
+}
+
+// TestAKeyTakesBackAPlaceNobodyCarriesAtOnce: the key of a place no link of the host's leads
+// to any more is given it in the answer its dial waits for, at a relay's door as at the
+// host's, its departure crossing as it asks; one still linked is refused at both. Its
+// arrival says that whoever its last run carried is carried no more, a survivor's does not.
+func TestAKeyTakesBackAPlaceNobodyCarriesAtOnce(t *testing.T) {
+	t.Parallel()
+	const person = 3
+	for name, way := range map[string]func(host, relay *Membership) func(net.Conn) (link.PeerID, error){
+		"the host's door": func(host, _ *Membership) func(net.Conn) (link.PeerID, error) { return host.sessionAcceptor(nil, true) },
+		"a relay's door":  func(_, relay *Membership) func(net.Conn) (link.PeerID, error) { return relay.relayAcceptor(nil, true) },
+	} {
+		host, relay, deep := relayedSession(t)
+		in := way(host, relay)
+		if err := joinAt(in, network.JoinerReport{}, nil, deep.LocalKey()); !errors.Is(err, errPlaceInUse) || len(host.sessionRoster) != 3 {
+			t.Fatalf("%s answered the key of a place still linked %v, the roster %+v; want it in use", name, err, host.sessionRoster)
+		}
+		linksOf(host).left = person
+		if err := joinAt(in, network.JoinerReport{}, nil, deep.LocalKey()); err != nil || len(host.sessionRoster) != 3 {
+			t.Errorf("%s answered the key of a place nobody carries %v, the roster %+v; want its place back", name, err, host.sessionRoster)
+		}
+		host.crossArrivalLocked(2, 1)
+		if again := linksOf(host).again; again != 0 {
+			t.Errorf("%s: the arrival of %d on the run it had reads as another run's", name, again)
+		}
+		if host.crossArrivalLocked(person, 2); linksOf(host).again != person {
+			t.Errorf("%s: the arrival of a person their key took back does not read as another run's", name)
+		}
 	}
 }
 

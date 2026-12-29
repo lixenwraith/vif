@@ -210,7 +210,7 @@ func TestEveryCursorThatWorkedOnGoldIsPaidItsCompletion(t *testing.T) {
 	}
 	coins := 0
 	for _, ev := range r.seen {
-		if p, ok := ev.Payload.(*event.SoundRequestPayload); ok && p.ID == parameter.Sfx.Coin && p.Placed {
+		if p, ok := ev.Payload.(*event.SoundRequestPayload); ok && p.Name == parameter.SoundCoin && p.Placed {
 			coins++
 		}
 	}

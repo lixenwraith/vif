@@ -827,7 +827,15 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 		return network.SessionOffer{}, err
 	}
 	join := relayedJoin{relay: relay, on: on, given: time.Now(), vouched: pass != nil}
-	offer, err := m.assignFor(m.joinAnchorLocked(), join, m.departingLocked(), keys, req.Seat, pass, nil, m.relaySeatingLocked())
+	departing := m.departingLocked()
+	assign := func() (network.SessionOffer, error) {
+		return m.assignFor(m.joinAnchorLocked(), join, departing, keys, req.Seat, pass, nil, m.relaySeatingLocked())
+	}
+	offer, err := assign()
+	if left := m.leftBehindLocked(err); left != 0 {
+		departing = append(departing, left)
+		offer, err = assign()
+	}
 	if offer.Assigned != 0 {
 		m.sessionMu.Lock()
 		if m.relayed == nil {

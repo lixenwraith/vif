@@ -225,7 +225,7 @@ func (s *AudioService) Init() error {
 
 func (s *AudioService) Start() error {
 	if s.audioEngine == nil {
-		return nil // Sfx stays SoundNone: every Play is a no-op
+		return nil // no engine to play through
 	}
 
 	// No backend is a degradation, not a failure: the engine has latched silent
@@ -238,11 +238,10 @@ func (s *AudioService) Start() error {
 	}
 
 	// Registration and freeze completed inside audioEngine.Start, on the
-	// ErrNoAudioBackend path too, so the table resolves whether or not a device was
-	// found, and Hub.StartAll precedes the first tick, so no sound was requested yet.
-	// Fatal by design: a missing name means sfxTable and the shipped bank
+	// ErrNoAudioBackend path too, so the names are there whether or not a device was
+	// found. Fatal by design: a missing one means sfxTable and the shipped bank
 	// disagree, and every Play of it would be a bad-ID rejection.
-	if err := parameter.ResolveSfx(); err != nil {
+	if err := parameter.CheckSfx(); err != nil {
 		return fmt.Errorf("audio service: %w", err)
 	}
 

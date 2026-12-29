@@ -2967,7 +2967,7 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 // TestAGuestRedialingItsPinnedHostPlaysOn: a guest whose pinned host is over, its
 // door answering the first dial back for good, never stands still for it: it plays
 // on alone, the loss said once. One whose dial back stays out plays on too while it
-// redials, saying so, held by nothing.
+// redials, saying so, held by nothing, and one its host held as it was lost says it waits.
 func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	const playingOn = "Host lost; playing on while reconnecting; :leave gives the session up"
@@ -3003,6 +3003,24 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	}
 	if line := guest.SessionSummary(); !strings.HasSuffix(line, "; "+playingOn) {
 		t.Fatalf(":session of a guest redialing its pinned host reads %q; want it to end %q", line, playingOn)
+	}
+	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
+		req.Dialed.Abandon(errors.New("the test is over"))
+	}
+
+	const reconnecting = "Host lost; reconnecting; :leave plays on alone"
+	host, guest, _ = guestOfAHost(t, AuthorityHost)
+	t.Cleanup(tickInBackground(host))
+	t.Cleanup(tickInBackground(guest))
+	host.world.RunSafe(func() { host.ctx.PushLocal(event.EventGameHoldRequest, &event.GamePausePayload{Paused: true}) })
+	waitUntil(t, func() bool { return guest.ctx.TimeCtl.Held() }, "the guest standing under its host's pause")
+	if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
+		t.Fatal("the guest's link would not drop")
+	}
+	waitUntil(t, func() bool { return said(guest, reconnecting) || said(guest, playingOn) }, "the guest saying what it waits on")
+	if said(guest, playingOn) || !strings.HasSuffix(guest.SessionSummary(), "; "+reconnecting) {
+		t.Fatalf("a guest that stands under its lost host's pause says it plays on %t, and :session %q; want %q of both",
+			said(guest, playingOn), guest.SessionSummary(), reconnecting)
 	}
 	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
 		req.Dialed.Abandon(errors.New("the test is over"))
@@ -4918,6 +4936,45 @@ func backUnderAHold(t *testing.T, play bool) {
 	if _, energy := h.cursor(next); energy < 4000 || wraithIn(next, h.slot) {
 		t.Fatalf("a person's run %t: on its next host the returned player's cursor has energy %d, a Wraith %t; want it live, near the 4321 it held",
 			play, energy, wraithIn(next, h.slot))
+	}
+}
+
+// TestARunBackFromAWraithBringsNoBotItHasYetToSeat: a run that took back, under a hold, a
+// place that waited as a Wraith, and whose host went before anyone heard of it, is given that
+// place by its next host and drives its cursor there, while the place of the bot that left
+// with the run before it waits on for the bot's own key.
+func TestARunBackFromAWraithBringsNoBotItHasYetToSeat(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	const bot, seat = 9, 9
+	host, store := mustHosting(t, Membership{Participants: 4, Migrate: true}), &keptPlaces{}
+	stop := tickInBackground(host)
+	t.Cleanup(stop)
+	next, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Play = takingOver() })
+	arrival(t, host, next)
+	guest, port := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
+	id, slot := arrival(t, host, guest)
+	host.World().RunSafe(func() {
+		host.World().PushEventFull(event.EventParticipantJoined, &event.ParticipantJoinedPayload{
+			Participant: bot, Slot: seat, Holder: uint32(id), Bot: true, Key: network.NewKey().ID()}, event.OriginSession, core.DomainPlayer)
+	})
+	waitUntil(t, func() bool { next.Tick(1); guest.Tick(1); return cursorIn(next, seat) }, "the bot in")
+	_ = port.Close()
+	guest.Close()
+	waitUntil(t, func() bool { next.Tick(1); return wraithIn(next, slot) && wraithIn(next, seat) }, "the guest and its bot waiting as Wraiths")
+	host.world.RunSafe(func() { host.ctx.PushLocal(event.EventGameHoldRequest, &event.GamePausePayload{Paused: true}) })
+	waitUntil(t, func() bool { next.Tick(1); return next.Context().TimeCtl.Held() }, "the session held")
+	back, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
+	if got := back.membership.LocalParticipant(); got != uint32(id) || !back.Context().TimeCtl.Held() {
+		t.Fatalf("under the hold the key was seated as %d, held %t; want %d, held", got, back.Context().TimeCtl.Held(), id)
+	}
+
+	stop()
+	host.Close()
+	defer tickInBackground(next)()
+	defer tickInBackground(back)()
+	waitUntil(t, func() bool { return back.membership.LocalSlot() == slot && !wraithIn(next, slot) }, "the returned run driving its cursor on its next host")
+	if !wraithIn(next, seat) {
+		t.Fatal("the place of a bot the returned run never seated is live on its next host; want it waiting for the bot's key")
 	}
 }
 

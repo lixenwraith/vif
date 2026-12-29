@@ -641,7 +641,8 @@ func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 		"a heal": func(e core.Entity) (event.EventType, any) {
 			return event.EventCombatHealRequest, &event.CombatHealRequestPayload{TargetEntity: e, Amount: 1}
 		},
-		"an own death": nil,
+		"an own death":                    nil,
+		"an own death, in its projection": nil,
 	} {
 		c := newCrossedWorld(t, 2)
 		produced, next := c.localTick()+1, c.passed().ID()+1
@@ -673,8 +674,20 @@ func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 			et, payload := naming(e)
 			frames = append(frames, made(et, payload, i+1))
 		}
-		hear(1, made(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 20, Y: 25}, 1))
-		hear(3, frames...)
+		spawns := made(event.EventBehaviorSpawnRequest, &event.BehaviorSpawnRequestPayload{Program: "warden", X: 20, Y: 25}, 1)
+		if strings.HasSuffix(name, "projection") {
+			c.tick(t, int(at-c.localTick())) // where the run applied them
+			own, origins, _ := c.LocalReplaySuffix(0)
+			if len(own) != named {
+				t.Fatalf("%s: %d crossings are fed, want %d", name, len(own), named)
+			}
+			c = projectionOf(newCrossedWorld(t, 2))
+			c.ScheduleReplay(true, []event.ScheduledWireFrame{spawns}, []uint32{1}, []event.Origin{event.OriginNetwork})
+			c.ScheduleReplay(false, own, slices.Repeat([]uint32{2}, len(own)), origins)
+		} else {
+			hear(1, spawns)
+			hear(3, frames...)
+		}
 		c.tick(t, int(at-c.localTick()))
 		bodies := c.world.Components.Behavior.Entities()
 		if len(bodies) != 2 || bodies[1].ID() >= next+named || c.statForged.Load() != 0 {
@@ -991,6 +1004,16 @@ func TestAParticipantLandsNoMorePairsThanItsDrainsFuse(t *testing.T) {
 	}
 }
 
+// projectionOf readies c as the corrector readies the world it projects a capture on.
+func projectionOf(c *crossedWorld) *crossedWorld {
+	c.world.RunSafe(func() {
+		c.world.DisownCursors()
+		c.world.Resources.Network = &engine.NetworkResource{BarrierDelayTicks: 1}
+		c.world.Resources.Network.Authority.Store(1)
+	})
+	return c
+}
+
 // TestAProjectionLandsWhatItsRunDid: of one tick's own landings past the room for them, the
 // projection a correction runs, which drives nobody, stands as many as the run it is fed by.
 func TestAProjectionLandsWhatItsRunDid(t *testing.T) {
@@ -1004,11 +1027,7 @@ func TestAProjectionLandsWhatItsRunDid(t *testing.T) {
 	}
 	live.tick(t, parameter.NetworkBarrierDelayTicks+1)
 	frames, sources, origins, _ := live.RetainedAfter(at, nil, 0)
-	projected.world.RunSafe(func() { // as the corrector readies one
-		projected.world.DisownCursors()
-		projected.world.Resources.Network = &engine.NetworkResource{BarrierDelayTicks: 1}
-		projected.world.Resources.Network.Authority.Store(1)
-	})
+	projectionOf(projected)
 	projected.ScheduleReplay(true, frames, sources, origins)
 	projected.tick(t, parameter.NetworkBarrierDelayTicks+1)
 	if on, in := stood(live)-was, stood(projected)-was; len(frames) != n || on == 0 || on == n || in != on {

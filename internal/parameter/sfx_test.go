@@ -3,41 +3,47 @@
 package parameter
 
 import (
-	"reflect"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lixenwraith/audio"
 	"github.com/lixenwraith/vif/internal/asset"
 )
 
-// A SfxSet field with no sfxTable row stays SoundNone forever, and
-// AudioEngine.Play discards it without touching played or dropped. That is the
-// exact regression this test exists to catch: silent at runtime, invisible in
-// telemetry, no compile error.
-func TestSfxTableCoversSfxSet(t *testing.T) {
-	bound := make(map[uintptr]string, len(sfxTable))
+// A sound Go names with no sfxTable row plays at the engine's default level and shape,
+// and startup never checks that the bank has it.
+func TestSfxTableCoversTheSoundsGoNames(t *testing.T) {
+	rows := make(map[string]bool, len(sfxTable))
 	for i := range sfxTable {
-		bound[reflect.ValueOf(sfxTable[i].slot).Pointer()] = sfxTable[i].name
+		rows[sfxTable[i].name] = true
 	}
-
-	v := reflect.ValueOf(&Sfx).Elem()
-	tp := v.Type()
-	idType := reflect.TypeOf(audio.SoundID(0))
-
-	for i := range tp.NumField() {
-		f := tp.Field(i)
-		if f.Type != idType {
-			t.Errorf("SfxSet.%s: type %s, want audio.SoundID", f.Name, f.Type)
-			continue
+	f, err := parser.ParseFile(token.NewFileSet(), "sfx.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	ast.Inspect(f, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok || !strings.HasPrefix(spec.Names[0].Name, "Sound") {
+			return true
 		}
-		if _, ok := bound[v.Field(i).Addr().Pointer()]; !ok {
-			t.Errorf("SfxSet.%s has no sfxTable row; it will never resolve", f.Name)
+		named++
+		if name, err := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value); err != nil || !rows[name] {
+			t.Errorf("%s has no sfxTable row", spec.Names[0].Name)
 		}
+		return true
+	})
+	if named != len(sfxTable) {
+		t.Errorf("sfx.go names %d sounds, sfxTable %d", named, len(sfxTable))
 	}
 }
 
 // The game's names must exist in the embedded bank, which stands under every
-// document on disk: a name absent here fails ResolveSfx and aborts startup.
+// document on disk: a name absent here fails CheckSfx and aborts startup.
 func TestSfxTableNamesAreBuiltin(t *testing.T) {
 	shipped, err := audio.LoadSoundsFS(asset.AudioBank(), asset.BankSounds)
 	if err != nil {
@@ -55,8 +61,7 @@ func TestSfxTableNamesAreBuiltin(t *testing.T) {
 }
 
 // Two rows for one name silently collapse the volume and shape maps to the
-// last writer. Aliasing is expressed by pointing two rows at one slot, never
-// by repeating a name.
+// last writer.
 func TestSoundTableNamesUnique(t *testing.T) {
 	seen := make(map[string]int, len(sfxTable))
 	for i := range sfxTable {

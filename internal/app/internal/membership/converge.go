@@ -24,7 +24,14 @@ func (m *Membership) Rate() engine.TimeScale { return m.ctx.TimeCtl.Scale() }
 
 func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval() }
 
-func (m *Membership) Superseding() bool { return m.world.Session().Superseding }
+// Superseding is a run in a place it took back: over the live cursor of the run before it, or
+// off a Wraith, no arrival of its scheduled here. One that played on drives its slot still.
+func (m *Membership) Superseding() (waits bool) {
+	m.links(func(l relayLinks) {
+		waits = m.world.Resources.Player.LocalSlot() == parameter.NoPlayerSlot && l.Waits(m.world.LocalParticipant())
+	})
+	return waits || m.world.Session().Superseding
+}
 
 func (m *Membership) LocalParticipant() uint32 { return m.localParticipant() }
 
@@ -40,6 +47,13 @@ func (m *Membership) TakesOver() bool {
 	var pinned bool
 	m.world.RunSafe(func() { pinned = m.cfg.ListenAddress != "" })
 	return pinned || m.ctx.Takeover.Load()
+}
+
+func (m *Membership) Arriving() (in []network.RosterEntry) {
+	m.links(func(l relayLinks) {
+		in = slices.DeleteFunc(m.withArrivingLocked(nil), func(p network.RosterEntry) bool { return l.Gone(uint32(p.ID)) })
+	})
+	return in
 }
 
 // WorldRoster reads the roster off the cursors rather than off the lobby the offer
@@ -129,6 +143,8 @@ type relayLinks interface {
 	Relays(id uint32) bool
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
+	RelayReturned(relay uint32)
+	LeftBehind(id uint32) bool
 	LetGo(id uint32)
 	Gone(id uint32) bool
 	Waits(id uint32) bool
@@ -646,7 +662,7 @@ func (m *Membership) freeze() {
 		// predicting alone, as it does from the loss to here. A hold would stop a game
 		// whose server ended, or whose link is only gone a while, for nothing a later
 		// fork or the run that is admitted back needs.
-		m.world.RunSafe(func() { m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusAlert) })
+		m.world.RunSafe(func() { m.ctx.SetStatusMessage(m.waitNotice(), parameter.StatusAlert) })
 	default:
 		m.hold(noticeReconnecting)
 	}
@@ -677,8 +693,8 @@ const (
 	noticeCutOff       = "Relay connection lost; looking for another path to the host" // as NetworkSystem.reportDisconnect says it
 )
 
-// waitNotice is which of them :session gives a run that lost its host, by whether its clock
-// stands, under a hold of that host's too. Caller MUST hold updateMutex.
+// waitNotice is which of them a run that lost its host says, and :session gives it, by whether
+// its clock stands, under a hold of that host's too. Caller MUST hold updateMutex.
 func (m *Membership) waitNotice() string {
 	switch {
 	case !m.fixedAuthority():
@@ -758,6 +774,16 @@ func redialEnds(err error, gone bool) bool {
 	return network.RetryOf(err) == network.RetryNever || gone && errors.Is(err, syscall.ECONNREFUSED)
 }
 
+// redialPause is how long a redial that err did not end waits: pace's next wait, or its
+// first again where nothing answered, a dial that spends no budget of the door's, which a
+// relay on its way back may open at any moment of the redial's window.
+func redialPause(pace *network.Redial, err error) time.Duration {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		pace = new(network.Redial)
+	}
+	return pace.Next()
+}
+
 // redial takes this run back to the host it lost, which it had a link of its own
 // to: a link that dropped on this side alone leaves a place that host's Wraith gives
 // back, under the key the run joined with. The chain names where each host but the
@@ -830,7 +856,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's
 			// A new game waiting for its start keeps the prompt that asks for it.
 			if m.authority.Redialing(lost) && !m.ctx.TimeCtl.Holds(engine.HoldStart) {
-				m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusProgress)
+				m.world.RunSafe(func() { m.ctx.SetStatusMessage(m.waitNotice(), parameter.StatusProgress) })
 			}
 		})
 		defer said.Stop()
@@ -849,7 +875,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
-				time.Sleep(pace.Next()) // [wall] a link wait, not a game one
+				time.Sleep(redialPause(&pace, err)) // [wall] a link wait, not a game one
 			}
 			continue
 		}
