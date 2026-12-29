@@ -658,7 +658,7 @@ func (m *Membership) freeze() {
 		// predicting alone, as it does from the loss to here. A hold would stop a game
 		// whose server ended, or whose link is only gone a while, for nothing a later
 		// fork or the run that is admitted back needs.
-		m.world.RunSafe(func() { m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusAlert) })
+		m.world.RunSafe(func() { m.ctx.SetStatusMessage(m.waitNotice(), parameter.StatusAlert) })
 	default:
 		m.hold(noticeReconnecting)
 	}
@@ -689,8 +689,8 @@ const (
 	noticeCutOff       = "Relay connection lost; looking for another path to the host" // as NetworkSystem.reportDisconnect says it
 )
 
-// waitNotice is which of them :session gives a run that lost its host, by whether its clock
-// stands, under a hold of that host's too. Caller MUST hold updateMutex.
+// waitNotice is which of them a run that lost its host says, and :session gives it, by whether
+// its clock stands, under a hold of that host's too. Caller MUST hold updateMutex.
 func (m *Membership) waitNotice() string {
 	switch {
 	case !m.fixedAuthority():
@@ -842,7 +842,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 		said := time.AfterFunc(parameter.StatusKinds[parameter.StatusAlert].Min, func() { // [wall] the status line's
 			// A new game waiting for its start keeps the prompt that asks for it.
 			if m.authority.Redialing(lost) && !m.ctx.TimeCtl.Holds(engine.HoldStart) {
-				m.ctx.SetStatusMessage(noticePlayingOn, parameter.StatusProgress)
+				m.world.RunSafe(func() { m.ctx.SetStatusMessage(m.waitNotice(), parameter.StatusProgress) })
 			}
 		})
 		defer said.Stop()

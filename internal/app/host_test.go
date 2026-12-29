@@ -2967,7 +2967,7 @@ func TestAFrozenGuestSaysWhatItWaitsFor(t *testing.T) {
 // TestAGuestRedialingItsPinnedHostPlaysOn: a guest whose pinned host is over, its
 // door answering the first dial back for good, never stands still for it: it plays
 // on alone, the loss said once. One whose dial back stays out plays on too while it
-// redials, saying so, held by nothing.
+// redials, saying so, held by nothing, and one its host held as it was lost says it waits.
 func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	const playingOn = "Host lost; playing on while reconnecting; :leave gives the session up"
@@ -3003,6 +3003,24 @@ func TestAGuestRedialingItsPinnedHostPlaysOn(t *testing.T) {
 	}
 	if line := guest.SessionSummary(); !strings.HasSuffix(line, "; "+playingOn) {
 		t.Fatalf(":session of a guest redialing its pinned host reads %q; want it to end %q", line, playingOn)
+	}
+	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
+		req.Dialed.Abandon(errors.New("the test is over"))
+	}
+
+	const reconnecting = "Host lost; reconnecting; :leave plays on alone"
+	host, guest, _ = guestOfAHost(t, AuthorityHost)
+	t.Cleanup(tickInBackground(host))
+	t.Cleanup(tickInBackground(guest))
+	host.world.RunSafe(func() { host.ctx.PushLocal(event.EventGameHoldRequest, &event.GamePausePayload{Paused: true}) })
+	waitUntil(t, func() bool { return guest.ctx.TimeCtl.Held() }, "the guest standing under its host's pause")
+	if !host.instance().DropParticipant(guest.membership.LocalParticipant()) {
+		t.Fatal("the guest's link would not drop")
+	}
+	waitUntil(t, func() bool { return said(guest, reconnecting) || said(guest, playingOn) }, "the guest saying what it waits on")
+	if said(guest, playingOn) || !strings.HasSuffix(guest.SessionSummary(), "; "+reconnecting) {
+		t.Fatalf("a guest that stands under its lost host's pause says it plays on %t, and :session %q; want %q of both",
+			said(guest, playingOn), guest.SessionSummary(), reconnecting)
 	}
 	if req := guest.restart.Load(); req != nil && req.Dialed != nil {
 		req.Dialed.Abandon(errors.New("the test is over"))
