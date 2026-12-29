@@ -182,7 +182,8 @@ type Authority struct {
 	statRelayLost  *atomic.Bool
 }
 
-// chainList is one list, its body as its holder signed it, and whether it came with no way up.
+// chainList is one list, its body as its holder signed it, and whether it came with no way up,
+// or waited with none since.
 type chainList struct {
 	network.PeerListRecord
 	body []byte
@@ -1890,18 +1891,22 @@ func (u *Authority) takeListLocked(l chainList) {
 	}
 }
 
-// takeBeside takes the list that came beside the way up once this instance walks, or, had it
-// none, once it has one: a relay it offers its epochs to sends it at once, ahead of the copy
-// that makes it the way up.
+// takeBeside takes the list that came beside the way up once this instance walks, or, with
+// none then or since, once it has one: a relay it offers its epochs to sends it at once, ahead
+// of the copy that makes it the way up, and no list of that count again.
 func (u *Authority) takeBeside() {
 	u.mu.Lock()
-	waits, cut := u.beside.body != nil, u.beside.cut
+	waits := u.beside.body != nil
 	u.mu.Unlock()
-	if !waits || !(cut && u.inst.Reaches()) && !u.Migrating() {
+	if !waits {
 		return
 	}
+	reaches, walks := u.inst.Reaches(), u.Migrating()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.beside.cut = u.beside.cut || !reaches; !walks && !(u.beside.cut && reaches) {
+		return
+	}
 	if u.beside.Count > u.list.Count {
 		u.takeListLocked(u.beside)
 	}

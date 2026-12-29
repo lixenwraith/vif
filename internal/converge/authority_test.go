@@ -237,6 +237,14 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	if runs[2].u.drive(); !slices.Equal(runs[2].u.Chain(), whole[1:]) {
 		t.Errorf("a list that waited was taken over a newer: %v; want %v", runs[2].u.Chain(), whole[1:])
 	}
+	check("its holder's, beside a way up that goes since", runs[2], 1, counted(count+4, whole[:1]...), false, false)
+	for _, cut := range []bool{true, false} {
+		runs[2].world.cut = cut
+		runs[2].u.drive()
+	}
+	if !slices.Equal(runs[2].u.Chain(), whole[:1]) {
+		t.Errorf("a run that found another way up goes by %v; want the list that waited since the last, %v", runs[2].u.Chain(), whole[:1])
+	}
 }
 
 // TestAListKeptBesideGoesWithItsTerm: a list that came beside to a run cut off is of the term
