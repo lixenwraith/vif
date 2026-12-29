@@ -1560,8 +1560,8 @@ func TestSyncsWaitInsideTheApplyWindowAFewASlot(t *testing.T) {
 // TestADepartedIdentityLeavesNoFence: an identity is handed out again and its next
 // holder's sequence starts at one, so nothing of the departed holder may keep its fence
 // up, a crossing it had committed for a tick after its departure and the last capture's
-// among it, one read ahead of that departure and installed since too, nor its link a place
-// behind this run, though its cursor was gone already.
+// among it, one read ahead of that departure and installed since the next holder's arrival
+// too, nor its link a place behind this run, though its cursor was gone already.
 func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -1587,12 +1587,25 @@ func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 		t.Fatalf("the next holder's first crossing is scheduled %d times and %v are behind this run, want once and nobody", len(guest.scheduled), behind)
 	}
 
-	guest.scheduled = nil
-	guest.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
-	guest.AdoptSnapshot(100, 1, link.CrossingFences{{Source: 2, Seq: 57}})
-	guest.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
-	if guest.scheduleCrossings(1, numbered(t, 2, 103, 104, 105, event.EventGoldJumpRequest, 1)); len(guest.scheduled) != 1 {
-		t.Fatalf("a capture read ahead of the departure installed since, the next holder's first crossing is scheduled %d times, want once", len(guest.scheduled))
+	last := link.CrossingFences{{Source: 2, Seq: 57}} // of a capture read ahead of the departure, or of the arrival
+	for _, behind := range []bool{false, true} {
+		guest.scheduled, guest.applied = nil, nil
+		guest.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+		if !behind {
+			guest.AdoptSnapshot(101, 1, last)
+		}
+		guest.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
+		guest.scheduleCrossings(1, numbered(t, 2, 102, 103, 101, event.EventGoldJumpRequest, 1))
+		guest.applyDue(101)
+		if behind {
+			guest.AdoptSnapshot(100, 1, last)
+		}
+		guest.scheduleCrossings(1, numbered(t, 2, 103, 104, 105, event.EventGoldJumpRequest, 2))
+		fed, _, _, _ := guest.RetainedAfter(100, last, 0)
+		if len(guest.scheduled) != 1 || len(fed) != 1 {
+			t.Fatalf("such a capture installed behind the arrival %t, the next holder's second crossing is scheduled %d times and %d that applied are fed a projection of one, want one and its first",
+				behind, len(guest.scheduled), len(fed))
+		}
 	}
 }
 

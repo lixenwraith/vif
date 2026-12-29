@@ -1822,6 +1822,7 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 func (s *NetworkSystem) RetainedAfter(tick uint64, fences link.CrossingFences, fed uint64) (frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin, last uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fences = s.standingLocked(tick, fences)
 	for _, a := range s.applied {
 		if held, _ := capturedBy(a, tick, fences); held || a.nth <= fed {
 			continue
@@ -1911,6 +1912,16 @@ func capturedBy(a barrierArtifact, tick uint64, fences link.CrossingFences) (hel
 	fence := fences.Seq(link.PeerID(a.source))
 	held = fence != 0 && a.frame.Seq <= fence
 	return held, held
+}
+
+// standingLocked is the fences of a capture read at tick, less each peer's that departed here
+// past it: what that one counted, which went as it left, says nothing of who has its identity
+// since. Caller holds s.mu.
+func (s *NetworkSystem) standingLocked(tick uint64, fences link.CrossingFences) link.CrossingFences {
+	return slices.DeleteFunc(slices.Clone(fences), func(f link.CrossingFence) bool {
+		id := uint32(f.Source)
+		return id != s.localSource && int(id) >= 0 && int(id) < len(s.places) && s.places[id].left > tick
+	})
 }
 
 // ScheduleReplay puts artifacts another instance retained on this barrier's
@@ -2021,6 +2032,7 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 	at := s.localTick()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fences = s.standingLocked(captured, fences)
 	s.snapshotFloor = captured
 	s.snapshotAuthority = authority
 	s.snapshotFences = fences
