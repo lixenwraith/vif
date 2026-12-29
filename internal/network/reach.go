@@ -26,7 +26,7 @@ type ChainEntry struct {
 }
 
 // SuccessionChain is the ordered candidate list every participant holds, in join order, one
-// back after its entry went at its end. Its holder publishes it whole under a count
+// put back after its entry went at its end. Its holder publishes it whole under a count
 // (PeerListRecord), and a walk goes down the last published, whoever brought it: that, and
 // the roster's word of who is here, is what has two survivors list the same candidates.
 type SuccessionChain []ChainEntry

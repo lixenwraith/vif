@@ -1101,9 +1101,9 @@ refuses a higher term met later, because partition merging is not implemented.
 A handoff preserves every surviving player's place exactly: identity, slot, key and
 name. Who of them is away is the record's word, since each end holds what it applied of
 the lost authority's crossings, and one cut off or a playout behind lacks the last: a
-place that waits at one end and is dismissed at the other is no surviving player, and a
-next host held away whose return is still to apply is here. The lost predecessor may
-differ when its departure straddles the handoff, and any bot may: a seat crosses at its
+place that waits at one end and is dismissed at the other is no surviving player, and
+one held away whose return is still to apply is here. The lost predecessor may differ
+when its departure straddles the handoff, and any bot may: a seat crosses at its
 holder's word, and a receiver a playout behind its relay may hold that crossing
 unapplied when the record reaches it. The host produces the predecessor's departure as
 the ordinary crossing, because it may, and the place waits as a Wraith (§5.4); a
@@ -1230,12 +1230,13 @@ roster and fail every handoff.
 
 **The last list published is what makes it a legal succession input.** The list
 (`SuccessionCandidates`) must be a function of state every survivor holds identically,
-and a broadcast is identical only eventually. Its holder alone publishes the chain, whole
-and under a higher count each time: a joiner goes at its end, and so does one back in its
-place after its departure applied and dropped its entry, at the holder as at everyone. A
-survivor walks down the last list published, which each passes on (below), less whom the
-roster holds away or gone. That is the whole of the agreement, and it needs no barrier
-crossing.
+and a broadcast is identical only eventually. Its holder alone publishes the chain,
+whole and under a higher count each time: a joiner goes at its end, and so does one back
+in its place after its departure dropped its entry, where it dials in and declares its
+port again or its holder's own record has it. A survivor walks down the last list
+published, which each passes on (below), less whom the roster holds gone, or away with
+no return still to apply (`Authority.walkRoster`). That is the whole of the agreement,
+and it needs no barrier crossing.
 
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
