@@ -714,7 +714,8 @@ func TestAPassThatGaveANewPlaceIsSpentWithItsOldOne(t *testing.T) {
 // TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost: a run redialing its place while its
 // host still hears the link it lost is told the place is in use, which ends another
 // run's dial for good and not this one's: it dials again until that link has stopped.
-// A refusal no retry helps, or its host's door gone, still ends it.
+// A refusal no retry helps, or its host's door gone, still ends it. One of a relay's door
+// that nothing answers at keeps asking at one pace, for its whole window.
 func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
 	t.Parallel()
 	inUse := fmt.Errorf("join: %w", fmt.Errorf("refused by the host: %w", errPlaceInUse))
@@ -725,6 +726,15 @@ func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
 	ending := &network.Refusal{Code: network.RefusalEnding, Reason: "session is ending"}
 	if !redialEnds(ending, false) || !redialEnds(syscall.ECONNREFUSED, true) || redialEnds(syscall.ECONNREFUSED, false) {
 		t.Fatal("a redial ends on a refusal no retry helps and on its host's door gone, and dials a relay's door again")
+	}
+	var pace network.Redial
+	const first = parameter.SessionRedialBackoff
+	waits, want := []time.Duration{redialPause(&pace, inUse)}, []time.Duration{first, first, first, 2 * first}
+	for _, err := range []error{syscall.ECONNREFUSED, syscall.ECONNREFUSED, inUse} {
+		waits = append(waits, redialPause(&pace, err))
+	}
+	if !slices.Equal(waits, want) {
+		t.Fatalf("answered, twice at a door nothing answers at and answered again, a redial waits %v, want %v", waits, want)
 	}
 }
 

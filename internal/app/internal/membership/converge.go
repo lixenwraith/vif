@@ -774,6 +774,16 @@ func redialEnds(err error, gone bool) bool {
 	return network.RetryOf(err) == network.RetryNever || gone && errors.Is(err, syscall.ECONNREFUSED)
 }
 
+// redialPause is how long a redial that err did not end waits: pace's next wait, or its
+// first again where nothing answered, a dial that spends no budget of the door's, which a
+// relay on its way back may open at any moment of the redial's window.
+func redialPause(pace *network.Redial, err error) time.Duration {
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		pace = new(network.Redial)
+	}
+	return pace.Next()
+}
+
 // redial takes this run back to the host it lost, which it had a link of its own
 // to: a link that dropped on this side alone leaves a place that host's Wraith gives
 // back, under the key the run joined with. The chain names where each host but the
@@ -865,7 +875,7 @@ func (m *Membership) redialDoor(cfg config.Membership, wire Wiring, base JoinBas
 				m.log.Info("session", "msg", "the redial was refused", "peer", uint64(lost), "error", err.Error())
 				m.authority.RedialRefused(lost)
 			} else {
-				time.Sleep(pace.Next()) // [wall] a link wait, not a game one
+				time.Sleep(redialPause(&pace, err)) // [wall] a link wait, not a game one
 			}
 			continue
 		}
