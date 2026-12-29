@@ -143,6 +143,8 @@ type relayLinks interface {
 	Relays(id uint32) bool
 	Carry(id uint32)
 	CarriedOn(id, on uint32)
+	RelayReturned(relay uint32)
+	LeftBehind(id uint32) bool
 	LetGo(id uint32)
 	Gone(id uint32) bool
 	Waits(id uint32) bool

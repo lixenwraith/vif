@@ -449,11 +449,12 @@ type lostChange struct {
 
 // carrierRecord is the participant another is behind, and the tick that was named or an
 // epoch of the other's last taken. ahead marks one named with a departure of the other's
-// still to apply here: it is of whoever has the place next.
+// still to apply here: it is of whoever has the place next. left marks one whose relay
+// left, or came back on another run, with nobody named since.
 type carrierRecord struct {
-	via   uint32
-	at    uint64
-	ahead bool
+	via         uint32
+	at          uint64
+	ahead, left bool
 }
 
 // placeRecord is whose seat a participant is, zero for nobody's, whose it was where a world gave
@@ -1025,7 +1026,7 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 			// not this run's way up and brought no later term
 			for id := range s.carriers {
 				if s.carriers[id].via == p.Participant {
-					s.carriers[id] = carrierRecord{}
+					s.carriers[id] = carrierRecord{left: true}
 				}
 			}
 			s.search.letGo[p.Participant] = false
@@ -3972,6 +3973,27 @@ func (s *NetworkSystem) noteCarrier(source, from uint32) {
 		c.via = from
 	}
 	c.at = s.localTick()
+}
+
+// RelayReturned has a relay back in its place on another run, which carries nobody the one
+// before it did, as its departure says once it applies, past a hold's end. Caller holds the
+// world lock.
+func (s *NetworkSystem) RelayReturned(relay uint32) {
+	for i := range s.carriers {
+		if s.carriers[i].via == relay {
+			s.carriers[i] = carrierRecord{left: true}
+		}
+	}
+}
+
+// LeftBehind crosses the departure of a person in whom a relay carried and no link here
+// leads to any more, and reports it: nobody else is left to say so, where the loss of a
+// link of their own is on its way here (drainWith). Caller holds the world lock.
+func (s *NetworkSystem) LeftBehind(id uint32) bool {
+	if int(id) >= len(s.carriers) || !s.carriers[id].left && s.carriers[id].via == 0 {
+		return false
+	}
+	return s.CrossedIn(id) && s.Carrier(id) == 0 && !s.seat(id) && !s.Gone(id) && s.announceDeparture(id, 0, false)
 }
 
 // linked reports whether a participant is on a direct link of this instance.

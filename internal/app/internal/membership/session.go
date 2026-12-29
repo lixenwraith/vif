@@ -913,8 +913,37 @@ func (m *Membership) assignWith(a network.Admission, seats seating) (network.Ses
 	var anchor event.JoinAnchor
 	var departing []uint32
 	m.world.RunSafe(func() { anchor, departing = m.joinAnchorLocked(), m.departingLocked() })
-	o, err := m.assignFor(anchor, relayedJoin{}, departing, a.Keys(), a.Seat, a.Pass, a.Ticket, seats)
+	assign := func() (network.SessionOffer, error) {
+		return m.assignFor(anchor, relayedJoin{}, departing, a.Keys(), a.Seat, a.Pass, a.Ticket, seats)
+	}
+	o, err := assign()
+	var left uint32
+	if err != nil {
+		m.world.RunSafe(func() { left = m.leftBehindLocked(err) })
+	}
+	if left != 0 {
+		departing = append(departing, left)
+		o, err = assign()
+	}
 	return o, m.settleStaleLink(err, m.SessionTransport())
+}
+
+// leftBehindLocked is whose place, refused a dial as linked still (err), a relay carried and
+// no link here leads to, that one gone or back on another run, zero for none: the key asking is
+// its player's, so its departure crosses now, with no silence window to pass first, and the
+// dial takes the place as a departing one's. Caller MUST hold updateMutex.
+func (m *Membership) leftBehindLocked(err error) (id uint32) {
+	var s *staleLink
+	if !errors.As(err, &s) {
+		return 0
+	}
+	m.linksLocked(func(l relayLinks) {
+		if l.LeftBehind(uint32(s.id)) {
+			id = uint32(s.id)
+			m.log.Info("session", "msg", "place nobody carries given up for its returning player", "peer", uint64(s.id))
+		}
+	})
+	return id
 }
 
 // seatKeys is the keys a seat's place is found among, of those its dial proved, in its
@@ -1006,8 +1035,8 @@ var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this p
 // settleStaleLink is the refusal a dial a place still linked refused is given. A link
 // that stopped (NetworkProbeLostAfter, so jitter closes none) is one its player left,
 // closed so its departure crosses and the retry takes the place back; one that answers
-// refuses the dial as in use; a place held through a relay waits for the relay to see
-// its link go, or with the relay gone for the authority's silence window.
+// refuses the dial as in use; a place held through a relay waits for that relay, while it
+// stands, to see its link go (leftBehindLocked).
 func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
 	var s *staleLink
 	p, ok := port.(engine.PeerDroppingPort)

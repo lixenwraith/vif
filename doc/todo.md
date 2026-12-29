@@ -1665,13 +1665,10 @@ The authority retires a person it holds no link to once it has had no news of it
 for the silence window (§5.4), crosses out behind its arrival a joiner lost before
 that applies, and hears of a lost link only from the instance its participant is
 behind. What those rules leave:
-- **Under a hold** the window does not run, a held authority taking no tick. A
-  person whose relay left under one stays live until the hold ends and the window
-  passes, its key refused `RefusalReturning` meanwhile, past its dial's window.
-- **A relay more than a redial behind its authority** applies the departure a
-  returned player came back from after that player's gate, a tick ahead of the
-  arrival, and closes the new link, leaving the player to the window and a second
-  dial (read off `removeParticipant`, not reproduced).
+- **A relay further behind its authority than a returned player's gate takes** applies
+  the departure that player came back from after the gate, a tick ahead of the arrival,
+  and closes the new link, leaving the player to a second dial (read off
+  `removeParticipant`, not reproduced).
 - **A relayed person's wait** on its relay is still two windows, and a cut-off
   run's redial of its relay one (`NetworkFollowWindow`, `cutRedialOpenLocked`), where
   a direct link's redial of a pinned host lasts the away window: the relayed one
@@ -1700,9 +1697,6 @@ behind. What those rules leave:
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.
 
-What would close the first: the first rule below, kept to a hold, the door reading as
-departing a person carried on a link that is (`Carrier`).
-
 Two rules were weighed against the window and not taken:
 - **Only after another departure.** The authority counts from the departure of the
   link a person's epochs came in on. A stall alone retires nobody and a hold needs
@@ -1710,8 +1704,9 @@ Two rules were weighed against the window and not taken:
   nobody drives, as one its adopter stopped hearing before the link died or whose
   notice outran its relay's word that it had joined, and it takes a case list and
   a record of each person's last link.
-- **No timer, only a returning key.** A proved key takes back a place the host
-  holds no link to. Nobody is retired while it plays, but a lost player holds its
+- **No timer, only a returning key.** A proved key takes back a place no link of the
+  host's leads to, as it does beside the window (`NetworkSystem.LeftBehind`). Nobody is
+  retired while it plays, but a lost player holds its
   slot as a live cursor until it comes back, a key cannot tell a lost relay from a
   live one whose link is half open, and the old relay's late notice then retires
   the returned player again.

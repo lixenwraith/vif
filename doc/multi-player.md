@@ -1542,9 +1542,15 @@ that answers is another run of the player's playing there, one that proves a pla
 another run holds, as a build without place locks does: the dial is refused
 `RefusalInUse`, for good, and the link kept, so two such runs never take the place
 from each other in turn; a run redialing its own place, whose host has yet to see
-the link it lost stop, dials on through that answer (`redialEnds`). A place held through a relay waits for the relay to see its
-link go, or with the relay gone for the silence window, and one another dial is
-taking back is refused `RefusalReturning`. The roster carries public keys alone
+the link it lost stop, dials on through that answer (`redialEnds`). A place held through a
+relay waits for that relay, while it stands, to see its link go. Where no link leads to
+that person any more, as the relay left or came back by its own key, on another run, which
+carries nobody the last one did (`NetworkSystem.RelayReturned`), nobody is left to report
+them, and their key says it: the departure crosses as the dial asks, and the same answer
+gives the place back, under a hold too (`Membership.leftBehindLocked`,
+`NetworkSystem.LeftBehind`). One who dials nothing waits out the silence window, heard
+meanwhile through whoever else carries them. A place another dial is taking back is
+refused `RefusalReturning`. The roster carries public keys alone
 and a proof is good for one nonce on the channel it was made on, so no other peer can
 take a place from what it reads; a relay carries a dial's proofs to the authority
 over a challenge it asked the authority for (`RelayNonce`), so it can take none

@@ -835,6 +835,69 @@ func TestARecordOutlivesADepartureAlreadyScheduled(t *testing.T) {
 	}
 }
 
+// TestAPersonNobodyCarriesDepartsAsItsKeyAsks: a person whose relay left, or came back on
+// another run, which carries nobody the last one did and may be back under a hold before the
+// departure of that one applies, departs as its key asks for its place, and one whose arrival
+// waits does behind that; but nobody its relay carries, on a link of their own, or whose
+// link's loss has yet to be read, heard behind another since or gone already, nor a seat,
+// which goes with its holder.
+func TestAPersonNobodyCarriesDepartsAsItsKeyAsks(t *testing.T) {
+	t.Parallel()
+	const relay, other, left, moved, linked, away, deep, bot, arriving, unlinked = 7, 3, 4, 5, 6, 8, 9, 10, 11, 12
+	for name, held := range map[string]bool{"played": false, "held": true} {
+		port := &linkedPort{peers: []uint32{relay, other}}
+		s := sessionSystem(t, 1, 100, port)
+		s.CarriedOn(arriving, relay)
+		for i, id := range []uint32{relay, left, moved, linked, away, deep, bot, unlinked} {
+			e := spawnRemoteCursor(t, s.world, uint8(i+2), 10, 10, id)
+			if id != relay && id != unlinked {
+				s.CarriedOn(id, relay)
+			}
+			switch id {
+			case bot:
+				c, _ := s.world.Components.Cursor.GetPtr(e)
+				c.Holder = left
+			case away:
+				s.world.Components.Wraith.SetComponent(e, component.WraithComponent{})
+			}
+		}
+		s.CarriedOn(deep, left)
+		asks := func() (out []uint32) {
+			s.world.Resources.Event.Queue.Consume()
+			for id := range uint32(participantSlots) {
+				if s.LeftBehind(id) {
+					out = append(out, id)
+				}
+			}
+			var crossed []uint32
+			for _, ev := range s.world.Resources.Event.Queue.Consume() {
+				if p, ok := ev.Payload.(*event.ParticipantDepartedPayload); ok && !p.Dismissed {
+					crossed = append(crossed, p.Participant)
+				}
+			}
+			if !slices.Equal(crossed, out) {
+				t.Errorf("%s: the departures of %v crossed, those of %v reported", name, crossed, out)
+			}
+			return out
+		}
+		if out := asks(); len(out) != 0 {
+			t.Errorf("%s: their relay carrying them, %v departed", name, out)
+		}
+		crossRoster(s, 1, leaves)
+		if !held && !applyRoster(s.world, s) {
+			t.Fatal("the relay's departure was not due")
+		}
+		s.schedule(event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
+			Payload: &event.ParticipantJoinedPayload{Participant: arriving, Slot: 13}})
+		port.peers = []uint32{relay, other, linked} // the relay's next run
+		s.RelayReturned(relay)
+		s.scheduleCrossings(other, rawBatch(t, moved, 100))
+		if out, want := asks(), []uint32{left, deep, arriving}; !slices.Equal(out, want) {
+			t.Errorf("%s: the relay back on another run, %v departed; want %v", name, out, want)
+		}
+	}
+}
+
 // TestWhoIsBehindAParticipantIsTakenWhereItIs: a record names whom a participant is
 // behind, so those behind one, however deep and its bots, are taken where it is from the
 // moment it has a link here or is heard on another, not after a window of their own, and
