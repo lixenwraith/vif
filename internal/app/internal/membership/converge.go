@@ -24,7 +24,14 @@ func (m *Membership) Rate() engine.TimeScale { return m.ctx.TimeCtl.Scale() }
 
 func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval() }
 
-func (m *Membership) Superseding() bool { return m.world.Session().Superseding }
+// Superseding is a run in a place it took back: over the live cursor of the run before it, or
+// off a Wraith, no arrival of its scheduled here. One that played on drives its slot still.
+func (m *Membership) Superseding() (waits bool) {
+	m.links(func(l relayLinks) {
+		waits = m.world.Resources.Player.LocalSlot() == parameter.NoPlayerSlot && l.Waits(m.world.LocalParticipant())
+	})
+	return waits || m.world.Session().Superseding
+}
 
 func (m *Membership) LocalParticipant() uint32 { return m.localParticipant() }
 

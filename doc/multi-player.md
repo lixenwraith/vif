@@ -1578,24 +1578,26 @@ The run that comes back lands on a world whose cursor in its place is the last r
 live, and **supersedes** that run (`SessionState.Superseding`): until its own arrival
 applies it drives nothing, crosses nothing (`NetworkSystem.Cross`) and applies what its
 identity crossed as a peer's, since every instance forgets that sequence only as the
-departure applies. Its own crossings number on from that run's, so a capture read
-before its arrival counts none of them. The wait ends as its arrival dispatches
+departure applies. Its own crossings number on from that run's, so a capture read before
+its arrival counts none of them. The wait ends as its arrival dispatches
 (`World.TakePlace`), at a world installed at or past the tick the arrival applies at
 (`NetworkSystem.settleArrival`), which drops what that run crossed as its departure
 would, or as the run leaves or forks, which takes the cursor in its place
 (`takeOwnPlaceLocked`). A run whose authority goes first follows the next host as any
 survivor does, taking no term itself: a held host flushed nothing, so no successor's
 group holds its arrival, and the membership report it makes says so
-(`AuthorityReport.Back`). Its host answers that with the departure of the run before
-it, which has everyone forget that run's sequence and its seats wait, and the arrival
-behind it (`Membership.CrossReturn`). The session note carries the wait
+(`AuthorityReport.Back`), as a run's does whose place waited as a Wraith, of an arrival
+no other holds. Its host answers that with the departure of the run before it where that
+has yet to be crossed, which has everyone forget that run's sequence and its seats wait,
+and the arrival behind it, and its seats come back by their own keys
+(`Membership.CrossReturn`). The session note carries the wait
 (`SessionStatePayload.Superseding`), so a replay binds the cursor where the run did.
-Session state a replay must follow changes only through that note
-(`World.LatchSession`, `Supersede`): a flag an install or a link event flips with no
-note binds the replay's cursor at another tick, while a change a dispatch makes needs
-none, since the replay dispatches too (`World.TakePlace`). Its bots are seated once the
-hold ends, their retries lasting it (`playSeat`): a relay that joined under a hold has
-proved no world to gate them with.
+Session state a replay must follow changes only through that note (`World.LatchSession`,
+`Supersede`): a flag an install or a link event flips with no note binds the replay's
+cursor at another tick, while a change a dispatch makes needs none, since the replay
+dispatches too (`World.TakePlace`). Its bots are seated once the hold ends, their
+retries lasting it (`playSeat`): a relay that joined under a hold has proved no world to
+gate them with.
 
 A crossing made around a return, that of a run that plays on or of one that supersedes
 another, applies on the run as often as at its authority, and once from the return on. The

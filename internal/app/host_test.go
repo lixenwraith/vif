@@ -4921,6 +4921,45 @@ func backUnderAHold(t *testing.T, play bool) {
 	}
 }
 
+// TestARunBackFromAWraithBringsNoBotItHasYetToSeat: a run that took back, under a hold, a
+// place that waited as a Wraith, and whose host went before anyone heard of it, is given that
+// place by its next host and drives its cursor there, while the place of the bot that left
+// with the run before it waits on for the bot's own key.
+func TestARunBackFromAWraithBringsNoBotItHasYetToSeat(t *testing.T) {
+	// Not parallel: real sockets against wall-clock deadlines.
+	const bot, seat = 9, 9
+	host, store := mustHosting(t, Membership{Participants: 4, Migrate: true}), &keptPlaces{}
+	stop := tickInBackground(host)
+	t.Cleanup(stop)
+	next, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Play = takingOver() })
+	arrival(t, host, next)
+	guest, port := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
+	id, slot := arrival(t, host, guest)
+	host.World().RunSafe(func() {
+		host.World().PushEventFull(event.EventParticipantJoined, &event.ParticipantJoinedPayload{
+			Participant: bot, Slot: seat, Holder: uint32(id), Bot: true, Key: network.NewKey().ID()}, event.OriginSession, core.DomainPlayer)
+	})
+	waitUntil(t, func() bool { next.Tick(1); guest.Tick(1); return cursorIn(next, seat) }, "the bot in")
+	_ = port.Close()
+	guest.Close()
+	waitUntil(t, func() bool { next.Tick(1); return wraithIn(next, slot) && wraithIn(next, seat) }, "the guest and its bot waiting as Wraiths")
+	host.world.RunSafe(func() { host.ctx.PushLocal(event.EventGameHoldRequest, &event.GamePausePayload{Paused: true}) })
+	waitUntil(t, func() bool { next.Tick(1); return next.Context().TimeCtl.Held() }, "the session held")
+	back, _ := mustSocketJoiner(t, host.HostAddr(), fixtureSeed, 120, 40, func(c *Config) { c.Membership.PlaceStore = store })
+	if got := back.membership.LocalParticipant(); got != uint32(id) || !back.Context().TimeCtl.Held() {
+		t.Fatalf("under the hold the key was seated as %d, held %t; want %d, held", got, back.Context().TimeCtl.Held(), id)
+	}
+
+	stop()
+	host.Close()
+	defer tickInBackground(next)()
+	defer tickInBackground(back)()
+	waitUntil(t, func() bool { return back.membership.LocalSlot() == slot && !wraithIn(next, slot) }, "the returned run driving its cursor on its next host")
+	if !wraithIn(next, seat) {
+		t.Fatal("the place of a bot the returned run never seated is live on its next host; want it waiting for the bot's key")
+	}
+}
+
 // TestAPlayerComesBackThroughItsRelayWhileTheSessionIsHeld: a relay's door reads
 // what the authority's does, so a player who joined through it and dropped under a
 // hold is taken back through it held, and drives its cursor once the hold ends. Lost
