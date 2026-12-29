@@ -2241,18 +2241,21 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 }
 
 // otherAuthority refuses a batch made or committed under another authority than this
-// instance follows, by its term or by the host that holds it, and reports whether it did.
-// Off the way up, one of a later term, or of another host of this one, says that link's
-// participant follows a host this instance does not, and will not come over to it inside the
-// term: it is let go here, as an index is (Corrections.answerManifest), a cadence sooner.
+// instance follows, by its term or its host, and reports whether it did. Off the way up, a
+// later term, or another host of this one, lets that link go, as an index does
+// (Corrections.answerManifest), a cadence sooner. A raw one of a term this one left, off a
+// link carried here, leaves it behind this one, whose next index has its sender ask (admit).
 func (s *NetworkSystem) otherAuthority(from uint32, batch event.WireBatch) bool {
 	term := s.term()
 	if batch.Term == term && batch.Authority == s.authorityParticipant() {
 		return false
 	}
 	s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
-	if batch.Term >= term && s.WayUp(from) {
+	switch {
+	case batch.Term >= term && s.WayUp(from):
 		s.LetGo(from)
+	case batch.Term < term && !batch.Committed && batch.Source != batch.Authority && s.carries(from):
+		s.noteDown(from)
 	}
 	return true
 }

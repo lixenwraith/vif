@@ -328,6 +328,31 @@ func TestAPersonToldNothingOfItsNextHostAsksForItsRecord(t *testing.T) {
 	}
 }
 
+// TestAPersonCutOffHearsOfItsNextHostFromWhomeverCarriesIt: a person whose relay went with
+// their host, and that heard of the relay alone, has no walk open. Linked to a guest that
+// relays for others once that one follows the next host, it is told of that host by it and
+// follows it there, and never goes on alone.
+func TestAPersonCutOffHearsOfItsNextHostFromWhomeverCarriesIt(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0x5EED0A, 5, [][2]int{{1, 2}, {1, 3}, {1, 4}, {2, 5}, {3, 4}}, 3)
+	localCursors(t, apps)
+	primeRetention(t, apps)
+	group, carrier, person := apps[2:], apps[3], apps[4]
+	carrier.ctx.Relaying.Store(true)
+	closeParticipant(apps[1])
+	closeParticipant(apps[0])
+	if !settleAuthority(t, group[:2], func() bool { return authorityOf(carrier).Authority == 3 && !carrier.Context().TimeCtl.Held() }) {
+		t.Fatalf("the carrier holds %+v, want the next host", authorityOf(carrier))
+	}
+	transportOf(t, carrier).Mesh().Peer(4, 5)
+	if !settleAuthority(t, group, func() bool {
+		_ = group[0].corrections.PublishDue()
+		return authorityOf(person).Authority == 3 || authorityOf(person).Fork
+	}) || authorityOf(person).Fork || !person.membership.Reaches() {
+		t.Fatalf("the person holds %+v, a way up %t; want the next host, through its carrier", authorityOf(person), person.membership.Reaches())
+	}
+}
+
 // TestTheFirstGuestSucceedsAHostThatLeaves is the case every real session is, and the
 // one a quorum rule could never serve: one survivor out of a roster of two is a
 // majority of nothing, so under a vote it could only fork — a guest playing on with a
