@@ -1438,6 +1438,38 @@ func TestTheHostResumesOnceItsGroupIsIn(t *testing.T) {
 	}
 }
 
+// TestTheFloorEndsABotThatLeftInTheWalk: a bot that ended while nobody authored, its holder's
+// notice of it told to a session with no host, reports nothing, so its next host crosses it
+// out at the floor beside the survivors that joined no group. One that reported stays, and one
+// whose holder goes, there or with the lost host, goes with it.
+func TestTheFloorEndsABotThatLeftInTheWalk(t *testing.T) {
+	t.Parallel()
+	const next, silent = 2, 6
+	in := roster(9)
+	for id, holder := range map[int]link.PeerID{4: 3, 5: 3, 7: silent, 8: next, 9: 1} {
+		in[id-1].Holder = holder
+	}
+	r := newRun(t, next, nil, in)
+	r.open(1, chainOf(next, 3), false)
+	r.u.beginSuccession(1)
+	if err := r.u.adopt(record(r.u, network.FirstTerm+1, next, 1), 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []link.PeerID{3, 4} {
+		r.u.Receive(uint8(network.MsgAuthorityReport), 3, signed(network.AuthorityReport{Term: network.FirstTerm + 1, From: id, Host: next}))
+	}
+	r.u.reconcile()
+	var away []link.PeerID
+	for _, gone := range r.world.departed {
+		for _, p := range gone {
+			away = append(away, p.ID)
+		}
+	}
+	if !slices.Equal(away, []link.PeerID{5, silent, 8}) {
+		t.Errorf("at its floor the next host crossed out %v; want 5 and 8, bots that left, and %d, which never joined", away, silent)
+	}
+}
+
 // TestEachHostOfATermCountsItsOwnGroup: where the lost authority's last departure reached one
 // of two candidates alone, each takes the same term. Neither counts the other or whoever
 // joined that one, linked to its own group as they are: each resumes with its window, and at

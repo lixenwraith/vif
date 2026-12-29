@@ -1108,17 +1108,18 @@ departure as the ordinary crossing, because it may, and the place waits as a Wra
 (§5.4); a dedicated host, which has no place to wait in, leaves for good with its bots.
 A convergence floor (`NetworkSuccessionTicks`) after its group resumes, every
 independent participant that reported no membership in its group departs the same way,
-its bots with it: a survivor that followed another host, or forked. Whoever the host
-itself seated or gave a place back since is of its group and reports nothing
-(`Authority.NoteJoined`). The floor comes after play resumes rather than at once, so a
-survivor still arriving through a relay hop is not sent away. One whose report reaches
-the host once its departure crossed, the floor's or the one its lost link crossed, is
-given its place back over a link that stands, with the bots that departure took, as a
-key's return gives one, and its entry in the chain, which goes at everyone with that
-departure (`Authority.takeBack`, `Instance.CrossReturn`): the floor is the deadline for
-the report, not for the survivor. Its arrival stands behind a departure still to apply,
-which then closes no link of its (§5.4), and its cursor stands everywhere, on its own
-run too, as the session last committed it.
+its bots with it: a survivor that followed another host, or forked, and so does a bot
+that reported none beside a holder that did, one that ended with nobody to cross it out.
+Whoever the host itself seated or gave a place back since is of its group and reports
+nothing (`Authority.NoteJoined`). The floor comes after play resumes rather than at
+once, so a survivor still arriving through a relay hop is not sent away. One whose
+report reaches the host once its departure crossed, the floor's or the one its lost link
+crossed, is given its place back over a link that stands, with the bots that departure
+took, as a key's return gives one, and its entry in the chain, which goes at everyone
+with that departure (`Authority.takeBack`, `Instance.CrossReturn`): the floor is the
+deadline for the report, not for the survivor. Its arrival stands behind a departure
+still to apply, which then closes no link of its (§5.4), and its cursor stands
+everywhere, on its own run too, as the session last committed it.
 
 A place the lost host was giving holds at its successor. An arrival it crossed that is
 still scheduled there applies behind the handoff, so the successor's roster has it
