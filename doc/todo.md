@@ -1550,6 +1550,24 @@ door's roster: a next host's roster is read off the cursors, which name no accou
 successor's doors are to refuse what the first host's did, so the drop's crossing should
 carry the account (read, not run). The wire form moves with it.
 
+### Cross out a bot that ends while its session walks
+
+- Priority: P3
+- Status: backlog
+- Affected files: `internal/converge/authority.go` (`reconcile`),
+  `internal/system/network.go` (`announceDeparture`),
+  `internal/app/internal/membership/converge.go` (`crossReturnLocked`)
+- Guide: [Multi-player §5.2](multi-player.md#52-the-roster-after-a-loss)
+
+A holder says once that its bot's run ended. With nobody authoring, every guest marks that
+and none crosses it, and the next host's floor passes bots over: the bot's cursor stands
+until its holder leaves or the host drops it (read, not run). So does a lost dedicated
+host's bot where its successor goes too before that one's first tick. A floor that crossed
+out each bot with no report was tried and taken back: a report later than the floor gives a
+bot's place back to nobody (`CrossReturn` is for a holder's), so a living one was lost. Closes
+with the marks a next host holds of its own crossed as it takes the term, and cleared where a
+world passes the return that answers one.
+
 ### Name each participant where its present run listens
 
 - Priority: P3

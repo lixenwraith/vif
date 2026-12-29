@@ -1367,11 +1367,11 @@ func (u *Authority) driveResume() {
 	u.inst.Thaw()
 }
 
-// reconcile keeps the place of every participant the host's group does not hold as a Wraith, a
-// floor after play resumed: a survivor that followed another host, or none, reported no
-// membership at this term, nor did a bot that ended with nobody to cross it out. A bot goes
-// with its holder, and the lost authority's departure crossed as the term was taken. Whoever
-// the record's chain names and no cursor holds never arrived, and its identity is free again.
+// reconcile keeps the place of every participant the host's group does not hold as
+// a Wraith, a floor after play resumed: a survivor that followed another host, or
+// none, reported no membership at this term. Its bots wait with it, and one away
+// waits already. The lost authority's departure crossed as the term was taken. Whoever the
+// record's chain names and no cursor holds never arrived, and its identity is free again.
 func (u *Authority) reconcile() {
 	roster := u.currentRoster()
 	u.mu.Lock()
@@ -1379,8 +1379,8 @@ func (u *Authority) reconcile() {
 	chain := u.record.Chain
 	var away []network.RosterEntry
 	for _, p := range roster {
-		stays := p.Holder == 0 || p.Holder == u.local || u.joinedLocked(p.Holder)
-		if p.ID != u.local && p.ID != u.record.Predecessor && stays && !p.Away && !u.joinedLocked(p.ID) {
+		if p.ID != u.local && p.ID != u.record.Predecessor && p.Holder == 0 && !p.Away &&
+			!u.joinedLocked(p.ID) {
 			away = append(away, p)
 		}
 	}

@@ -1110,16 +1110,15 @@ the ordinary crossing, because it may, and the place waits as a Wraith (§5.4); 
 dedicated host, which has no place to wait in, leaves for good with its bots. A
 convergence floor (`NetworkSuccessionTicks`) after its group resumes, every independent
 participant that reported no membership in its group departs the same way, its bots with
-it: a survivor that followed another host, or forked, and so does a bot that reported
-none beside a holder that did, one that ended with nobody to cross it out. Whoever the
-host itself seated or gave a place back since is of its group and reports nothing
-(`Authority.NoteJoined`). The floor comes after play resumes rather than at once, so a
-survivor still arriving through a relay hop is not sent away. One whose report reaches
-the host once its departure crossed, the floor's or the one its lost link crossed, is
-given its place back over a link that stands, with the bots that departure took, as a
-key's return gives one, and its entry in the chain, which goes at everyone with that
-departure (`Authority.takeBack`, `Instance.CrossReturn`): the floor is the deadline for
-the report, not for the survivor. Its arrival stands behind a departure still to apply,
+it: a survivor that followed another host, or forked. Whoever the host itself seated or
+gave a place back since is of its group and reports nothing (`Authority.NoteJoined`).
+The floor comes after play resumes rather than at once, so a survivor still arriving
+through a relay hop is not sent away. One whose report reaches the host once its
+departure crossed, the floor's or the one its lost link crossed, is given its place back
+over a link that stands, with the bots that departure took, as a key's return gives one,
+and its entry in the chain, which goes at everyone with that departure
+(`Authority.takeBack`, `Instance.CrossReturn`): the floor is the deadline for the
+report, not for the survivor. Its arrival stands behind a departure still to apply,
 which then closes no link of its (§5.4), and its cursor stands everywhere, on its own
 run too, as the session last committed it.
 
@@ -1231,9 +1230,9 @@ roster and fail every handoff.
 
 **The last list published is what makes it a legal succession input.** The list
 (`SuccessionCandidates`) must be a function of state every survivor holds identically,
-and a broadcast is identical only eventually. Its holder alone writes the chain: a
-joiner goes at its end, a departure drops its entry and one back in its place goes at
-its end again, each published whole under a higher count, and nobody re-sorts it. A
+and a broadcast is identical only eventually. Its holder alone publishes the chain, whole
+and under a higher count each time: a joiner goes at its end, and so does one back in its
+place after its departure applied and dropped its entry, at the holder as at everyone. A
 survivor walks down the last list published, which each passes on (below), less whom the
 roster holds away or gone. That is the whole of the agreement, and it needs no barrier
 crossing.
