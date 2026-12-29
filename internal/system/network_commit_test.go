@@ -1560,7 +1560,8 @@ func TestSyncsWaitInsideTheApplyWindowAFewASlot(t *testing.T) {
 // TestADepartedIdentityLeavesNoFence: an identity is handed out again and its next
 // holder's sequence starts at one, so nothing of the departed holder may keep its fence
 // up, a crossing it had committed for a tick after its departure and the last capture's
-// among it, nor its link a place behind this run, though its cursor was gone already.
+// among it, one read ahead of that departure and installed since too, nor its link a place
+// behind this run, though its cursor was gone already.
 func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	t.Parallel()
 	event.EnsureRegistry()
@@ -1584,6 +1585,14 @@ func TestADepartedIdentityLeavesNoFence(t *testing.T) {
 	guest.scheduleCrossings(1, numbered(t, 2, 103, 104, 105, event.EventGoldJumpRequest, 1))
 	if behind := guest.Downstream(); len(guest.scheduled) != 1 || len(behind) != 0 {
 		t.Fatalf("the next holder's first crossing is scheduled %d times and %v are behind this run, want once and nobody", len(guest.scheduled), behind)
+	}
+
+	guest.scheduled = nil
+	guest.removeParticipant(&event.ParticipantDepartedPayload{Participant: 2, Slot: 5})
+	guest.AdoptSnapshot(100, 1, link.CrossingFences{{Source: 2, Seq: 57}})
+	guest.addParticipant(&event.ParticipantJoinedPayload{Participant: 2, Slot: 5})
+	if guest.scheduleCrossings(1, numbered(t, 2, 103, 104, 105, event.EventGoldJumpRequest, 1)); len(guest.scheduled) != 1 {
+		t.Fatalf("a capture read ahead of the departure installed since, the next holder's first crossing is scheduled %d times, want once", len(guest.scheduled))
 	}
 }
 

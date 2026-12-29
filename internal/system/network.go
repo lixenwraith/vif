@@ -802,7 +802,9 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
 		(e == 0 || id == s.participantID() || s.places[id].parted || s.world.Components.Wraith.HasEntity(e)) {
 		s.mu.Lock()
-		s.startOverLocked(id, s.changeTick(id))
+		if s.startOverLocked(id, s.changeTick(id)); id != s.localSource { // one of its own numbers on
+			s.dropFencesLocked(func(source uint32) bool { return source == id })
+		}
 		s.mu.Unlock()
 	}
 	control := component.ControlRemote
