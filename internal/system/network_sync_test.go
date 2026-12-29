@@ -227,6 +227,18 @@ func TestTheTimerSplashFollowsTheInstalledGoldSequence(t *testing.T) {
 	}
 }
 
+// TestACursorsFirstSyncIsInRange: a cursor a game equips with more heat than its meter holds
+// has a full one, whose syncs every other instance takes.
+func TestACursorsFirstSyncIsInRange(t *testing.T) {
+	w, _, _ := testCursorWorld(t)
+	ready(NewCursorSystem(w)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 25, Y: 5, Slot: 2, Heat: 2 * parameter.HeatMax, Control: uint8(component.ControlLocal)}})
+	net := ready(NewNetworkSystem(w)).(*NetworkSystem)
+	if p := net.readCursorState(w.Resources.Player.Slot(2), 2); p.Heat != parameter.HeatMax || !net.stateInRange(p) {
+		t.Fatalf("a cursor equipped past its meter says %d heat, taken %t; want %d, taken", p.Heat, net.stateInRange(p), parameter.HeatMax)
+	}
+}
+
 // TestDepartureReleasesTheSlotSyncSequence covers slot reuse. Sequences are
 // per-sender and restart at one, so a slot still holding its predecessor's high
 // water mark would silently discard every sync from the participant that replaces it.
