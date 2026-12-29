@@ -2490,7 +2490,7 @@ func TestAReportIsKeptOnlyForATermTheListReaches(t *testing.T) {
 // dialingNode is a mesh node that opens links as a socket port does: a dial names
 // a participant, which the node links to, or refuses while down, as a connect that
 // does not go through, or with the refusal its far end answers. Each is recorded as
-// whom it named and where, "2 at 2" of participant 2 at the address 2.
+// whom it named and where, "2 at mesh:2" of participant 2 at the address mesh:2.
 type dialingNode struct {
 	*link.MeshPort
 	mesh *link.Mesh
@@ -2573,7 +2573,7 @@ func followThroughRelay(t *testing.T) (*run, *dialingNode) {
 	mesh.Peer(2, 3)
 	mesh.Peer(3, 4)
 	far := &dialingNode{MeshPort: mesh.Node(4), mesh: mesh, down: true}
-	chain := network.SuccessionChain{{ID: 2, Addr: "2"}, {ID: 3, Addr: "3"}}
+	chain := network.SuccessionChain{{ID: 2, Addr: "mesh:2"}, {ID: 3, Addr: "mesh:3"}}
 	runs := make([]*run, 4)
 	for i := range runs {
 		var port engine.NetworkPort = mesh.Node(link.PeerID(i + 1))
@@ -2593,7 +2593,7 @@ func followThroughRelay(t *testing.T) (*run, *dialingNode) {
 		r.c.QueuePeerLost(1)
 	}
 	deliver(survivors, 4)
-	if dialed := waitDials(t, runs[3], far, 0); !runs[3].u.Migrating() || slices.ContainsFunc(dialed, func(d string) bool { return d != "2 at 2" }) {
+	if dialed := waitDials(t, runs[3], far, 0); !runs[3].u.Migrating() || slices.ContainsFunc(dialed, func(d string) bool { return d != "2 at mesh:2" }) {
 		t.Fatalf("the far survivor dialed %v and migrating is %t; want the first candidate alone, refused, and a walk", dialed, runs[3].u.Migrating())
 	}
 	runs[2].world.relaying = true
@@ -2623,7 +2623,7 @@ func TestAFollowerThroughARelayDialsItsHost(t *testing.T) {
 		base := len(node.dials())
 		node.setDown(false)
 		far.u.drive()
-		if dialed := waitDials(t, far, node, base+1); !node.Connected(2) || dialed[base] != "2 at 2" {
+		if dialed := waitDials(t, far, node, base+1); !node.Connected(2) || dialed[base] != "2 at mesh:2" {
 			t.Fatalf("dialed %v and linked to the host is %t; want the host's chain address, linked", dialed[base:], node.Connected(2))
 		}
 		far.u.drive()
@@ -2678,7 +2678,7 @@ func TestABotDialsNobody(t *testing.T) {
 	bot := newRun(t, 4, node, roster(3))
 	bot.world.seated = true
 	bot.u.Open(network.SessionOffer{Host: 2, Assigned: 4, Relay: 3, Term: network.FirstTerm,
-		Chain: network.SuccessionChain{{ID: 2, Addr: "2"}, {ID: 3, Addr: "3"}}}, 4)
+		Chain: network.SuccessionChain{{ID: 2, Addr: "mesh:2"}, {ID: 3, Addr: "mesh:3"}}}, 4)
 	bot.u.drive()
 	if dialed := waitDials(t, bot, node, 0); len(dialed) != 0 {
 		t.Fatalf("the bot dialed %v; want nobody", dialed)
@@ -2699,15 +2699,15 @@ func TestAPinnedSessionDialsNobodyItsChainNames(t *testing.T) {
 		node := &dialingNode{MeshPort: mesh.Node(4), mesh: mesh, down: true}
 		r := newRun(t, 4, node, roster(4))
 		r.u.Open(network.SessionOffer{Host: 1, Assigned: 4, Relay: 2, Term: network.FirstTerm, Roster: roster(4),
-			Chain: network.SuccessionChain{{ID: 1, Addr: "1"}, {ID: 3, Addr: "3"}}, FixedAuthority: pinned}, 4)
+			Chain: network.SuccessionChain{{ID: 1, Addr: "mesh:1"}, {ID: 3, Addr: "mesh:3"}}, FixedAuthority: pinned}, 4)
 		for _, pass := range []struct {
 			when string
 			set  func()
 			want []string
 		}{
-			{"following its host through a relay", func() {}, []string{"1 at 1", "3 at 3"}},
-			{"cut off", func() { r.world.cut = true }, []string{"3 at 3"}},
-			{"its host lost", func() { r.world.cut = false; r.u.beginSuccession(1) }, []string{"3 at 3"}},
+			{"following its host through a relay", func() {}, []string{"1 at mesh:1", "3 at mesh:3"}},
+			{"cut off", func() { r.world.cut = true }, []string{"3 at mesh:3"}},
+			{"its host lost", func() { r.world.cut = false; r.u.beginSuccession(1) }, []string{"3 at mesh:3"}},
 		} {
 			from := len(node.dials())
 			pass.set()
@@ -2753,7 +2753,7 @@ func successorOutOfReach(t *testing.T) (*run, *dialingNode) {
 	mesh.Link(1, 3)
 	mesh.Link(1, 4)
 	node := &dialingNode{MeshPort: mesh.Node(4), mesh: mesh, down: true}
-	chain := network.SuccessionChain{{ID: 2, Addr: "2"}, {ID: 3, Addr: "3"}, {ID: 4, Addr: "4"}}
+	chain := network.SuccessionChain{{ID: 2, Addr: "mesh:2"}, {ID: 3, Addr: "mesh:3"}, {ID: 4, Addr: "mesh:4"}}
 	runs := make([]*run, 4)
 	for i := range runs {
 		var port engine.NetworkPort = mesh.Node(link.PeerID(i + 1))
@@ -2832,7 +2832,7 @@ func TestTheSuccessorDialIsPaced(t *testing.T) {
 		far.r.mu.Lock()
 		next := far.r.nextSucc
 		far.r.mu.Unlock()
-		if want := parameter.NetworkRejoinPassInterval << (i - 1); !dueAfter(next, from, to, want) || dialed[i-1] != "2 at 2" {
+		if want := parameter.NetworkRejoinPassInterval << (i - 1); !dueAfter(next, from, to, want) || dialed[i-1] != "2 at mesh:2" {
 			t.Fatalf("dial %d went to %q and waits %v to %v before the next; want the first candidate and %v",
 				i, dialed[i-1], next.Sub(to), next.Sub(from), want)
 		}
@@ -2844,11 +2844,11 @@ func TestTheSuccessorDialIsPaced(t *testing.T) {
 	}
 
 	far.u.mu.Lock()
-	far.u.chain = network.SuccessionChain{{ID: 3, Addr: "3"}, {ID: 2, Addr: "2"}, {ID: 4, Addr: "4"}}
+	far.u.chain = network.SuccessionChain{{ID: 3, Addr: "mesh:3"}, {ID: 2, Addr: "mesh:2"}, {ID: 4, Addr: "mesh:4"}}
 	far.u.mu.Unlock()
 	far.u.drive()
 	dialed := waitDials(t, far, node, parameter.NetworkHostDialAttempts+1)
-	if last := dialed[len(dialed)-1]; last != "3 at 3" {
+	if last := dialed[len(dialed)-1]; last != "3 at mesh:3" {
 		t.Fatalf("another successor was dialed at %q, want its own address", last)
 	}
 
@@ -3028,15 +3028,15 @@ func TestCrossedPeerDialsKeepTheLowerIdentitysLink(t *testing.T) {
 	delete(high.r.dialing, 2)
 	mesh := network.NewMesh()
 	d := &dialingNode{MeshPort: mesh.Node(3), mesh: mesh}
-	high.r.dial(d, 2, "2")
+	high.r.dial(d, 2, "mesh:2")
 	if dialed := waitDials(t, high, d, 0); len(dialed) != 0 {
 		t.Fatalf("participant 3 dialed %v just after admitting participant 2's link", dialed)
 	}
 	high.r.mu.Lock()
 	high.r.admitted[2] = high.r.admitted[2].Add(-parameter.NetworkRejoinPassInterval)
 	high.r.mu.Unlock()
-	high.r.dial(d, 2, "2")
-	if dialed := waitDials(t, high, d, 1); !slices.Equal(dialed, []string{"2 at 2"}) {
+	high.r.dial(d, 2, "mesh:2")
+	if dialed := waitDials(t, high, d, 1); !slices.Equal(dialed, []string{"2 at mesh:2"}) {
 		t.Fatalf("a pass after admitting participant 2's link, participant 3 dialed %v", dialed)
 	}
 }

@@ -136,6 +136,9 @@ func (h HandoffRecord) Validate(roster []RosterEntry, chain SuccessionChain, hel
 	if h.Authority == 0 || h.Predecessor == 0 || h.Authority == h.Predecessor {
 		return errors.New("handoff names invalid predecessor or authority")
 	}
+	if err := listsFit(h.Term, h.TermKeys, h.KeepOut, h.Chain); err != nil {
+		return fmt.Errorf("handoff %w", err)
+	}
 	// Only players may author, so only they must agree, and on their places alone: a seat
 	// crosses at its holder's word, and who is away is what each end applied of the lost
 	// authority's crossings, where one cut off, or a playout behind, lacks the last.
@@ -175,9 +178,6 @@ func (h HandoffRecord) Validate(roster []RosterEntry, chain SuccessionChain, hel
 		return fmt.Errorf("handoff names participant %d for term %d; this roster's candidate for it is %d",
 			h.Authority, h.Term, want)
 	}
-	if err := listsFit(h.Term, h.TermKeys, h.KeepOut); err != nil {
-		return fmt.Errorf("handoff %w", err)
-	}
 	// Its author's key is the last, since that is the key its passes bear.
 	if i := slices.IndexFunc(h.Roster, func(p RosterEntry) bool { return p.ID == h.Authority }); i >= 0 &&
 		len(h.TermKeys) != 0 && h.Roster[i].Key != "" && h.TermKeys[len(h.TermKeys)-1] != h.Roster[i].Key {
@@ -188,9 +188,9 @@ func (h HandoffRecord) Validate(roster []RosterEntry, chain SuccessionChain, hel
 
 // listsFit refuses the lists a session moves whole, in an offer as in a handoff record,
 // where no session wrote them: term keys that name one a term up to term, or none, as a
-// hand-built fixture's do, and no more kept out than a session keeps. Terms are compared
-// unsigned, since one past an int would read as fewer.
-func listsFit(term AuthorityTerm, termKeys, keepOut []string) error {
+// hand-built fixture's do, no more kept out than a session keeps, and a chain held to what
+// a published one is. Terms are compared unsigned, since one past an int would read as fewer.
+func listsFit(term AuthorityTerm, termKeys, keepOut []string, chain SuccessionChain) error {
 	switch n := uint64(term-FirstTerm) + 1; {
 	case len(termKeys) != 0 && uint64(len(termKeys)) != n:
 		return fmt.Errorf("names the authority keys of %d terms; term %d is the %dth", len(termKeys), term, n)
@@ -198,6 +198,8 @@ func listsFit(term AuthorityTerm, termKeys, keepOut []string) error {
 		return fmt.Errorf("names no authority key of its %d terms", n)
 	case len(keepOut) > parameter.KeepOutKept:
 		return fmt.Errorf("keeps out %d keys; a session keeps %d at most", len(keepOut), parameter.KeepOutKept)
+	case !chain.Valid():
+		return errors.New("lists more participants than a session holds, one twice, or one at no address a dial takes")
 	}
 	return nil
 }

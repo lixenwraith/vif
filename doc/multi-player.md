@@ -1207,8 +1207,9 @@ is the whole of the agreement, and it needs no barrier crossing.
 
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
-(`Authority.onPeerList`), each entry held to what a dial can use
-(`SuccessionChain.Valid`). Its holder raises a count at each it publishes under its term
+(`Authority.onPeerList`), each entry held to one participant, named once, at an address a
+dial can use (`SuccessionChain.Valid`), as the chain an offer or a handoff record carries is
+(`listsFit`). Its holder raises a count at each it publishes under its term
 (`PeerListRecord.Count`), and a guest takes only a higher one than it holds, passing over
 the rest. What it takes it passes on once a link, whoever brought it, so of two published
 close together, or as their holder goes, everyone ends on the newer and neither goes

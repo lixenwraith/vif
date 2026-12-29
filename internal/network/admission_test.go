@@ -693,27 +693,30 @@ func TestADialShowsThePassForTheDoorsAuthority(t *testing.T) {
 	}
 }
 
-// TestAHandoffRecordNamesAKeyATerm: a record that names term keys names one for
-// every term up to its own, its author's last, and keeps out no more than a session
-// holds; one naming none is a fixture's, taken as it is.
-func TestAHandoffRecordNamesAKeyATerm(t *testing.T) {
+// TestAHandoffRecordsListsAreASessions: a record that names term keys names one for
+// every term up to its own, its author's last, keeps out no more than a session holds,
+// and lists a chain a session can (SuccessionChain.Valid); one naming no key is a
+// fixture's, taken as it is.
+func TestAHandoffRecordsListsAreASessions(t *testing.T) {
 	first, author := NewKey(), NewKey()
 	roster := []RosterEntry{{ID: 1, Slot: 0, Key: first.ID()}, {ID: 2, Slot: 1, Key: author.ID()}, {ID: 3, Slot: 2}}
-	chain := SuccessionChain{{ID: 2, Addr: "a"}, {ID: 3, Addr: "b"}}
+	chain := SuccessionChain{{ID: 2, Addr: "10.0.0.2:7777"}, {ID: 3, Addr: "10.0.0.3:7777"}}
 	rec := HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Roster: roster, Chain: chain}
 	for name, tt := range map[string]struct {
 		keys    []string
 		keepOut int
+		chain   SuccessionChain
 		ok      bool
 	}{
-		"none":              {nil, 0, true},
-		"one a term":        {[]string{first.ID(), author.ID()}, parameter.KeepOutKept, true},
-		"a term short":      {[]string{author.ID()}, 0, false},
-		"not the author's":  {[]string{first.ID(), first.ID()}, 0, false},
-		"too many kept out": {[]string{first.ID(), author.ID()}, parameter.KeepOutKept + 1, false},
+		"none":                {nil, 0, chain, true},
+		"one a term":          {[]string{first.ID(), author.ID()}, parameter.KeepOutKept, chain, true},
+		"a term short":        {[]string{author.ID()}, 0, chain, false},
+		"not the author's":    {[]string{first.ID(), first.ID()}, 0, chain, false},
+		"too many kept out":   {[]string{first.ID(), author.ID()}, parameter.KeepOutKept + 1, chain, false},
+		"a participant twice": {nil, 0, append(chain[:2:2], chain[1]), false},
 	} {
 		r := rec
-		r.TermKeys = tt.keys
+		r.TermKeys, r.Chain = tt.keys, tt.chain
 		r.KeepOut = make([]string, tt.keepOut)
 		if err := r.Validate(roster, chain, FirstTerm); (err == nil) != tt.ok {
 			t.Errorf("%s: %v", name, err)
@@ -721,31 +724,34 @@ func TestAHandoffRecordNamesAKeyATerm(t *testing.T) {
 	}
 }
 
-// TestAnOfferNamesAKeyATermOrNone: an offer and a preview that name term keys name one
-// for every term up to theirs and keep out no more than a session holds, as a handoff
-// record does; one naming none is a fixture's, taken while its term counts no more
-// terms than a list could name.
-func TestAnOfferNamesAKeyATermOrNone(t *testing.T) {
+// TestAnOffersListsAreASessions: an offer and a preview that name term keys name one
+// for every term up to theirs, keep out no more than a session holds and list a chain a
+// session can, as a handoff record does; one naming no key is a fixture's, taken while its
+// term counts no more terms than a list could name.
+func TestAnOffersListsAreASessions(t *testing.T) {
 	first, second := NewKey().ID(), NewKey().ID()
+	listed := ChainEntry{ID: 2, Addr: "10.0.0.2:7777"}
 	for name, tt := range map[string]struct {
 		term    AuthorityTerm
 		keys    []string
 		keepOut int
+		chain   SuccessionChain
 		ok      bool
 	}{
-		"none":                        {FirstTerm + 1, nil, 0, true},
-		"one a term":                  {FirstTerm + 1, []string{first, second}, parameter.KeepOutKept, true},
-		"none for an earlier term":    {FirstTerm + 1, []string{"", second}, 0, true},
-		"a term short":                {FirstTerm + 1, []string{second}, 0, false},
-		"a term over":                 {FirstTerm, []string{first, second}, 0, false},
-		"one of a term past counting": {math.MaxUint64, []string{first}, 0, false},
-		"none, for the most terms":    {maxTermUnkeyed, nil, 0, true},
-		"none, for one term more":     {maxTermUnkeyed + 1, nil, 0, false},
-		"none, for a term past all":   {math.MaxUint64, nil, 0, false},
-		"too many kept out":           {FirstTerm, []string{first}, parameter.KeepOutKept + 1, false},
+		"none":                        {FirstTerm + 1, nil, 0, nil, true},
+		"one a term":                  {FirstTerm + 1, []string{first, second}, parameter.KeepOutKept, SuccessionChain{listed}, true},
+		"none for an earlier term":    {FirstTerm + 1, []string{"", second}, 0, nil, true},
+		"a term short":                {FirstTerm + 1, []string{second}, 0, nil, false},
+		"a term over":                 {FirstTerm, []string{first, second}, 0, nil, false},
+		"one of a term past counting": {math.MaxUint64, []string{first}, 0, nil, false},
+		"none, for the most terms":    {maxTermUnkeyed, nil, 0, nil, true},
+		"none, for one term more":     {maxTermUnkeyed + 1, nil, 0, nil, false},
+		"none, for a term past all":   {math.MaxUint64, nil, 0, nil, false},
+		"too many kept out":           {FirstTerm, []string{first}, parameter.KeepOutKept + 1, nil, false},
+		"a participant twice":         {FirstTerm, nil, 0, SuccessionChain{listed, listed}, false},
 	} {
 		offer := testOffer()
-		offer.Term, offer.TermKeys, offer.KeepOut = tt.term, tt.keys, make([]string, tt.keepOut)
+		offer.Term, offer.TermKeys, offer.KeepOut, offer.Chain = tt.term, tt.keys, make([]string, tt.keepOut), tt.chain
 		preview := offer
 		preview.Assigned = 0
 		if err := offer.Validate(); (err == nil) != tt.ok {

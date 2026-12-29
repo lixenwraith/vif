@@ -1553,18 +1553,6 @@ bot's or a script's, takes its turn beside a paused host that dialed it back, wh
 person's redial takes its place back held. Closes with a count on the wall that tells the
 freeze from the host's own hold, and a held index of the term read as that host's word.
 
-### Hold an offer's and a record's chain to what a published list is held to
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/network/authority.go` (`listsFit`, `HandoffRecord.Validate`),
-  `internal/network/session.go` (`SessionOffer`)
-- Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate)
-
-A published list is taken only where each entry names one participant, once, at an address
-a dial can use (`SuccessionChain.Valid`). The chain an offer or a handoff record carries is
-adopted whole. Closes with `Valid` asked of both where their other lists are (`listsFit`).
-
 ### Close what a relayed player's departure still leaves open
 
 - Priority: P3
