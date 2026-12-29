@@ -76,6 +76,13 @@ Tests · Locks · Docs · Git and branches.
   `internal/app`'s test binary goes under one lock file they share (`flock`), and a
   built binary under `timeout`: it has no limit of its own, and one that deadlocks
   holds the lock for good.
+- On a mesh a round trip inside one virtual tick is no sample, so a test whose rule counts
+  the probes a link answered shapes the far end (`link.LinkShape{LatencyTicks: 2}`); and
+  `PublishDue` on a guest says an index in its authority's name, so only the coordinator
+  publishes there, as in a live run.
+- Random parties of the walk's fuzz (`newParty`) split thirty times as often where the
+  script is weighted to a cut from the host, a pass and a host going as where its bytes are
+  drawn: soak a succession change that way, and shrink what fails to its seed.
 - Agents whose files share a Go package each take a worktree of their own (`git
   worktree add --detach`): one's half-written file stops every other's build and
   tests. Each commits an item there by path, which the parent takes with `git

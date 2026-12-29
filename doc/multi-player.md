@@ -542,8 +542,9 @@ answered, closes that link (`Authority.watchStall`), and what follows is a silen
 loss (§5.1). Behind a relay it closes the relay's link by the same wait, and only where the
 relay's own tick, which its echoes carry, stood still as long: one that ticks judges its
 way up itself (§5.4). A host only slow is kept, since its epochs still come, however long
-the floor stands breached. One that stands since its next host's record has no ticks to
-count, and counts on the wall (§5.1).
+the floor stands breached. One that stands still has no ticks to count, and counts on the
+wall wherever its host's last word is not that it holds the session: since its next host's
+record (§5.1), or as a hold is over (§3.6).
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
@@ -574,20 +575,25 @@ is kept. A guest that ran
 further stands that far past its host and resumes on the host's first epoch past
 its own tick. A hold its host has produced past has ended, and goes.
 
-The host's next `:pause` ends its own hold at once, uncrossed: a held host sends
-no epoch, so the first one its next tick produces, admitted past a guest's own
-tick (`NetworkResource.OnAuthorityAhead`), resumes that guest once the drain that
-carried it is done. A `:pause off` asked while the hold still crosses ends it as it
-lands (`MetaSystem.handleHold`): the host takes the tick after, and its guests
-resume on the epoch that follows. A script's own `:pause` is refused
-(`scriptTarget.Emit`): its driven loop takes no step while the run is held, so
-nothing of its timeline could end it. `:new` ends a hold before its reset crosses, which would
-otherwise wait for a tick nobody reaches. A hold outlives a lost host: its
-successor keeps it for its own `:pause`, as a person's fork does in the session it
-goes on in (§5.5), unless a script or bot drives that run and nobody there can give
-one. An end no command made goes through the request a command makes, settled at
-once: the hold ends in the pass that dispatches it, on the run as on its replay,
-which has no link to hear it.
+The host's next `:pause` ends its own hold at once, uncrossed: a held host sends no epoch,
+so the first one its next tick produces, admitted past a guest's own tick
+(`NetworkResource.OnAuthorityAhead`), resumes that guest once the drain that carried it is
+done. Ahead of that tick, in the pass that ends the hold, the host says so on every link,
+with the held round's index and no hold in its header (`Corrections.HoldEnded`), and a
+relay passes that on: should the tick never close, its guests ask it once a pass and leave
+it a window and two passes on, as they do a next host that stops (§5.1,
+`Authority.standing`), and the hold is the next host's to end. A guest stands on its
+host's word that it holds for as long as that is the last it heard; one that joined under
+the hold and heard nothing yet waits on. A `:pause off` asked while the hold still crosses
+ends it as it lands (`MetaSystem.handleHold`): the host takes the tick after, and its
+guests resume on the epoch that follows. A script's own `:pause` is refused
+(`scriptTarget.Emit`): its driven loop takes no step while the run is held, so nothing of
+its timeline could end it. `:new` ends a hold before its reset crosses, which would
+otherwise wait for a tick nobody reaches. A hold outlives a lost host: its successor keeps
+it for its own `:pause`, as a person's fork does in the session it goes on in (§5.5),
+unless a script or bot drives that run and nobody there can give one. An end no command
+made goes through the request a command makes, settled at once: the hold ends in the pass
+that dispatches it, on the run as on its replay, which has no link to hear it.
 
 A new game's start is this hold, marked a start (`engine.HoldStart`). A reset whose
 `GameResetPayload.Wait` is set holds every participant as it applies, which the
@@ -908,12 +914,14 @@ leave that forgets it (`leaveSessionLocked`'s `left`) and the host's scenario ch
 
 ### 5.1 Succession
 
-If the authority disappears, the survivors walk the **succession list**: the
-chain's participants in join order (§5.3), less the one that went, one away and a
-bot, whose seat has a holder. It is a function of the chain, the roster and who
-went, all of which every survivor holds, so every survivor reads the same list
-without exchanging anything; a local dial result is never an input. A session whose
-chain names nobody still present has no list, and every survivor forks.
+If the authority disappears, the survivors walk the **succession list**: the chain's
+participants in join order (§5.3), less the one that went, one away and a bot, whose seat
+has a holder. It is a function of the chain, the roster and who went, all of which every
+survivor holds; a local dial result is never an input. The chain is the last its host
+published, whichever survivor that one reached: each sends it, as its host signed it, on
+every link while it walks, takes a newer off any, and has it sent ahead of the record that
+answers it (§5.3). A session whose chain names nobody still present has no list, and every
+survivor forks.
 
 Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only when
 its turn comes: the first's as its walk begins, the *k*-th's *k* windows
@@ -1005,7 +1013,8 @@ The procedure on each survivor is:
 
    A walk ends with no turn taken on the word of the authority it lost (`Authority.regain`):
    an epoch of its since, or, as one that holds the session closes none, an index that
-   says so, on a link here again or through the relay whose word opened the walk. The
+   says so, on a link here again or through a relay, whose word opened the walk or which it
+   still has as its way up once its own link went, and tells so for its place. The
    notice the walk repeats asks for that index, which a hold sends but once
    (`Corrections.sayAgain`), so a run that redials nobody takes no turn beside a host that
    is only paused. The survivor goes on with that one, and a second loss under the term
@@ -1234,8 +1243,12 @@ round a ring of guests. The last list goes, as its holder signed it, to whoever 
 too: each pass sends it to everyone behind an instance, at the holder every link, that has
 not had it since it came there, and again behind a record it is answered with
 (`Authority.passChain`). It is taken on the way up alone, as the crossings its roster
-follows are; one that reaches a run with no way up waits until that run has one
-(`Authority.takeBeside`). A departure drops the entry locally on every instance,
+follows are; one that reaches a run with no way up waits until that run has one, or walks
+(`Authority.takeBeside`). A survivor walking has none and takes one off any link, so whoever
+was cut off before the last list goes down the same one as the rest, and one that list
+leaves out takes no turn. It waits a pass (`NetworkRejoinPassInterval`) after one before a
+turn that list has come, since the record of whoever took one ahead follows it
+(`Authority.answer`). A departure drops the entry locally on every instance,
 because the departure crossing already reaches every instance at one agreed tick. The
 holder publishes its chain besides whenever it drops an entry, down to an empty one, since
 a join that ends before its arrival crosses drops it nowhere else

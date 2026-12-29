@@ -1485,22 +1485,6 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
-### Leave a host that stops as its hold ends
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/converge/authority.go` (`standing`, `watchStall`)
-- Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
-  [§5.1](multi-player.md#51-succession)
-
-A guest resumes from a hold on its host's first epoch past its own tick, and only a stand
-after a record counts on the wall for it: a host that ends its hold and stops before that
-epoch, its link answering, leaves its guests standing for good. And of two relays deep,
-the nearer sound and the further stopped, the last behind them may leave the nearer in the
-same moment that one leaves the further, and then looks for a path as for any relay lost.
-Closes with the hold's end heard as a header says it, starting the same count (read, not
-run).
-
 ### Refuse what comes behind an arrival that applied
 
 - Priority: P3
@@ -1543,12 +1527,9 @@ behind. What those rules leave:
 - **A survivor that applied a newcomer's arrival** its next host had yet to, or the
   reverse, refuses that host's record as naming other surviving players
   (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
-- **An author whose list is newer than its roster** names a term early: the host's list
-  dropped a player the author's roster still holds, and a survivor on the older list
-  refuses its record as that player's turn. The walk's fuzz meets it once in some forty
-  thousand scripts (`FuzzAWalkEndsWithOneHostAGroup`).
-- **A survivor that hosts, or goes on alone, beside its own host** or one in its place: the
-  same fuzz meets one in some seven thousand random parties of six (reproduced).
+- **Two relays deep**, the nearer sound and the further stopped, a survivor standing since a
+  record may leave the nearer in the moment that one leaves the further, and then looks for
+  a path as for any relay lost (read, not run).
 - **A late survivor's report read as its departure closes its link** gives its place back
   over that link (`Authority.takeBack`), which a socket reads as standing until its reader
   ends: the place stands live with nobody on it until the silence window (read, not
