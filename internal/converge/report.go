@@ -144,9 +144,9 @@ func (c *Corrections) Selective() SelectiveReport {
 }
 
 // AuthorityReport is the structured answer to who is authoring, beside the one line
-// Summary gives the status bar.
-// Roster and Anchor are the membership a handoff carries; a record is refused
-// unless its surviving roster matches this instance's.
+// Summary gives the status bar. Roster and Anchor are the membership a handoff carries: a
+// record is refused unless it has this instance's surviving players, each in its place under
+// its key and its name, whoever of them is away.
 type AuthorityReport struct {
 	Term       network.AuthorityTerm
 	Authority  link.PeerID

@@ -283,12 +283,11 @@ type RestartAsk struct {
 	// rebuilding into a session that is about to re-offer it one wants.
 	Scenario string
 
-	// Host is the address to open hosting on once the next run's clock is running.
-	// A coordinator changing scenario does not go back into a startup lobby: its
-	// guests are already redialing, and the mid-run gate is the door they arrive
-	// at. Migrate is the policy the session held, NoCheats its refusal of cheats
-	// and Door the verifier its doors took, which the door reopens under. KeepsGate says
-	// Door, or none, is that session's gate, whatever phrase the run holds.
+	// Host is where to open hosting once the next run's clock runs: a scenario change goes
+	// back into no lobby, its guests redialing already, and the mid-run gate takes them. It
+	// reopens under the session's policy (Migrate), refusal of cheats (NoCheats) and the
+	// verifier its doors took (Door). KeepsGate says Door, or none, is that session's gate,
+	// whatever phrase the run holds.
 	Host      string
 	Migrate   bool
 	NoCheats  bool

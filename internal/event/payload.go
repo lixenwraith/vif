@@ -1577,7 +1577,8 @@ type SpeciesCreatedPayload struct {
 // SpeciesLandRequestPayload is the species a carrier held, landing with its header
 // on X, Y, the nearest place its footprint fits when that cell does not, and with
 // HP hit points where its spawn takes them, 0 its default; a gateway's names it and
-// whether it is one of its wave, which a data species keeps
+// whether it is one of its wave, which a data species keeps. Cursor is the one whose
+// drains fused into it, which alone crosses; a Shared landing names none
 type SpeciesLandRequestPayload struct {
 	Species component.SpeciesType `toml:"species"`
 	X       int                   `toml:"x"`
@@ -1585,6 +1586,7 @@ type SpeciesLandRequestPayload struct {
 	HP      int                   `toml:"hp"`
 	Gateway core.Entity           `toml:"gateway"`
 	Wave    bool                  `toml:"wave"`
+	Cursor  core.Entity           `toml:"cursor"`
 }
 
 // --- Loot ---

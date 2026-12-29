@@ -155,9 +155,9 @@ func TestABossCancelEndsTheOmenStillBringingIt(t *testing.T) {
 }
 
 // TestACarrierLandsItsSpeciesInItsOwnDomain: a materialize or spirit naming a
-// species asks for it as it ends with its header on the carrier's cell, Shared where
-// every instance ran the carrier and stamped player, a crossing, where this instance
-// alone did; one naming none asks for nothing
+// species asks for it as it ends with its header on the carrier's cell, Shared and naming
+// no cursor where every instance ran the carrier, and stamped player, a crossing naming
+// this instance's own, where it alone did; one naming none asks for nothing
 func TestACarrierLandsItsSpeciesInItsOwnDomain(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -175,7 +175,7 @@ func TestACarrierLandsItsSpeciesInItsOwnDomain(t *testing.T) {
 	} {
 		for _, domain := range []core.Domain{core.DomainShared, core.DomainPlayer} {
 			t.Run(tc.name+" "+domain.String(), func(t *testing.T) {
-				w, _, _ := testCursorWorld(t)
+				w, cursor, _ := testCursorWorld(t)
 				spirits := ready(NewSpiritSystem(w))
 				b := newMaterializeWorld(w, spirits)
 				b.spirits = spirits
@@ -187,8 +187,12 @@ func TestACarrierLandsItsSpeciesInItsOwnDomain(t *testing.T) {
 				if len(lands) != 1 || lands[0].Domain != domain {
 					t.Fatalf("land requests = %+v, want one in the %s domain", lands, domain)
 				}
-				if p, _ := lands[0].Payload.(*event.SpeciesLandRequestPayload); p == nil || *p != (event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 30, Y: 12}) {
-					t.Fatalf("the land request carries %+v, want the quasar headed at (30, 12)", lands[0].Payload)
+				want := event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 30, Y: 12}
+				if domain == core.DomainPlayer {
+					want.Cursor = cursor
+				}
+				if p, _ := lands[0].Payload.(*event.SpeciesLandRequestPayload); p == nil || *p != want {
+					t.Fatalf("the land request carries %+v, want %+v", lands[0].Payload, want)
 				}
 			})
 		}

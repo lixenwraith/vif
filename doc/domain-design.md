@@ -94,7 +94,7 @@ never enters the replay suffix (D-9).
 |---|---|
 | Direct player hit on a shared target | one combat request per target |
 | Missile, dust, disruptor or loot-blast area effect | immutable center/radius/attack geometry |
-| Fusion of a participant's drains | the species and header cell its materialize or spirit lands, from the causal participant |
+| Fusion of a participant's drains | the species and header cell its materialize or spirit lands and the cursor whose drains fused, from the causal participant |
 | Shared gold member typed | header, member, and typist cursor |
 | Gold members under a cursor's shield, ember or cell, each tick | header, cursor, member set and the work each takes |
 | Drain breaking a gold member | the member's death |
@@ -413,11 +413,18 @@ causal cursor deterministically before any Player state is read, and only that
 cursor's owner may emit the crossing. The elected cursor holds what it was elected to
 land (`CursorComponent.Fusions`, set by every instance as the request applies, spent as
 the landing does and lapsed a place's wait past its flight, `WraithTimeout`, longer than
-any instance stands still on a live link), and a landing no sweep elected its sender for
-is refused.
+any instance stands still on a live link). A landing names the cursor whose drains fused
+and spends that one's election alone; one no sweep elected is refused, but a pair's swarm.
 
 Personal causes remain distinct. Separate participant-owned drain collisions may
-each produce their own swarm request.
+each produce their own swarm request, as fast as the cursor's drains can fuse and no
+faster, a drain taken to stand again no sooner than its style's materialize
+(`SpawnTypeDrain`), whatever brings it: a pair's swarm that lands puts its share of that
+on the cursor's `TimerCooldown`, a whole population's coming to the whole of it, and one
+that would leave more there than that and a crossing's horizon
+(`NetworkApplyHorizonTicks`, whose landings may apply in one tick) is refused
+(`landsFusion`). `FuseSystem` settles each landing once, ahead of the species' own
+systems (`settleLanding`).
 
 What a Shared request does to Shared state may turn only on what every instance
 holds alike: an election or a guard that one instance alone sees decides nothing
@@ -457,7 +464,8 @@ of it; one without identity (solo play, replay) pops on a matching cell. An
 authoritative move the prediction did not produce clears the queue and snaps, and
 the own placements already in flight are then consumed without touching a newer
 prediction. A sweep that outruns the ring sheds its oldest cells the same way, and
-an own placement an install discards as already applied is consumed there. Replay
+an own placement an install discards, as already applied or as dropped by a roster change
+it is past, is consumed there, one such a change dropped behind it by the next. Replay
 reconstructs prediction from the `EventCursorPredicted` note each placement journals,
 and consumes what an install did by the count its record carries
 (`JournalCapture.Settled`).
@@ -768,7 +776,8 @@ Four states replace the badge, in this order: `Migrating [k]` (a succession is o
 a session that migrates or a handoff was just adopted, k passes down the succession
 list so far), `Relay lost` (this run's relay went and it has no other path, its host as
 far as it knows alive), `Host lost` (this guest lost its link to the authority or
-continues as a local fork, until a handoff is adopted), and `Net: down` or `Net: wait`
+continues as a local fork, until a handoff is adopted or that host's word ends the
+walk), and `Net: down` or `Net: wait`
 while the link is down or still connecting. The measurements behind each are in the
 status snapshot and in `:session`.
 
@@ -788,10 +797,12 @@ one bot without removing its holder; a guest may remove its own bots.
 When the authority goes, every survivor walks the same succession list: the
 chain's independent participants still playing, in join order, a bot never among
 them. Candidate *k* takes term *T + k* only in its turn, a succession window after
-the one above it, and a receiver refuses a record whose authority its own list does
-not put at that term. A guest whose own link dropped redials its host first. A
-survivor follows the first host it reaches, which keeps the places its group lost as
-Wraiths; one that reaches none continues as an explicit local fork.
+the one above it, and a receiver refuses a record whose authority is not the candidate
+for that term on a list it reads for itself
+([Multi-player §5.1](multi-player.md#51-succession)). A guest whose own link dropped
+redials its host first. A survivor follows the first host it reaches, which keeps the
+places its group lost as Wraiths; one that reaches none continues as an explicit local
+fork.
 
 The one instance that departs a participant without a crossing is a fork with no
 link left. Nothing there can produce or receive one, so it departs every cursor it

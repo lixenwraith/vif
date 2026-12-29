@@ -985,7 +985,7 @@ func (c *Corrections) followRunLocked() event.Stamp {
 	c.selectiveMu.Lock()
 	s := &c.selective
 	s.want, s.at, s.awaiting = nil, nil, nil
-	if m, err := snapshot.DecodeManifest(s.heldManifest); err != nil || m.Header.Run != at.Run {
+	if s.heldRun != at.Run {
 		s.heldManifest = nil
 	}
 	s.forward, s.forwardTick, s.wantKeyframe = nil, 0, false
@@ -1310,7 +1310,7 @@ func (c *Corrections) refusePanic(what string, from uint32, err *error) {
 // run to redial into its place; a seat's stays, its holder's to answer for.
 func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
 	u := c.authority
-	if u.awaitsNone() || h.Term != u.Term() || !c.inst.WayUp(from) || !c.inst.HearAuthority(h) || c.inst.Seated() {
+	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) || !c.inst.HearAuthority(h) || c.inst.Seated() {
 		return
 	}
 	on, holder := from, u.Holder()
@@ -1334,7 +1334,7 @@ func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error
 	if err != nil {
 		return snapshot.SharedCapture{}, err
 	}
-	// The term gate, applied where the artifact is decoded rather than where it is
+	// The gate on its term and author, where the artifact is decoded rather than where it is
 	// queued: an inbound frame arrives under the world lock and the queue may only
 	// take bytes. A correction from a term this instance has left is in flight
 	// across a handoff and is dropped; one from a term it was never handed is the
@@ -1343,8 +1343,8 @@ func (c *Corrections) resolve(r received) (cap snapshot.SharedCapture, err error
 	if kind == snapshot.CorrectionDelta {
 		header = delta.Header
 	}
-	if !c.authority.admit(header.Term, r.from) {
-		return snapshot.SharedCapture{}, errors.New("correction carries a term this instance does not hold")
+	if !c.authority.admitWritten(header, r.from) {
+		return snapshot.SharedCapture{}, errors.New("correction is not of the authority and the term this instance holds")
 	}
 	// One read with no way up may be of the term held off any link, as an index may
 	if r.from != 0 && !c.inst.WayUp(r.from) {

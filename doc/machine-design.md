@@ -398,7 +398,8 @@ own whose `SpiritComponent.Species` names it. As the carrier ends, its system se
 `EventSpeciesLandRequest` with the species and its header cell, which the
 species' own system answers as its spawn request: Shared for a Shared carrier,
 which every instance ran and lands alike, and stamped player for a personal one,
-which ran on one instance alone, so its landing is the barrier-bound D-3 crossing.
+which ran on one instance alone, so its landing is the barrier-bound D-3 crossing and
+names the cursor whose drains fused.
 The pending spawn is the materialize or spirit entity, which a capture carries with
 the stores, not a list beside its system. A materialize covers its request's
 `Footprint`, its species' (`Resource.Footprint`) when that is zero, its header on

@@ -686,10 +686,11 @@ term and the keep-out list whole, as the offer does (`TermKeys`, `KeepOut`), so 
 successor's door verifies every pass the session issued; 0x2D is retired rather
 than reused.
 `MsgPeerList` (0x20) is the address map, which its term's holder signs under the
-authority key of that term and each receiver takes on its way up. `MsgConnect`/`MsgAck`
-(0x02/0x04) open a peer link ([Multiplayer](multi-player.md) §5.3) in two round trips: a
-hello with the dialer's nonce, a welcome with the acceptor's, the dialer's proof, and
-the acceptor's verdict, its own proof or a refusal. Either proof covers both nonces and
+authority key of that term and each receiver takes on its way up, where its count is
+higher than the last it took. `MsgConnect`/`MsgAck` (0x02/0x04) open a peer link
+([Multiplayer](multi-player.md) §5.3) in two round trips: a hello with the dialer's nonce,
+a welcome with the acceptor's, the dialer's proof, and the acceptor's verdict, its own
+proof or a refusal. Either proof covers both nonces and
 both identities under its role's domain, and is checked against the roster's key for its
 signer. The port packs the epochs and syncs a link is sent (`Traits.Bundles`) into one
 `MsgBundle` (0x19) while they fit a frame and releases each link's when a drain ends and
@@ -923,9 +924,10 @@ share one primitive.
 Every authoritative artifact carries the term it was produced under: the session
 offer, the capture header a correction and a keyframe travel in, the manifest, the
 request and the shard set. A receiver ignores an artifact from a term it has left
-(`network.term_stale`), acts on one from the term it holds, and *refuses* one from
-a term it was never handed (`network.term_refused`) — a term is granted by a
-handoff record and never adopted from an artifact, so an unheralded higher term is
+(`network.term_stale`), acts on one from the term it holds, an index, a body or a repair
+only where the authority it follows wrote it (`Authority.admitWritten`), and *refuses*
+another's, or one from a term it was never handed (`network.term_refused`) — a term is
+granted by a handoff record and never adopted from an artifact, so an unheralded higher term is
 a split brain to report rather than a fast successor to follow. Where an index or a
 request brings one, its link is no way up until a record moves the receiver, which asks
 for that record there, once a second, with its own loss notice (`Authority.ask`), if it
@@ -970,7 +972,9 @@ round trip. A quorum could not supply that here anyway: in a session of two the 
 survivor is half the closed roster, so a rule requiring a strict majority elects
 nobody. A host's one self-check is retention, because an instance with nothing
 retained has no baseline for a delta to name; a receiver's checks are that the record
-names the candidate its own list puts at that term, that it replaces the host this
+holds its own players' places, that it names the candidate for that term on a list the
+receiver reads for itself, one it does not hold away
+([Multiplayer](multi-player.md#51-succession) §5.1), that it replaces the host this
 receiver followed, and that it came on the receiver's way up unless its own walk is
 open or it has none. A session pinned to its host takes no record at all.
 A survivor whose turn passes and to which no record came
@@ -1174,7 +1178,8 @@ own tick, and the run-level facts: `network.fork`, set when this instance is a l
 continuation rather than part of a session; `network.host_lost`, raised when a guest
 loses its link to the authority or a succession ends as a fork, which draws `Host lost`
 unless `Migrating` stands over it; both clear once a handoff is adopted or the run
-opens a session of its own; `network.relay_lost`, which draws `Relay lost` over it
+opens a session of its own, and the second as the lost authority's word ends a walk;
+`network.relay_lost`, which draws `Relay lost` over it
 while a run has no path to its authority, its relay gone, and has heard nothing of its
 host; and `network.migrating`, which draws `Migrating` over it while a succession is
 open in a session that migrates and for `NetworkMigrationBadgeTicks` after a handoff is

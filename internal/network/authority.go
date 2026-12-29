@@ -75,7 +75,7 @@ type HandoffRecord struct {
 	Predecessor link.PeerID   `json:"predecessor"`
 
 	// The membership, moved whole. Roster and slot assignments are the closed
-	// roster (D-11); apart from the lost predecessor and the bots it holds they
+	// roster (D-11); apart from the lost predecessor, the bots and who is away they
 	// must agree across the handoff. The anchor is what a joiner admitted by the
 	// successor adopts.
 	Roster []RosterEntry    `json:"roster"`
@@ -136,22 +136,37 @@ func (h HandoffRecord) Validate(roster []RosterEntry, chain SuccessionChain, hel
 	if h.Authority == 0 || h.Predecessor == 0 || h.Authority == h.Predecessor {
 		return errors.New("handoff names invalid predecessor or authority")
 	}
-	// Only players may author, so only they must agree: the lost process may have
-	// crossed its departure before its link closed, and a seat crosses at its holder's
-	// word, which a receiver a playout behind its relay may hold unapplied still.
+	// Only players may author, so only they must agree, and on their places alone: a seat
+	// crosses at its holder's word, and who is away is what each end applied of the lost
+	// authority's crossings, where one cut off, or a playout behind, lacks the last.
 	players := func(in []RosterEntry) []RosterEntry {
-		return slices.DeleteFunc(slices.Clone(in), func(p RosterEntry) bool {
+		out := slices.DeleteFunc(slices.Clone(in), func(p RosterEntry) bool {
 			return p.ID == h.Predecessor || p.Holder != 0
 		})
+		for i := range out {
+			out[i].Away = false
+		}
+		return out
 	}
 	if !SameRoster(players(h.Roster), players(roster)) {
 		return errors.New("handoff carries different surviving players")
 	}
-	// The whole of the split-brain check, and the receiver makes it for itself
-	// rather than counting evidence the record brought with it: the candidate a
-	// term may name is a function of the roster above, which this instance has just
-	// been shown to agree with, and of its own chain.
-	candidates := SuccessionCandidates(roster, h.Predecessor, chain)
+	// The lost authority's own word that this one was gone ahead of it: what it plays split
+	// off before the loss.
+	if slices.ContainsFunc(roster, func(p RosterEntry) bool { return p.ID == h.Authority && p.Away }) {
+		return errors.New("handoff names an authority this session went on without")
+	}
+	// The whole of the split-brain check, which the receiver makes for itself: every
+	// candidate its own chain puts ahead of the author, of the players above and here by the
+	// record's word, has had its turn. One the author's chain alone puts there had one too: a
+	// departure the author lacks took that entry from this chain, or the list that says so.
+	var ahead SuccessionChain
+	for _, e := range h.Chain[:max(0, slices.IndexFunc(h.Chain, func(e ChainEntry) bool { return e.ID == h.Authority }))] {
+		if _, held := chain.Lookup(e.ID); !held {
+			ahead = append(ahead, e)
+		}
+	}
+	candidates := SuccessionCandidates(h.Roster, h.Predecessor, append(ahead, chain...))
 	if h.Term <= held || uint64(h.Term-held) > uint64(len(candidates)) {
 		return fmt.Errorf("handoff enters term %d from term %d, which none of %d candidates takes",
 			h.Term, held, len(candidates))

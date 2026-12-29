@@ -86,7 +86,7 @@ identity, and giving it a second name would cost the identity space its sentinel
 | Host loss | The session's policy, its host's to choose and `host` unless it asked for `migrate`. `host`: nobody takes the session, and every survivor continues alone once its redial ends. `migrate` (`-authority migrate`, `:host <doors> migrate`): every survivor walks **the succession list**, each candidate taking a term of its own in its turn, with no vote, because every survivor reads the list from state it already holds identically; a guest whose own link dropped redials its host first. |
 | Hold | Only the host stops a session: its `:pause` crosses, every participant stops after the same tick, a joiner lands held, and the host's next epoch resumes everyone (§3.6). |
 | Audience | A session is watched by viewers that are no part of it. While anyone watches, the authority copies what it commits into one feed, encoded once, and a hub sends every viewer the same bytes: the host's own hub, or the router's for a fleet session, whose pod then serves one subscriber. A viewer runs each tick from all the authority committed for it, about 0.7 s behind at the default tick, and predicts nothing; it takes each later starting point as a correction (§5.8). |
-| Trust | A player's own tcp and ws doors are plaintext, TLS carrying wss doors and a `vifs://` front door, and a door without a passphrase or a ticket gate admits any key by decision; what a participant proves is the key its place waits under (§5.4), and the passphrase where the host set one, and peer links, reports and handoff records are proved and signed under it. What the coordinator *does* check beside that is identity: a joiner reports its protocol, simulation fingerprint, capture and journal schemas, and the tick interval, seed, session and scenario digest its built world carries, and a peer that does not match the offer is refused before it takes a roster slot. The tick interval, seed, session and scenario are adopted from the offer first, so that half catches a world that came out different; a scenario no local root holds arrives over the wire, as does any but the built-in one under `-d`. The corpus is neither adopted nor compared: glyphs are player domain, so each participant reads its own and a peer with different text still joins. Every instance refuses, where it applies, a crossing or cursor sync that acts as another participant's cursor, and applies a peer's artifact only if its type is one a producer sends, tagged as it sends it, from one who may author it (`crossingRules`, `event.Crosses`): the authority, a participant that plays or any, a combat hit naming its sender's cursor as owner and, if any, emitter, and an input a slot of the roster. A participant's name goes on its cursor as what prints of it, `ParticipantNameMax` bytes at most. That a batch is committed, or the authority's own, is believed of the way up alone, and whose a raw one is of the link that carries that participant (§3.5, §5). What it names inside that is held, at its tick and by Shared state alone, to what a producer sends (`crossingRule.holds`): a death to one gold member a drain ends (`endsGold`), a heal to a drain's hit points and a swarm or quasar (`feeds`), a landing to a pair's swarm or a species a Shared sweep elected its sender to land (`landsFusion`, `CursorComponent.Fusions`), a hit to a Shared body its owner may strike and members of it (`strikesBody`, `strikesArea`), an explosion to the map, its family's widest blast and `ExplosionCenterCap` centers (`blasts`, `blastsBatch`), and a scale to what a boost, a full ray or a drop gives. A crossing names its producer's entities, which an instance that applied an arrival late holds under other numbers until a correction: such a number may be another body's, which these checks and a typed member's (`CompositeSystem.destroyMember`) refuse, and one nothing stands under is what died inside the lead, or what an instance behind its producer's has yet to make: it reaches nothing, and a death, a hit or a heal no body its own tick makes there either (`holdsYet`). |
+| Trust | A player's own tcp and ws doors are plaintext, TLS carrying wss doors and a `vifs://` front door, and a door without a passphrase or a ticket gate admits any key by decision; what a participant proves is the key its place waits under (§5.4), and the passphrase where the host set one, and peer links, reports and handoff records are proved and signed under it. What the coordinator *does* check beside that is identity: a joiner reports its protocol, simulation fingerprint, capture and journal schemas, and the tick interval, seed, session and scenario digest its built world carries, and a peer that does not match the offer is refused before it takes a roster slot. The tick interval, seed, session and scenario are adopted from the offer first, so that half catches a world that came out different; a scenario no local root holds arrives over the wire, as does any but the built-in one under `-d`. The corpus is neither adopted nor compared: glyphs are player domain, so each participant reads its own and a peer with different text still joins. Every instance refuses, where it applies, a crossing or cursor sync that acts as another participant's cursor, and applies a peer's artifact only if its type is one a producer sends, tagged as it sends it, from one who may author it (`crossingRules`, `event.Crosses`): the authority, a participant that plays or any, a combat hit naming its sender's cursor as owner and, if any, emitter, and an input a slot of the roster. A participant's name goes on its cursor as what prints of it, `ParticipantNameMax` bytes at most. That a batch is committed, or the authority's own, is believed of the way up alone, and whose a raw one is of the link that carries that participant (§3.5, §5). What it names inside that is held, at its tick and by Shared state alone, to what a producer sends (`crossingRule.holds`): a death to one gold member a drain ends (`endsGold`), a heal to a drain's hit points and a swarm or quasar (`feeds`), a landing, which names its sender's cursor, to a species a Shared sweep elected that cursor to land (`CursorComponent.Fusions`) or to a pair's swarm, no more of them than its drains can fuse (`landsFusion`, the cursor's `TimerCooldown`), a hit to a Shared body its owner may strike and members of it (`strikesBody`, `strikesArea`), an explosion to the map, its family's widest blast and `ExplosionCenterCap` centers (`blasts`, `blastsBatch`), and a scale to what a boost, a full ray or a drop gives. A crossing names its producer's entities, which an instance that applied an arrival late holds under other numbers until a correction: such a number may be another body's, which these checks and a typed member's (`CompositeSystem.destroyMember`) refuse, and one nothing stands under is what died inside the lead, or what an instance behind its producer's has yet to make: it reaches nothing, and a death, a hit or a heal no body its own tick makes there either (`holdsYet`). |
 | Allocated lifetime | A dedicated host may bound its own life: a first-guest window, an empty-roster grace, and a drain a termination signal opens. Draining and expired sessions refuse a dial as ending (`RefusalEnding`), distinct from the retryable `errSessionStarting`. See [Runtime](runtime.md) §1.2. |
 
 The central choice is that guests keep simulating. Determinism fills time between
@@ -306,15 +306,17 @@ ticks, choose membership; the tick a crossing was due at only bounds its age. Th
 live barrier is the one source: it retains each artifact until a capture read at
 or past it is installed, and the staging world's barrier, which outlives an
 install, schedules nothing of its own and drops what a refused projection left there as
-the next begins, so each projection applies an artifact once. A crossing still pending on the live barrier is not fed — the barrier
-applies it at its tick, or its next once that has passed, and an install leaves
-the barrier and the D-18 queue alone, but for what a world ahead of the clock holds
-already, whose own placements it settles and records for a replay
-(`PlayerResource.SettleHeld`). Retention is bounded by ticks, and each
-source's by records and bytes, so one that crosses far faster than the rest drops
-its own; if the local suffix has a hole, none of this instance's own crossings are
-fed and the replay is reported skipped, rather than guessing at a partial history;
-the others' and the barrier-bound ones still are.
+the next begins, so each projection applies an artifact once, and a pair's
+landing of this run's own meets there the bound it met live. A crossing still pending on
+the live barrier is not fed — the barrier applies it at its tick, or its next once that
+has passed, and an install leaves the barrier and the D-18 queue alone, but for what a
+world ahead of the clock holds already or a roster change it is past dropped (§5.4),
+whose own placements it settles and records for a replay (`PlayerResource.SettleHeld`);
+a change whose frames come behind that world leaves its own for the next install to
+settle. Retention is bounded by ticks, and each source's by records and bytes, so one
+that crosses far faster than the rest drops its own; if the local suffix has a hole,
+none of this instance's own crossings are fed and the replay is reported skipped, rather
+than guessing at a partial history; the others' and the barrier-bound ones still are.
 
 A commit simulates off the live world lock (`StagedInstall.Commit`). One hold of it makes
 the staging world the predictor and feeds it; the ticks it is behind run with the lock
@@ -780,7 +782,8 @@ under beside their run (`WireBatch.Term`), and one of another is refused
 survivor had on its way it sends its next host again (§3.5). A link that brings a later
 term than the run was handed, the way up's epoch or a correction's artifact, is no way
 up any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's
-place ends.
+place ends; nor is one that brings an index another authority of the term held wrote,
+since a relay passes on only one it took itself.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
@@ -914,13 +917,19 @@ its turn comes: the first's as its walk begins, the *k*-th's *k* windows
 frozen) after the loss, whoever counts, since the first may wait out a redial of the lost
 host that one a relay carries, or a run that redials nothing, never makes
 (`Authority.turnsLocked`). A receiver refuses a
-record whose authority is not the candidate its own list puts at that term, so no
-two hosts whose survivors read one list ever share one. That is the split-brain rule,
-and it needs no quorum, which could not serve the smallest session anyway: one survivor
-of a roster of two is not a majority of two. A survivor follows the first record that
-reaches it for the host it followed, and only that host from then on, so survivors that
-reach different candidates play on as different games, each keeping the others' places
-(§5.2).
+record whose authority is not the candidate for that term on a list it reads for itself,
+so two hosts that walked one list never share a term: its own chain, and what
+the author's chain alone puts ahead of the author, a departure having dropped it here,
+over the players the record says are here (§5.2). One from an author the receiver holds
+away, which split off before the loss, is refused too (`HandoffRecord.Validate`). A term
+names two hosts only where the lost authority's last departure reached one of two
+candidates alone: each survivor then follows the first record it reads, and takes a
+correction from the authority it follows, not from its term's
+(`Authority.admitWritten`). That is the split-brain rule, and it needs no quorum, which
+could not serve the smallest session anyway: one survivor of a roster of two is not a
+majority of two. A survivor follows the first record that reaches it for the host it
+followed, and only that host from then on, so survivors that reach different candidates
+play on as different games, each keeping the others' places (§5.2).
 
 The procedure on each survivor is:
 
@@ -986,6 +995,19 @@ The procedure on each survivor is:
    and holders, the anchor, the chain and the evidence tick, so adopting it is one
    decision. The host starts its correction pump, a live script's or bot's included;
    only a harness publishes by hand.
+
+   A walk ends with no turn taken on the word of the authority it lost (`Authority.regain`):
+   an epoch of its since, on a link here again or through the relay whose word opened the
+   walk. The survivor goes on with that one, and a second loss under the term opens
+   another walk. A link alone ends none, since a host whose ticks stopped dials back too:
+   while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for that
+   word, and again after an epoch short of the tick the survivor stands at, which would
+   leave it standing should that host stop again. Meanwhile another's notice is read and
+   the next host's record followed as if the link were gone, and what that one's group
+   reports once it is followed (`Authority.livesOn`). A held
+   host closes no epoch, so under a hold the walk goes on. A redial of its own runs its
+   course first and takes the place back, as the survivor's next epoch on a link its host
+   opened does (§5.4).
 4. **The host resumes its group.** Every survivor that adopts a record reports the
    term it joined, and the host resumes once every survivor's report is in, or a
    window after it took the term for whoever is missing; the lost authority's bots
@@ -1022,8 +1044,9 @@ wait, then followed through the relay for good, as is the coordinator a relayed
 person joined behind, which has no chain address.
 A participant with no path to its authority, a person whose relay's link went,
 first redials the door it joined that relay at for one window, as step 2 redials a
-host, and a relay still running admits it back into its place; refused, nothing
-answering, or past the window, it walks every candidate for one that carries it and
+host, and a relay still running admits it back into its place; a door nothing answers at
+it dials again, since the relay's run may be on its way back. Refused, its place gone, or
+past the window, it walks every candidate for one that carries it and
 forks after a walk down the whole list (`Reach.cutOff`, `Authority.redialRelay`). One
 that let its relay go with the link standing (§5) walks at once, and redials that door
 as the link closes, its walk's time started over.
@@ -1047,10 +1070,12 @@ refuses a higher term met later, because partition merging is not implemented.
 
 ### 5.2 The roster after a loss
 
-A handoff preserves the surviving players exactly; the lost predecessor may differ
-when its departure straddles the handoff, and any bot may: a seat crosses at its
-holder's word, and a receiver a playout behind its relay may hold that crossing
-unapplied when the record reaches it. The host produces the
+A handoff preserves every surviving player's place exactly: identity, slot, key and name.
+Who of them is away is the record's word, since each end holds what it applied of the
+lost authority's crossings, and one cut off or a playout behind lacks the last. The lost
+predecessor may differ when its departure straddles the handoff, and any bot may: a seat
+crosses at its holder's word, and a receiver a playout behind its relay may hold that
+crossing unapplied when the record reaches it. The host produces the
 predecessor's departure as the ordinary crossing, because it may, and the place
 waits as a Wraith (§5.4). A convergence floor (`NetworkSuccessionTicks`) after its
 group resumes, every independent participant that reported no membership at its
@@ -1168,9 +1193,9 @@ started the world.
 **An address is not roster identity.** `RosterEntry` is compared by value:
 `SameRoster` sorts two rosters and calls `slices.Equal`, and
 `HandoffRecord.Validate` refuses a record whose surviving players — everyone but the
-predecessor and the bots — are not identical to the receiver's. An `Addr` field on
-that struct would make a guest that rebound its port look like a different roster
-and fail every handoff.
+predecessor and the bots — are not the receiver's, place for place, whoever is away. An
+`Addr` field on that struct would make a guest that rebound its port look like a different
+roster and fail every handoff.
 
 **Append-only is what makes it a legal succession input.** The list
 (`SuccessionCandidates`) must be a function of state every survivor holds
@@ -1182,12 +1207,16 @@ is the whole of the agreement, and it needs no barrier crossing.
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
 (`Authority.onPeerList`), each entry held to what a dial can use
-(`SuccessionChain.Valid`). It is taken on the way up alone, as the crossings its roster
-follows are, and comes down a tree: what the holder's own link brings is passed on
-whatever it says, since whoever is behind may have dropped what its relay kept, and
-what a relay brings only as news, where no link to the holder stands. Of two published
-close together everyone ends on the newer, and neither goes round a ring of guests
-while their holder stands. A departure drops the entry locally on every instance,
+(`SuccessionChain.Valid`). Its holder raises a count at each it publishes under its term
+(`PeerListRecord.Count`), and a guest takes only a higher one than it holds, passing over
+the rest. What it takes it passes on once a link, whoever brought it, so of two published
+close together, or as their holder goes, everyone ends on the newer and neither goes
+round a ring of guests. The last list goes, as its holder signed it, to whoever comes later
+too: each pass sends it to everyone behind an instance, at the holder every link, that has
+not had it since it came there, and again behind a record it is answered with
+(`Authority.passChain`). It is taken on the way up alone, as the crossings its roster
+follows are; one that reaches a run with no way up waits until that run has one
+(`Authority.takeBeside`). A departure drops the entry locally on every instance,
 because the departure crossing already reaches every instance at one agreed tick. The
 holder publishes its chain besides whenever it drops an entry, down to an empty one, since
 a join that ends before its arrival crosses drops it nowhere else
@@ -1536,9 +1565,23 @@ A crossing made around a return, that of a run that plays on or of one that supe
 another, applies on the run as often as at its authority, and once from the return on. The
 run sends none until its authority has closed the tick its place last changes at
 (`flushCrossings`), whose departure would have it forgotten there, and its own departure
-drops only what that one has returned committed. As the arrival applies, or a world past it
-is installed, every instance starts that identity's fence over, so each lets go of what it
-retains of it (`unretainLocked`), or a projection of a later capture would apply it again.
+drops only what that one has returned committed. As the arrival applies,
+every instance starts that identity's windows and fence over (`startOverLocked`), so each
+takes the new run's crossings, which number from one, and lets go of what it retains of
+the identity (`unretainLocked`), or a projection of a later capture would apply it again.
+What waits there committed past the arrival's own tick, however late that applies, is
+admitted again as the new run's.
+
+A world installed past a roster change does what the change does where it applies
+(`passLocked`), whether its frames come ahead of that world or behind it, one that has
+given a seat's identity to another by then included. A departure drops the crossings its
+participant, and each seat it held, had committed by its tick, waiting or retained, and
+starts their sequences and fence over; what a run heard again had committed since stays,
+as do an own crossing yet to be committed and, for a projection until its arrival, what
+this run retains of its own. An arrival starts over this run's own identity, or one that
+was gone (`placeRecord`), and drops what was due by its tick, which applied ahead of it.
+A copy that comes behind such a world is held to the same two ticks (`passedLocked`)
+until a handoff, whose host may stand behind them.
 
 ### 5.5 Leaving a session
 
@@ -2024,7 +2067,7 @@ The useful runtime signals are:
   converging confirms nearly everything it predicts; a rising drop count is a guest
   whose crossings are not reaching the authority;
 - `network.artifacts_pre_install`: frames discarded because an installed capture
-  already represented them;
+  already represented them, or a roster change it is past had dropped them (§5.4);
 - `network.artifacts_authority_superseded`: the subset discarded by the authority
   sequence fence rather than by tick;
 - `network.lag_ticks`, `network.stale`, and `network.barrier_late`: how far behind
@@ -2189,8 +2232,9 @@ repeats it to. It also forces a capture to enter and retire a quasar while the
 receiver skips the release transition, and round-trips a delayed transition action
 by compiled identity. The list survivors walk is checked over every session of four
 (`TestSuccessionReadsTheChain`), and the walk is fuzzed over links cut, participants
-gone and redials refused or unanswered, for one host a group and one for a loss its
-survivors heard of at once (`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
+gone and redials refused or unanswered, for one host a group, one for a loss its
+survivors heard of at once, and nobody hosting or alone with a way to its own living host
+(`FuzzAWalkEndsWithOneHostAGroup`). Run the generation and
 repository gates after focused network tests:
 
 ```sh

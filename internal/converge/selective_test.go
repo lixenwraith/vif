@@ -574,6 +574,102 @@ func TestARequestThatBreaksItsReaderIsRefused(t *testing.T) {
 	}
 }
 
+// TestAnIndexThatBreaksItsReaderIsRefused: a panic as an index is decoded, as it arrives or
+// as it is answered, or as it is compared, is that index's refusal, counted as any other.
+// One refused as it arrives is not kept: neither its link nor its tick is the source's. The
+// next index is answered, so none left the exchange's lock behind.
+func TestAnIndexThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	runs := []*run{host, guest}
+	diverge(guest, 9)
+	outstandingRepair(t, host, guest, nil)
+	deliver(runs, 2)
+	state := &guest.c.selective
+	source, newest := state.source, state.newest.Header.Tick
+	refused := func(when string, want int64) {
+		t.Helper()
+		if got := guest.stat("snapshot.baseline_refusals"); got != want {
+			t.Fatalf("an index that panicked its reader %s left %d refused, want %d", when, got, want)
+		}
+	}
+	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), 7, unread())
+	refused("as it arrived", 1)
+	if state.source != source || state.newest.Header.Tick != newest || len(state.manifests) != 0 {
+		t.Fatalf("an index refused as it arrived moved the source %d to %d, the newest tick %d to %d, or left %d to answer",
+			source, state.source, newest, state.newest.Header.Tick, len(state.manifests))
+	}
+	guest.c.answerNewest([][]byte{unread()}, 1)
+	refused("as the newest", 2)
+	if _, ok := guest.c.answerManifest(unread(), 1, 1); ok {
+		t.Fatal("an index that panicked its reader was answered")
+	}
+	refused("as it was answered", 3)
+	if _, _, _, ok := guest.c.compareIndex(nil, state.newest, 1); ok {
+		t.Fatal("an index that panicked its comparison was answered")
+	}
+	refused("as it was compared", 4)
+
+	diverge(guest, 13)
+	outstandingRepair(t, host, guest, nil)
+	applied := guest.stat("snapshot.shards_applied")
+	if deliver(runs, 2); guest.stat("snapshot.shards_applied") == applied {
+		t.Fatal("the index after them was not answered, or its repair not taken")
+	}
+	refused("and one that did not", 4)
+}
+
+// TestAHeldIndexIsKeptForItsOwnRun: an index held for the clock to reach its tick, or for the
+// reset that opens its run, goes as another run starts and stays as its own does, unread.
+func TestAHeldIndexIsKeptForItsOwnRun(t *testing.T) {
+	t.Parallel()
+	for _, of := range []struct {
+		what      string
+		run, tick uint64 // past the guest's own
+		kept      bool
+	}{{"the run that ends", 0, 1, false}, {"the run that starts", 1, 0, true}} {
+		_, guest := exchange(t)
+		at := guest.world.Position()
+		world := capture(at.Tick+of.tick, 0)
+		world.Header.Run, world.Header.Held = at.Run+of.run, true
+		bringIndex(t, guest, 1, world)
+		if len(guest.c.selective.heldManifest) == 0 {
+			t.Fatalf("an index of %s, ahead of the clock, was not held", of.what)
+		}
+		guest.c.selective.heldManifest = unread() // which panics whoever reads it
+		guest.world.mu.Lock()
+		guest.world.stamp.Run++
+		guest.world.mu.Unlock()
+		if guest.c.followRun(); (len(guest.c.selective.heldManifest) != 0) != of.kept {
+			t.Errorf("an index of %s was kept %t as the next started, want %t", of.what, !of.kept, of.kept)
+		}
+	}
+}
+
+// TestAnUnservedNoticeThatBreaksItsReaderIsRefused: a panic as a relay's notice is decoded is
+// that notice's refusal, counted as a repair's is. What it would have ended the wait for is
+// awaited still, and one that reads ends it for a whole world.
+func TestAnUnservedNoticeThatBreaksItsReaderIsRefused(t *testing.T) {
+	t.Parallel()
+	host, guest := exchange(t)
+	diverge(guest, 9)
+	_, tick := outstandingRepair(t, host, guest, nil)
+	guest.c.ReceiveSelective(uint8(network.MsgStateUnserved), 1, unread())
+	guest.c.applyAnswers()
+	if refused, awaits := guest.stat("snapshot.shards_refused"), len(guest.c.selective.awaiting); refused != 1 || awaits != 1 || guest.c.Selective().Keyframe {
+		t.Fatalf("a notice that panicked its decode was refused %d times, %d still awaited, a whole world wanted %t; want once, one and none",
+			refused, awaits, guest.c.Selective().Keyframe)
+	}
+	body, err := snapshot.EncodeUnserved(snapshot.CorrectionUnserved{Version: snapshot.ManifestVersion, Tick: tick, Term: network.FirstTerm, From: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.c.ReceiveSelective(uint8(network.MsgStateUnserved), 1, body)
+	if guest.c.applyAnswers(); !guest.c.Selective().Keyframe || len(guest.c.selective.awaiting) != 0 {
+		t.Fatal("the notice after one that panicked its decode did not end the wait")
+	}
+}
+
 // TestARepairThatBreaksItsReaderIsRefused: a panic as a repair is decoded, or as it is
 // checked and spliced, is that repair's refusal, counted as any other. The first leaves what
 // is awaited to the repair that does read; the second drops it, the capture it was asked of
@@ -1014,6 +1110,81 @@ func TestACorrectionIsTakenOnTheWayUpInsideTheHorizon(t *testing.T) {
 		took := guest.stat("snapshot.request_bytes") != asked || guest.stat("snapshot.corrections_applied") != applied
 		if refused := guest.stat("snapshot.baseline_refusals") + guest.stat("snapshot.corrections_refused"); took != tc.taken || (refused == 0) != tc.taken {
 			t.Errorf("%s was taken %t, with %d refused, want %t", tc.what, took, refused, tc.taken)
+		}
+	}
+}
+
+// TestACorrectionIsItsAuthoritysAlone: an index, a whole world, a difference and a repair of
+// the term held that name another author than the host followed, as another's of one term do
+// past a loss, are refused and counted as a later term's are, neither heard nor taken, and
+// leave what is awaited to its own. An index alone has the relay it came by let go, as a body
+// goes on unread. A fork and a viewer hold to their host, and a run in no session to nobody.
+func TestACorrectionIsItsAuthoritysAlone(t *testing.T) {
+	t.Parallel()
+	const own, other, relay = 1, 3, 4
+	by := func(author uint32) snapshot.SharedCapture {
+		world := capture(2, 5)
+		world.Header.Authority = author
+		return seal(world)
+	}
+	for shape, bring := range map[string]func(*run, snapshot.SharedCapture){
+		"index":       func(r *run, world snapshot.SharedCapture) { bringIndex(t, r, relay, world) },
+		"whole world": func(r *run, world snapshot.SharedCapture) { bringBody(t, r, relay, world) },
+		"difference": func(r *run, world snapshot.SharedCapture) {
+			body, err := snapshot.EncodeCorrectionDelta(snapshot.DiffCapture(r.c.installed, world))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.c.Receive(relay, body)
+			r.c.Apply()
+		},
+	} {
+		for author, want := range map[uint32]bool{own: true, other: false} {
+			_, guest := exchange(t)
+			guest.world.path = relay
+			guest.world.advance(1)
+			installs, told := guest.world.installs(), len(guest.world.told)
+			bring(guest, by(author))
+			took := guest.stat("snapshot.sections_compared") != 0 || guest.world.installs() != installs
+			heard, refused := len(guest.world.told) != told, guest.stat("network.term_refused") != 0
+			if took != want || heard != want || refused == want || guest.world.WayUp(relay) != (want || shape != "index") {
+				t.Errorf("participant %d's %s was taken %t, heard %t and refused %t, its relay the way up %t; want it taken and heard %t",
+					author, shape, took, heard, refused, guest.world.WayUp(relay), want)
+			}
+		}
+	}
+
+	host, guest := exchange(t)
+	diverge(guest, 9)
+	repair, _ := outstandingRepair(t, host, guest, func(set *snapshot.CorrectionShardSet) { set.Header.Authority = other })
+	guest.c.applyRepair(repair)
+	if refused, awaits := guest.stat("network.term_refused"), len(guest.c.selective.awaiting); refused != 1 || awaits != 1 || guest.c.Selective().Keyframe {
+		t.Errorf("another's repair was refused %d times, %d still awaited, a whole world wanted %t; want once, one and none",
+			refused, awaits, guest.c.Selective().Keyframe)
+	}
+
+	for what, of := range map[string]struct {
+		from  uint32
+		given func(*run)
+		any   bool
+	}{
+		"a fork": {relay, func(r *run) { r.u.fork = true }, false},
+		"a viewer": {0, func(r *run) {
+			r.u.Open(network.SessionOffer{Host: own, Term: network.FirstTerm, Roster: roster(4)}, 0)
+		}, false},
+		"a run in no session": {relay, func(r *run) { r.u.term, r.u.holder = 0, 0 }, true},
+	} {
+		for _, author := range []uint32{own, other} {
+			_, r := exchange(t)
+			r.world.path = relay
+			of.given(r)
+			body, err := snapshot.EncodeCapture(by(author))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.c.resolve(received{of.from, body}); (err == nil) != (of.any || author == own) {
+				t.Errorf("%s was handed participant %d's world, refused with %v", what, author, err)
+			}
 		}
 	}
 }

@@ -337,7 +337,8 @@ type crossedWorld struct {
 }
 
 // newCrossedWorld runs local's world by a scheduler over every system of the package but
-// the sounds', which no crossing steers: what a crossing derives reaches them all.
+// the sounds', which no crossing steers: what a crossing derives reaches them all, in the
+// order the game's own systems hear it in.
 func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
 	t.Helper()
 	event.EnsureRegistry()
@@ -380,7 +381,7 @@ func newCrossedWorld(t testing.TB, local uint32) *crossedWorld {
 	}
 	c.sched, _ = engine.NewScheduler(w, c.ctx.TimeCtl, parameter.GameUpdateInterval, nil)
 	handlers := []event.Handler{c.sched}
-	for _, s := range systems {
+	for _, s := range w.Systems() {
 		if h, ok := s.(event.Handler); ok {
 			c.sched.RegisterEventHandler(h)
 			handlers = append(handlers, h)
@@ -798,8 +799,9 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 	t.Parallel()
 	c := newCrossedWorld(t, 1)
 	config := c.world.Resources.Config
+	cursorOf := func(source uint32) core.Entity { return c.world.Resources.Player.Slot(uint8(source - 1)) }
 	land := func(source uint32, species component.SpeciesType) bool {
-		return c.admits(event.EventSpeciesLandRequest, source, &event.SpeciesLandRequestPayload{Species: species, X: 20, Y: 12})
+		return c.admits(event.EventSpeciesLandRequest, source, &event.SpeciesLandRequestPayload{Species: species, X: 20, Y: 12, Cursor: cursorOf(source)})
 	}
 	sweepIn := func(domain core.Domain, cursor core.Entity, rows ...event.FuseSource) {
 		c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: rows, Cursor: cursor,
@@ -810,7 +812,7 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 	crossed := func(source uint32) {
 		t.Helper()
 		frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest,
-			Payload: &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}})
+			Payload: &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12, Cursor: cursorOf(source)}})
 		c.cross(t, event.EventSpeciesLandRequest, source, frame.Payload)
 	}
 	drains := event.FuseSource{Species: component.SpeciesDrain}
@@ -844,8 +846,8 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 	sweep(c.world.Resources.Player.Slot(1), drains)
 	sweep(c.world.Resources.Player.Slot(2), drains)
 	crossed(2)
-	if !land(3, component.SpeciesQuasar) {
-		t.Fatal("one participant's landing spent another's election")
+	if land(2, component.SpeciesQuasar) || !land(3, component.SpeciesQuasar) {
+		t.Fatal("with two elected to one species, a landing did not spend the election of the cursor it names alone")
 	}
 	c.world.RunSafe(func() {
 		for _, e := range c.world.Components.Cursor.Entities() {
@@ -876,11 +878,141 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 		{"hit points", event.SpeciesLandRequestPayload{X: left, Y: top, HP: 1}, false},
 		{"a gateway", event.SpeciesLandRequestPayload{X: left, Y: top, Gateway: 1}, false},
 		{"a wave", event.SpeciesLandRequestPayload{X: left, Y: top, Wave: true}, false},
+		{"another's cursor", event.SpeciesLandRequestPayload{X: left, Y: top, Cursor: cursorOf(3)}, false},
+		{"what is no cursor", event.SpeciesLandRequestPayload{X: left, Y: top, Cursor: c.world.Components.Behavior.Entities()[0]}, false},
 	} {
-		tc.p.Species = component.SpeciesSwarm
+		if tc.p.Species = component.SpeciesSwarm; tc.p.Cursor == 0 {
+			tc.p.Cursor = cursorOf(2)
+		}
 		if got := c.admits(event.EventSpeciesLandRequest, 2, &tc.p); got != tc.taken {
 			t.Errorf("a landing of %s was taken %t, want %t", tc.name, got, tc.taken)
 		}
+	}
+}
+
+// TestAParticipantLandsNoMorePairsThanItsDrainsFuse: a pair's swarms land as fast as one
+// participant's drains can fuse, each again a materialize on, the landings gathered as late
+// as a crossing applies, and no faster: one more is refused, and of a tick's, all judged ahead
+// of the first, as many stand as there is room for. A refused one, an elected swarm and a
+// Shared one cost nothing, and every instance charges any other alike.
+func TestAParticipantLandsNoMorePairsThanItsDrainsFuse(t *testing.T) {
+	t.Parallel()
+	const pairs, horizon = parameter.DrainMaxCount / 2, parameter.NetworkApplyHorizonTicks
+	materialize := component.MaterializeStyles[component.SpawnTypeDrain].Duration()
+	share := materialize / pairs
+	cursorOf := func(c *crossedWorld, source uint32) core.Entity {
+		return c.world.Resources.Player.Slot(uint8(source - 1))
+	}
+	swarm := func(cursor core.Entity) *event.SpeciesLandRequestPayload {
+		return &event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 20, Y: 12, Cursor: cursor}
+	}
+	left := func(c *crossedWorld, source uint32) time.Duration {
+		timer, _ := c.world.Components.Timer.GetComponent(cursorOf(c, source))
+		return timer.Slots[component.TimerCooldown].Remaining
+	}
+	stood := func(c *crossedWorld) int64 { return c.world.Resources.Status.Ints.Get("swarm.spawned").Load() }
+	// lands has n of source's landings apply in the next tick, and reports those its rule
+	// refused and those that stood
+	lands := func(c *crossedWorld, source uint32, n int) [2]int64 {
+		t.Helper()
+		local, at := c.participantID(), c.localTick()+1
+		batch := event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1}
+		for range n {
+			c.seq++
+			batch.Frames = append(batch.Frames, event.ScheduledWireFrame{ApplyTick: at,
+				Frame: mustFrame(t, event.GameEvent{Type: event.EventSpeciesLandRequest, Domain: core.DomainPlayer, Payload: swarm(cursorOf(c, source))}, c.seq)})
+		}
+		body, err := event.EncodeWireBatch(batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims, stands := c.statForged.Load(), stood(c)
+		c.world.RunSafe(func() { c.scheduleCrossings(3-local, body) })
+		c.tick(t, 1)
+		return [2]int64{c.statForged.Load() - claims, stood(c) - stands}
+	}
+
+	c := newCrossedWorld(t, 1)
+	for _, first := range c.world.Systems() { // which hears a landing ahead of whatever stands its body
+		if h, ok := first.(event.Handler); ok && slices.Contains(h.EventTypes(), event.EventSpeciesLandRequest) {
+			if first.Name() != "fuse" {
+				t.Errorf("the %s system hears a landing ahead of the one that may refuse it", first.Name())
+			}
+			break
+		}
+	}
+	cycle, start := int(materialize/c.world.TickInterval()), c.localTick()
+	due := map[uint64]int{}
+	for made := 0; made <= horizon+4*cycle; made += cycle {
+		due[start+uint64(max(horizon, made+1))] += pairs
+	}
+	for _, at := range slices.Sorted(maps.Keys(due)) {
+		c.tick(t, int(at-c.localTick()-1))
+		if got := lands(c, 2, due[at]); got != [2]int64{0, int64(due[at])} {
+			t.Fatalf("of %d landings its drains can fuse by tick %d, %d were refused and %d stood", due[at], at-start, got[0], got[1])
+		}
+	}
+	if got := lands(c, 2, 1); got != [2]int64{1, 0} {
+		t.Errorf("a landing past what its drains can fuse was refused %d time(s) and stood %d, want once and none", got[0], got[1])
+	}
+	c.world.PushEventFull(event.EventFuseRequest, &event.FuseRequestPayload{Sources: []event.FuseSource{{Species: component.SpeciesDrain}},
+		Cursor: cursorOf(c, 2), Target: component.SpeciesSwarm, Effect: event.FuseEffectMaterialize}, event.OriginSystem, core.DomainShared)
+	c.sched.Settle()
+	was := left(c, 2) - c.world.TickInterval()
+	if got := lands(c, 2, 2); got != [2]int64{0, 1} || left(c, 2) != was {
+		t.Errorf("of two landings on one election %d were refused, %d stood and %v is left on the cooldown, want none, one and %v", got[0], got[1], left(c, 2), was)
+	}
+
+	room := int64((materialize + horizon*c.world.TickInterval()) / share)
+	full := time.Duration(room) * share
+	if got := lands(c, 3, parameter.NetworkScheduledPerTick); got != [2]int64{0, room} || left(c, 3) != full {
+		t.Errorf("of a tick's %d landings %d were refused, %d stood and %v is left, want none, the %d there is room for and %v",
+			parameter.NetworkScheduledPerTick, got[0], got[1], left(c, 3), room, full)
+	}
+	stands := stood(c)
+	c.world.PushEventFull(event.EventSpeciesLandRequest, swarm(cursorOf(c, 3)), event.OriginSystem, core.DomainShared)
+	if c.sched.Settle(); stood(c) != stands+1 || left(c, 3) != full {
+		t.Error("a Shared landing was refused or charged")
+	}
+
+	guest := newCrossedWorld(t, 2)
+	guest.world.PushEventFull(event.EventMetaSystemCommandRequest, &event.MetaSystemCommandPayload{SystemName: "fuse"}, event.OriginSystem, core.DomainShared) // off
+	if got := lands(guest, 3, 1); got != [2]int64{0, 1} || left(guest, 3) != share {
+		t.Errorf("a guest refused another's landing %d time(s), stood %d and has %v left, want none, one and %v", got[0], got[1], left(guest, 3), share)
+	}
+	guest.world.PushCrossing(event.EventSpeciesLandRequest, swarm(cursorOf(guest, 2)))
+	if guest.tick(t, parameter.NetworkBarrierDelayTicks+1); left(guest, 2) != share {
+		t.Errorf("a landing's own producer has %v left of it, want %v", left(guest, 2), share)
+	}
+	guest.barrierActive.Store(false) // a run alone, where nothing crosses
+	guest.world.PushCrossing(event.EventSpeciesLandRequest, swarm(cursorOf(guest, 2)))
+	if guest.sched.Settle(); left(guest, 2) != 2*share {
+		t.Errorf("a run alone has %v left of a second landing, want %v", left(guest, 2), 2*share)
+	}
+}
+
+// TestAProjectionLandsWhatItsRunDid: of one tick's own landings past the room for them, the
+// projection a correction runs, which drives nobody, stands as many as the run it is fed by.
+func TestAProjectionLandsWhatItsRunDid(t *testing.T) {
+	t.Parallel()
+	const n = parameter.NetworkScheduledPerTick
+	stood := func(c *crossedWorld) int64 { return c.world.Resources.Status.Ints.Get("swarm.spawned").Load() }
+	live, projected := newCrossedWorld(t, 2), newCrossedWorld(t, 2)
+	at, was := live.localTick(), stood(live)
+	for range n {
+		live.world.PushCrossing(event.EventSpeciesLandRequest, &event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 20, Y: 12, Cursor: live.world.Resources.Player.Slot(1)})
+	}
+	live.tick(t, parameter.NetworkBarrierDelayTicks+1)
+	frames, sources, origins, _ := live.RetainedAfter(at, nil, 0)
+	projected.world.RunSafe(func() { // as the corrector readies one
+		projected.world.DisownCursors()
+		projected.world.Resources.Network = &engine.NetworkResource{BarrierDelayTicks: 1}
+		projected.world.Resources.Network.Authority.Store(1)
+	})
+	projected.ScheduleReplay(true, frames, sources, origins)
+	projected.tick(t, parameter.NetworkBarrierDelayTicks+1)
+	if on, in := stood(live)-was, stood(projected)-was; len(frames) != n || on == 0 || on == n || in != on {
+		t.Errorf("of a tick's %d landings, %d retained, %d stood on the run and %d in its projection, want some of them and as many", n, len(frames), on, in)
 	}
 }
 
@@ -891,8 +1023,10 @@ func TestACrossedLandingIsAFusionOfItsSendersDrains(t *testing.T) {
 func TestAnElectionNobodySpendsLapses(t *testing.T) {
 	t.Parallel()
 	c := newCrossedWorld(t, 1)
-	quasar := &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12}
-	slow := &event.SpeciesLandRequestPayload{Species: component.SpeciesDataFirst, X: 20, Y: 12}
+	quasar := func(source uint32) *event.SpeciesLandRequestPayload {
+		return &event.SpeciesLandRequestPayload{Species: component.SpeciesQuasar, X: 20, Y: 12, Cursor: c.world.Resources.Player.Slot(uint8(source - 1))}
+	}
+	slow := &event.SpeciesLandRequestPayload{Species: component.SpeciesDataFirst, X: 20, Y: 12, Cursor: quasar(3).Cursor}
 	const slowest = 20 * time.Second
 	c.world.Resources.Behaviors[0].Materialize.Fill = slowest
 	sweepFor := func(slot uint8, species component.SpeciesType) {
@@ -912,18 +1046,18 @@ func TestAnElectionNobodySpendsLapses(t *testing.T) {
 		c.schedule(event.GameEvent{Type: event.EventParticipantDeparted, Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 1},
 			Origin: event.OriginSession, Domain: core.DomainPlayer})
 	})
-	if c.tick(t, flight+stood+parameter.NetworkApplyHorizonTicks+1); !c.admits(event.EventSpeciesLandRequest, 2, quasar) {
+	if c.tick(t, flight+stood+parameter.NetworkApplyHorizonTicks+1); !c.admits(event.EventSpeciesLandRequest, 2, quasar(2)) {
 		t.Fatal("the landing of an instance that stood still was refused")
 	}
 	if c.tick(t, ticks(parameter.WraithTimeout)-stood); !c.admits(event.EventSpeciesLandRequest, 3, slow) {
 		t.Fatal("a second election's shorter flight cut the first one's short")
 	}
-	if c.tick(t, ticks(slowest)); c.admits(event.EventSpeciesLandRequest, 2, quasar) || c.admits(event.EventSpeciesLandRequest, 3, slow) {
+	if c.tick(t, ticks(slowest)); c.admits(event.EventSpeciesLandRequest, 2, quasar(2)) || c.admits(event.EventSpeciesLandRequest, 3, slow) {
 		t.Error("an election stands past the last its landing could cross")
 	}
 	sweep(2)
-	frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest, Payload: quasar})
-	if c.cross(t, event.EventSpeciesLandRequest, 3, frame.Payload); c.admits(event.EventSpeciesLandRequest, 3, quasar) {
+	frame, _ := event.NewWireFrame(event.GameEvent{Type: event.EventSpeciesLandRequest, Payload: quasar(3)})
+	if c.cross(t, event.EventSpeciesLandRequest, 3, frame.Payload); c.admits(event.EventSpeciesLandRequest, 3, quasar(3)) {
 		t.Error("an election beside two that lapsed was not spent as it landed")
 	}
 }
@@ -962,7 +1096,7 @@ func played(v reflect.Value, name string, own, foe core.Entity, slot uint8) {
 	default:
 		entity := v.Type() == reflect.TypeFor[core.Entity]()
 		switch {
-		case entity && (name == "Entity" || name == "OwnerEntity" || name == "OriginEntity"):
+		case entity && (name == "Entity" || name == "OwnerEntity" || name == "OriginEntity" || name == "Cursor"):
 			v.SetUint(uint64(own))
 		case entity:
 			v.SetUint(uint64(foe))
@@ -987,7 +1121,7 @@ func sent(payload any, swarm, member, gold core.Entity) {
 	case *event.CombatAttackAreaRequestPayload:
 		p.TargetEntity, p.HitEntities, p.AttackType = swarm, []core.Entity{member}, component.CombatAttackShield
 	case *event.SpeciesLandRequestPayload:
-		*p = event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 12, Y: 12}
+		*p = event.SpeciesLandRequestPayload{Species: component.SpeciesSwarm, X: 12, Y: 12, Cursor: p.Cursor}
 	case *event.ExplosionRequestPayload:
 		p.Attack = component.CombatAttackExplosion
 	case *event.ExplosionBatchRequestPayload:

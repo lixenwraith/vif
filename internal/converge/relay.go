@@ -220,8 +220,12 @@ func (c *Corrections) sendUnserved(port engine.NetworkPort, to uint32, req snaps
 // applyUnserved is the receiver's half: stop waiting for a repair that is not
 // coming and take the next whole world instead.
 func (c *Corrections) applyUnserved(body []byte) {
-	u, err := snapshot.DecodeUnserved(body)
+	u, err := func() (u snapshot.CorrectionUnserved, err error) {
+		defer c.refusePanic("unserved notice", 0, &err)
+		return snapshot.DecodeUnserved(body)
+	}()
 	if err != nil {
+		c.tel.ShardsRefused.Add(1)
 		return
 	}
 	m := c.tel

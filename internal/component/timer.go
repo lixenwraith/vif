@@ -9,7 +9,7 @@ type TimerSlot uint8
 const (
 	TimerLifetime TimerSlot = iota
 	TimerDeadline           // one deadline its owner acts on: missile flight, materialize, spirit flight, gold sequence, swarm life, loot's life, button light, a cursor's elected fusions
-	TimerCooldown           // a ready gate: mount discharge, drain energy drain, nugget beacon, dust ripening
+	TimerCooldown           // a ready gate: mount discharge, drain energy drain, nugget beacon, dust ripening, a cursor's landed pairs
 	TimerSlotCount
 )
 

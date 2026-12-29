@@ -277,6 +277,7 @@ greps for rather than enumerating every refusal.
 | `participant evicted as too slow` / `participant evicted for what its link sends` | WARN | `peer`, `late_per_s`, `bytes_per_s`, `speed`, `window` / `peer`, `bytes_per_s`, `carried`, `speed`, `window`; each a second a second of game time at `speed` | the authority's slow and ingress policies (multi-player.md §3.5) |
 | `participant shed to keep the tick` | WARN | `peer`, `ticks_dropped`, `ticks_owed`, `window` | the authority's shedding (multi-player.md §3.5) |
 | `authority handed off` / `authority lost; walking the succession list` | WARN | `term`, `authority`, `predecessor`, `roster`, `evidence_tick`, `local`, `via` / `peer`, `term`, `local`, `redial`, `following` | `Authority`; `via` is the candidate a survivor follows its host through, zero for its own link; `following` a person a relay carries in a host-policy session, which waits on that relay or redials it once it has gone (multi-player.md §5.1) |
+| `the authority lost is alive; going on with it` | INFO | `authority`, `term`, `linked` | `Authority.regain`: a walk that ends on an epoch of the host it lost, on a link here again or through the relay whose word opened it (multi-player.md §5.1) |
 | `authority reached on a link of this instance's own` | INFO | `authority`, `term` | `Authority.reachedHost`: a survivor that followed its host through a relay opened a link of its own to it, which its artifacts take from here (Multiplayer §5.1) |
 | `late survivor taken back` | INFO | `peer`, `term`, `places` | `Authority.takeBack`: a membership report that reached the host after the floor gives the survivor its place back, with its bots' (Multiplayer §5.2) |
 | `authoring under a new term` / `following a new authority` / `continuing locally` | WARN / INFO / WARN | `term`, `seeded_from_tick`, `have_baseline` / `term`, `authority` / `held_term`, `authority`, `reason` | the candidate that took the term; every survivor that follows it; a survivor left playing alone, which reached no candidate, lost its path, or is under a pinned authority |
@@ -330,7 +331,7 @@ file's cleanup ([Fleet §1](kubernetes-fleet.md#1-what-is-deployed)).
 | `session captured` | INFO | `tick`, `bytes`, `streams`, `systems` | the authority taking a keyframe outside the cadence: a join's snapshot, a fallback |
 | `correction published` / `repair applied` | DEBUG | `tick`, `keyframe`, `bytes`, `chunks`, `whole_bodies`, `peers`, `of`, `cadence_ticks`, `keyframe_period_ticks`, `encode_us` / `tick`, `pages`, `sections`, `cells` | `Corrections` |
 | `correction not applied` / `repair not installed` / `repair failed its proof` | WARN; the first two DEBUG for one further behind than `SnapshotProjectTicks` | `tick`, `error` / `tick`, `error` / `error` | `Corrections`; a failed proof asks the authority for a keyframe |
-| `correction body panicked its reader` / `correction request panicked its reader` / `repair panicked its reader` / `capture panicked its staging` / `capture panicked its projection` | ERROR | `peer`, 0 where a repair does not read / `peer` / `peer` / `tick` / `tick`, plus `panic`, `stack` | `Corrections.refusePanic` / `Corrector.stage` / `StagedInstall.project`: that input, or the join it was for, is refused and the run goes on |
+| `correction body panicked its reader` / `correction index panicked its reader` / `correction request panicked its reader` / `repair panicked its reader` / `unserved notice panicked its reader` / `capture panicked its staging` / `capture panicked its projection` | ERROR | `peer`, 0 where a repair does not read / `peer` / `peer` / `peer` / `peer`, 0 / `tick` / `tick`, plus `panic`, `stack` | `Corrections.refusePanic` / `Corrector.stage` / `StagedInstall.project`: that input, or the join it was for, is refused and the run goes on |
 | `keyframe fallback sent` | DEBUG | `peer`, `tick`, `bytes` | the authority answering a peer selective repair could not serve |
 | `link cannot sustain the convergence floor` / `link is carrying the convergence floor again` | WARN / INFO | `peer`, `floor_ticks`, `floor_bps`, `budget_bps` / `floor_ticks` | the relevance budget, once on onset and once on recovery |
 | `no authoritative world inside the convergence floor` / `authoritative world arrived inside the convergence floor` | WARN / INFO | `age_ticks`, plus `floor_ticks`, `grace_ticks` on the loss | `Corrections`; the instance predicts alone between them, and one that takes the term meanwhile, as a successor or in a fork, logs no arrival, since it authors the world |
@@ -1043,7 +1044,8 @@ Each is a `capture` record carrying `jseq` (the records before it), `cseq` (the
 writes up to it, since two with no record between share a `jseq` and can match in
 every other field), its lattice position, the local `participant`, the
 `authority`, `barrier` (whether the write left the crossing barrier on), `settled`
-where the world held own placements still in flight (how many) and, as
+where own placements still in flight went with it, held by the world or dropped by a
+roster change it is past (how many), and, as
 base64 `body`, a `snapshot.WrittenDelta`: what the write changed against the world
 held just before it, sealed with the written world's integrity hash. Replay
 rebuilds it from its own world at that place, refuses a rebuild whose hash differs

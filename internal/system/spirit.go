@@ -115,12 +115,13 @@ func (s *SpiritSystem) Update() {
 
 // land asks for the species a flight carried: a Shared one flew on every instance,
 // each landing its own copy, and a player one flew here alone, so its landing is
-// the D-3 artifact that crosses
+// the D-3 artifact that crosses, naming the cursor whose drains fused
 func (s *SpiritSystem) land(domain core.Domain, p *event.SpeciesLandRequestPayload) {
 	if domain == core.DomainShared {
 		s.world.PushEventDomain(event.EventSpeciesLandRequest, p, core.DomainShared)
 		return
 	}
+	p.Cursor = s.world.Resources.Player.Entity
 	s.world.PushCrossing(event.EventSpeciesLandRequest, p)
 }
 

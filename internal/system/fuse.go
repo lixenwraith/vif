@@ -3,6 +3,7 @@ package system
 import (
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -70,6 +71,11 @@ func (s *FuseSystem) HandleEvent(ev event.GameEvent) {
 		}
 	}
 
+	// Disabled too: what a participant landed is counted whatever fuses here now
+	if p, ok := ev.Payload.(*event.SpeciesLandRequestPayload); ok && ev.Domain == core.DomainPlayer {
+		s.settleLanding(ev, p)
+	}
+
 	if !s.enabled {
 		if ev.Type == event.EventFuseRequest {
 			s.statDisabled.Add(1)
@@ -77,13 +83,8 @@ func (s *FuseSystem) HandleEvent(ev event.GameEvent) {
 		return
 	}
 
-	switch payload := ev.Payload.(type) {
-	case *event.FuseRequestPayload:
+	if payload, ok := ev.Payload.(*event.FuseRequestPayload); ok {
 		s.fuse(ev.Domain == core.DomainShared, payload)
-	case *event.SpeciesLandRequestPayload:
-		if ev.Domain == core.DomainPlayer {
-			s.spend(payload.Species)
-		}
 	}
 }
 
@@ -236,42 +237,60 @@ func electedTo(w *engine.World, cursor core.Entity, c *component.CursorComponent
 	return c.Fusions[0]&landing(species) != 0 && timerRunning(w, cursor, component.TimerDeadline)
 }
 
-// spend takes back the election a crossed landing used, which does not say whose it is:
-// the one cursor's elected to the species, and none's where several are, as one taken
-// from another's would refuse that other's landing.
-func (s *FuseSystem) spend(species component.SpeciesType) {
-	var held *component.CursorComponent
-	holders, bit := 0, landing(species)
-	s.world.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
-		if electedTo(s.world, e, c, species) {
-			held = c
-			holders++
-		}
-		return true
-	})
-	if holders == 1 {
-		held.Fusions[0] = held.Fusions[0]&^bit | held.Fusions[1]&bit
-		held.Fusions[1] &^= bit
+// settleLanding takes what a participant's landing used of the cursor it names: the
+// election a sweep gave it, or else a pair's room. This system hears a landing ahead of
+// every species' own, so one its rule took and one ahead of it in its tick left no room
+// for names no species from here on, and none of them stands it.
+func (s *FuseSystem) settleLanding(ev event.GameEvent, p *event.SpeciesLandRequestPayload) {
+	c, ok := s.world.Components.Cursor.GetPtr(p.Cursor)
+	switch {
+	case !holdsYet(s.world, ev):
+		p.Species = component.SpeciesNone
+	case !ok:
+	case electedTo(s.world, p.Cursor, c, p.Species):
+		bit := landing(p.Species)
+		c.Fusions[0] = c.Fusions[0]&^bit | c.Fusions[1]&bit
+		c.Fusions[1] &^= bit
+	case p.Species == component.SpeciesSwarm:
+		armTimer(s.world, p.Cursor, component.TimerCooldown, pairsLanded(s.world, p.Cursor)+pairShare())
 	}
 }
 
-// landsFusion reports whether a crossed landing is of a fusion of its sender's drains:
-// a pair's swarm, which its own instance alone sees fuse, or a species a Shared sweep
-// elected it to land. Its body stands whole on the map, as its carrier places it, and
-// it names no more than a fusion's carrier holds.
-func landsFusion(w *engine.World, source uint32, p *event.SpeciesLandRequestPayload) bool {
+// pairShare is a pair's part of a drain's materialize, in which every drain a participant
+// may have can fuse once and stand again
+func pairShare() time.Duration {
+	return component.MaterializeStyles[component.SpawnTypeDrain].Duration() / (parameter.DrainMaxCount / 2)
+}
+
+// pairsLanded is what is left on a cursor's cooldown of the pairs it landed, a share each
+func pairsLanded(w *engine.World, cursor core.Entity) time.Duration {
+	timer, _ := w.Components.Timer.GetComponent(cursor)
+	return timer.Slots[component.TimerCooldown].Remaining
+}
+
+// landsPair reports room on a cursor's cooldown for one more pair: a whole population
+// fused at once leaves a materialize on it, and landings made as far apart as a crossing's
+// horizon may apply in one tick.
+func landsPair(w *engine.World, cursor core.Entity) bool {
+	most := component.MaterializeStyles[component.SpawnTypeDrain].Duration() +
+		parameter.NetworkApplyHorizonTicks*w.TickInterval()
+	return pairsLanded(w, cursor)+pairShare() <= most
+}
+
+// landsFusion reports whether a crossed landing is of a fusion of the drains of the cursor
+// it names, its sender's: a species a Shared sweep elected that one to land, or a pair's
+// swarm, which its own instance alone sees fuse, no faster than its drains can. Its body
+// stands whole on the map, as its carrier places it, and it names no more than a fusion's
+// carrier holds.
+func landsFusion(w *engine.World, _ uint32, p *event.SpeciesLandRequestPayload) bool {
 	body := w.Resources.Footprint(p.Species).At(p.X, p.Y)
 	if p.HP != 0 || p.Gateway != 0 || p.Wave ||
 		!w.Positions.InBounds(vmath.Point{X: body.X, Y: body.Y}) ||
 		!w.Positions.InBounds(vmath.Point{X: body.X + body.Width - 1, Y: body.Y + body.Height - 1}) {
 		return false
 	}
-	lands := p.Species == component.SpeciesSwarm
-	w.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
-		lands = lands || c.PeerID == source && electedTo(w, e, c, p.Species)
-		return !lands
-	})
-	return lands
+	c, ok := w.Components.Cursor.GetPtr(p.Cursor)
+	return ok && (electedTo(w, p.Cursor, c, p.Species) || p.Species == component.SpeciesSwarm && landsPair(w, p.Cursor))
 }
 
 // firstParticipant is the cursor in the lowest slot whose participant plays, a

@@ -3,6 +3,7 @@ package network
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"slices"
@@ -111,6 +112,77 @@ func TestAnAddressIsNotRosterIdentity(t *testing.T) {
 	rec.Roster = []RosterEntry{{ID: 1, Slot: 1}, {ID: 2, Slot: 0}}
 	if err := rec.Validate(roster, rec.Chain, FirstTerm); err == nil {
 		t.Fatal("a record carrying different slot assignments was accepted")
+	}
+}
+
+// TestWhoIsAwayIsTheRecordsWord: a record of one away at its author alone, or its receiver
+// alone, is taken, once everyone the receiver's chain and the record's roster put ahead of
+// its author has had a turn, or the author's chain alone does. One is refused by whom the
+// receiver holds away, and with any player in another's place or under another key.
+func TestWhoIsAwayIsTheRecordsWord(t *testing.T) {
+	const crossed, author, last = 2, 3, 4
+	chain := SuccessionChain{{ID: crossed, Addr: "a"}, {ID: author, Addr: "b"}, {ID: last, Addr: "c"}}
+	roster := func(change func(id link.PeerID, e *RosterEntry)) (out []RosterEntry) {
+		for id := link.PeerID(1); id <= last; id++ {
+			e := RosterEntry{ID: id, Slot: uint8(id), Key: fmt.Sprint("key ", id), Name: fmt.Sprint("name ", id)}
+			change(id, &e)
+			out = append(out, e)
+		}
+		return out
+	}
+	here := roster(func(link.PeerID, *RosterEntry) {})
+	without := func(gone link.PeerID) []RosterEntry {
+		return roster(func(id link.PeerID, e *RosterEntry) { e.Away = id == gone })
+	}
+	with := func(change func(e *RosterEntry)) []RosterEntry {
+		return roster(func(id link.PeerID, e *RosterEntry) {
+			if id == last {
+				change(e)
+			}
+		})
+	}
+	for what, c := range map[string]struct {
+		record, held []RosterEntry
+		term         AuthorityTerm
+		taken        bool
+	}{
+		"of one gone at its author alone":                   {without(crossed), here, FirstTerm + 1, true},
+		"of one gone at its author alone, for a turn later": {without(crossed), here, FirstTerm + 2, false},
+		"of one gone at its receiver alone":                 {here, without(crossed), FirstTerm + 2, true},
+		"of one gone at its receiver alone, a turn early":   {here, without(crossed), FirstTerm + 1, false},
+		"of one gone at its receiver alone, a turn after":   {here, without(last), FirstTerm + 2, true},
+		"by one gone at its receiver":                       {here, without(author), FirstTerm + 2, false},
+		"by one gone at itself":                             {without(author), here, FirstTerm + 2, false},
+		"of a player in another slot":                       {with(func(e *RosterEntry) { e.Slot = 9 }), here, FirstTerm + 2, false},
+		"of a player under another key":                     {with(func(e *RosterEntry) { e.Key = "key 9" }), here, FirstTerm + 2, false},
+		"of a player under another name":                    {with(func(e *RosterEntry) { e.Name = "name 9" }), here, FirstTerm + 2, false},
+		"of a player it holds for a bot":                    {with(func(e *RosterEntry) { e.Holder = author }), here, FirstTerm + 2, false},
+		"of a player it holds for another's run":            {with(func(e *RosterEntry) { e.Bot = true }), here, FirstTerm + 2, false},
+		"of a player fewer":                                 {here[:last-1], here, FirstTerm + 2, false},
+	} {
+		of := func(roster []RosterEntry) (out SuccessionChain) { // as each departure leaves it
+			out = chain
+			for _, e := range roster {
+				if e.Away {
+					out = out.Without(e.ID)
+				}
+			}
+			return out
+		}
+		rec := HandoffRecord{Term: c.term, Authority: author, Predecessor: 1, Roster: c.record, Chain: of(c.record)}
+		if err := rec.Validate(c.held, of(c.held), FirstTerm); (err == nil) != c.taken {
+			t.Errorf("a record %s ended in %v; want it taken %t", what, err, c.taken)
+		}
+	}
+	rec := HandoffRecord{Term: FirstTerm + 2, Authority: author, Predecessor: 1, Roster: here, Chain: chain}
+	if err := rec.Validate(here, chain.Without(crossed), FirstTerm); err != nil {
+		t.Errorf("a record was refused by one whose list names nobody gone since its author's: %v", err)
+	}
+	if rec.Validate(here, chain.Without(crossed).Without(last), FirstTerm+1) == nil {
+		t.Error("a record was taken a turn early")
+	}
+	if rec.Validate(without(author), chain, FirstTerm) == nil {
+		t.Error("a record was taken from one its receiver holds away, whom its chain names yet")
 	}
 }
 

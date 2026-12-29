@@ -136,7 +136,7 @@ func (c *Corrector) AdoptAuthority(h snapshot.CaptureHeader) {
 		if c.run.Position().Run != h.Run {
 			return
 		}
-		if settled := c.adoptSnapshotBarrierLocked(h); settled != 0 { // off a header ahead of the clock
+		if settled := c.adoptSnapshotBarrierLocked(h); settled != 0 {
 			at, j := c.run.Position(), c.world.Resources.Event.Queue.Journal()
 			j.Capture(event.JournalCapture{JSeq: j.Mark(), Run: at.Run, Tick: at.Tick, Boundary: at.Boundary, Settled: settled})
 		}

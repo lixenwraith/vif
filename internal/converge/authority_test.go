@@ -137,12 +137,12 @@ func TestTheTermGateRefusesWhatNobodyHandedThisInstance(t *testing.T) {
 
 // TestAChainIsTakenFromItsTermsHolderAlone: a succession chain is taken only of exactly
 // the term held, under its authority's key, a dedicated host's with no cursor included,
-// and naming each participant once, where it could be dialed; any other moves no candidate
-// and counts as refused. One off a link that is no way up is passed over and not counted,
-// whether or not there is a way up. The holder takes none, and counts none.
+// and naming each participant once, where it could be dialed; any other counts as refused.
+// One of the count held or before is passed over uncounted, as one come back to its holder is
+// and one off a link beside, whose newest a run cut off takes once it has a way up.
 func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	t.Parallel()
-	const held, routed = network.FirstTerm + 1, "vifs://router.example:7777/0123456789abcdef"
+	const held, count, routed = network.FirstTerm + 1, 5, "vifs://router.example:7777/0123456789abcdef"
 	runs := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})
 	for _, r := range runs[1:] {
 		if err := r.u.adopt(record(r.u, held, 2, 1), 0); err != nil {
@@ -157,7 +157,7 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.u.mu.Lock()
-		r.u.chain = nil
+		r.u.chain, r.u.list.Count = nil, count
 		r.u.mu.Unlock()
 		before := r.stat("network.term_refused")
 		r.u.Receive(uint8(network.MsgPeerList), from, body)
@@ -166,7 +166,10 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		}
 	}
 	by := func(key network.Key, term network.AuthorityTerm, authority link.PeerID, chain ...network.ChainEntry) network.PeerListRecord {
-		return network.PeerListRecord{Term: term, Authority: authority, Chain: chain}.Sign(key)
+		return network.PeerListRecord{Term: term, Authority: authority, Count: count + 1, Chain: chain}.Sign(key)
+	}
+	counted := func(n uint64, chain ...network.ChainEntry) network.PeerListRecord {
+		return network.PeerListRecord{Term: held, Authority: 2, Count: n, Chain: chain}.Sign(keyOf(2))
 	}
 	holder, unsigned := keyOf(2), network.Key{}
 	whole := []network.ChainEntry{{ID: 1, Addr: "10.0.0.1:7777"}, {ID: 3, Addr: "10.0.0.3:7777", Door: routed}, {ID: 4, Door: "10.0.0.4:7001"}}
@@ -176,11 +179,18 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 	}
 	altered := by(holder, held, 2, whole...)
 	altered.Chain = whole[:1]
+	raised := counted(count, whole...)
+	raised.Count++
 
 	check("its holder's", runs[2], 2, by(holder, held, 2, whole...), true, false)
 	check("its holder's, of everyone a session has a place for", runs[2], 2, by(holder, held, 2, crowd[1:]...), true, false)
 	check("its holder's, off a link beside the way up", runs[2], 1, by(holder, held, 2, whole...), false, false)
+	if runs[2].u.drive(); len(runs[2].u.Chain()) != 0 {
+		t.Error("a chain off a link beside the way up was taken a pass later")
+	}
 	check("its holder's, come back to it", runs[1], 3, by(holder, held, 2, whole...), false, false)
+	check("its holder's, of the count held", runs[2], 2, counted(count, whole...), false, false)
+	check("its holder's, of the count before", runs[2], 2, counted(count-1, whole...), false, false)
 	for what, rec := range map[string]network.PeerListRecord{
 		"of the term before":                    by(holder, held-1, 2, whole...),
 		"of a term ahead":                       by(holder, held+1, 2, whole...),
@@ -188,6 +198,7 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		"signed by the authority before":        by(keyOf(1), held, 2, whole...),
 		"unsigned":                              by(unsigned, held, 2, whole...),
 		"altered since it was signed":           altered,
+		"of a count raised since":               raised,
 		"of more than a session has places for": by(holder, held, 2, crowd...),
 		"naming nobody":                         by(holder, held, 2, network.ChainEntry{Addr: "10.0.0.3:7777"}),
 		"naming a participant twice":            by(holder, held, 2, whole[1], whole[1]),
@@ -203,14 +214,62 @@ func TestAChainIsTakenFromItsTermsHolderAlone(t *testing.T) {
 		check(what, runs[2], 2, rec, false, true)
 	}
 	runs[2].world.cut = true
-	check("its holder's, off a link that is no way up, having none", runs[2], 1, by(holder, held, 2, whole...), false, false)
+	check("its holder's, off a link beside, cut off", runs[2], 1, counted(count+2, whole...), false, false)
+	check("its holder's, of a count before that one", runs[2], 1, counted(count+1, whole[1:]...), false, false)
+	runs[2].world.cut = false
+	if runs[2].u.drive(); !slices.Equal(runs[2].u.Chain(), whole) {
+		t.Errorf("a run cut off that has a way up holds %v; want the newest list a link beside brought, %v", runs[2].u.Chain(), whole)
+	}
+	runs[2].world.cut = true
+	check("its holder's, off a link beside, cut off again", runs[2], 1, counted(count+2, whole...), false, false)
+	runs[2].world.cut = false
+	check("its holder's next, on the way up it found", runs[2], 2, counted(count+3, whole[1:]...), true, false)
+	if runs[2].u.drive(); !slices.Equal(runs[2].u.Chain(), whole[1:]) {
+		t.Errorf("a list that waited was taken over a newer: %v; want %v", runs[2].u.Chain(), whole[1:])
+	}
+}
+
+// TestAListKeptBesideGoesWithItsTerm: a list that came beside to a run cut off is of the term
+// it came under, whose counts another's start over: a run that adopts the next, or opens
+// another session, holds that one's list once it has a way up, however high the last counted.
+func TestAListKeptBesideGoesWithItsTerm(t *testing.T) {
+	t.Parallel()
+	for what, moves := range map[string]func(*run) error{
+		"adopted the next term": func(r *run) error {
+			rec := record(r.u, network.FirstTerm+1, 2, 1)
+			rec.Chain = chainOf(3)
+			return r.u.adopt(rec, 0)
+		},
+		"opened another session": func(r *run) error {
+			r.open(1, chainOf(3), false)
+			return nil
+		},
+	} {
+		s := session(t, 3, [][2]int{{1, 2}, {1, 3}, {2, 3}})[2]
+		s.world.cut = true
+		list, err := network.EncodePeerList(network.PeerListRecord{
+			Term: network.FirstTerm, Authority: 1, Count: 5, Chain: chainOf(2, 3, 4)}.Sign(keyOf(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.u.Receive(uint8(network.MsgPeerList), 2, list); s.u.beside.Count != 5 {
+			t.Fatal("a run cut off kept no list that came beside")
+		}
+		if err := moves(s); err != nil {
+			t.Fatal(err)
+		}
+		s.world.cut = false
+		if s.u.drive(); !slices.Equal(s.u.Chain(), chainOf(3)) {
+			t.Errorf("a run that %s holds %v, the list kept beside before it", what, s.u.Chain())
+		}
+	}
 }
 
 // TestPublishedChainsEndOnTheNewestAndFallQuiet: of two chains a holder publishes, at once
 // or while any one guest stands still, everyone ends on the second, one behind a relay or
 // two as they passed it on, and neither goes round a ring of guests for good, whether the
-// relays' links to the holder stand or the relay goes with the chains sent. Nor does one
-// that says what they hold already, sent as its holder goes.
+// relays' links to the holder stand or the relay goes with the chains sent. So of two sent
+// as their holder goes.
 func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 	t.Parallel()
 	for ring, c := range map[string]struct {
@@ -243,15 +302,99 @@ func TestPublishedChainsEndOnTheNewestAndFallQuiet(t *testing.T) {
 						ring, still, i+1, r.u.Chain(), refused, left, want)
 				}
 			}
-			runs[0].u.PublishChain()
+			for _, addr := range []string{"10.0.0.4:7779", "10.0.0.4:7780"} {
+				runs[0].u.appendChain(4, addr)
+				runs[0].u.PublishChain()
+			}
+			want = runs[0].u.Chain()
 			_ = runs[0].world.port.(*link.MeshPort).Close()
 			deliver(runs[1:], 6)
 			for i, r := range runs[1:] {
-				if left := chainsSent(r); left != 0 {
-					t.Errorf("round a ring %s, its holder gone, participant %d is sent %d more of a chain it held", ring, i+2, left)
+				if left := chainsSent(r); left != 0 || !slices.Equal(r.u.Chain(), want) {
+					t.Errorf("round a ring %s, its holder gone, participant %d holds %v and is sent %d more; want the last list %v and none",
+						ring, i+2, r.u.Chain(), left, want)
 				}
 			}
 		}
+	}
+}
+
+// refusing is a mesh node whose queue to its neighbors is full.
+type refusing struct {
+	*link.MeshPort
+	full bool
+}
+
+func (p *refusing) Send(id uint32, kind uint8, body []byte) bool {
+	return !p.full && p.MeshPort.Send(id, kind, body)
+}
+
+// TestWhoeverComesLaterIsSentTheLastList: whoever links to a chain's holder, or comes behind
+// a relay, after the last list went out is sent it, and holds what the others do: once each
+// time it comes, however many passes find it there, and as soon as a queue that was full
+// takes it. One that read it ahead of the record of its term is sent it again behind that.
+func TestWhoeverComesLaterIsSentTheLastList(t *testing.T) {
+	t.Parallel()
+	runs := session(t, 4, [][2]int{{1, 2}})
+	mesh := runs[0].world.port.(*link.MeshPort).Mesh()
+	near, late, full := runs[:2], runs[2:], make([]*refusing, 2)
+	for i, r := range near {
+		full[i] = &refusing{MeshPort: mesh.Node(link.PeerID(r.world.local))}
+		r.world.port = full[i]
+	}
+	if err := near[0].c.PublishDue(); err != nil {
+		t.Fatal(err)
+	}
+	near[0].u.appendChain(2, "10.0.0.2:7778")
+	deliver(near, 3)
+	want, in := near[0].u.Chain(), make([]link.Inbound, 64)
+	for range 2 {
+		mesh.Link(1, 3)
+		mesh.Link(2, 4)
+		for pass := range 4 {
+			full[0].full, full[1].full = pass == 0, pass == 0
+			deliver(near, 1)
+		}
+		for i, r := range late {
+			lists, node := 0, mesh.Node(link.PeerID(r.world.local))
+			r.world.path, r.world.cut = 0, i == 1 // the one behind the relay offers it its epochs, none back yet
+			for _, m := range in[:node.Drain(in)] {
+				if m.Msg != nil && m.Msg.Type == network.MsgPeerList {
+					lists++
+					route(r, m)
+				}
+			}
+			r.c.Apply()
+			r.world.path, r.world.cut = uint32(i+1), false
+			if r.c.Apply(); lists != 1 || !slices.Equal(r.u.Chain(), want) || r.stat("network.term_refused") != 0 {
+				t.Errorf("participant %d, come after the last list, was sent %d and holds %v; want one and %v", r.world.local, lists, r.u.Chain(), want)
+			}
+			node.Disconnect(uint32(i + 1))
+		}
+		deliver(near, 1)
+	}
+
+	// The next host missed the last list of the term before, which the survivor has
+	host, survivor := runs[1], runs[2]
+	mesh.Link(1, 3)
+	mesh.Node(2).SetShape(link.LinkShape{LossEvery: 1})
+	near[0].u.appendChain(2, "10.0.0.2:7779")
+	deliver(runs[:3], 2)
+	mesh.Node(2).SetShape(link.LinkShape{})
+	_ = mesh.Node(1).Close()
+	host.c.QueuePeerLost(1)
+	survivor.c.QueuePeerLost(1)
+	deliver([]*run{host}, 1)
+	host.u.appendChain(2, "10.0.0.2:7780")
+	deliver([]*run{host}, 1)
+	mesh.Peer(2, 3)
+	for range 3 {
+		rewind(survivor, parameter.NetworkRejoinPassInterval)
+		deliver([]*run{host, survivor}, 1)
+	}
+	if want := host.u.Chain(); host.u.Term() != network.FirstTerm+1 || survivor.u.Holder() != 2 || !slices.Equal(survivor.u.Chain(), want) {
+		t.Errorf("a survivor linked to the next host after its list follows %d and holds %v; want that host, of term %d, and %v",
+			survivor.u.Holder(), survivor.u.Chain(), host.u.Term(), want)
 	}
 }
 
@@ -270,7 +413,7 @@ func chainsSent(r *run) (n int) {
 // as it drops an entry, the last one too, with no departure to drop it elsewhere, and as a
 // participant away is back, whose departure a guest may have applied after the list that has
 // its entry, and one behind a relay that kept it too. A guest that drops one as a departure
-// applies tells nobody.
+// applies tells nobody, and publishes none.
 func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
 	t.Parallel()
 	runs := session(t, 4, [][2]int{{1, 2}, {1, 3}, {2, 3}, {2, 4}})
@@ -297,6 +440,7 @@ func TestTheChainsHolderPublishesAnEntryGoneOrBack(t *testing.T) {
 	for _, guest := range runs[1:] {
 		guest.u.ForgetReachable(3)
 		guest.u.drive()
+		guest.u.PublishChain()
 	}
 	if chainsSent(host) != 0 {
 		t.Error("a guest that dropped an entry published its chain")
@@ -322,6 +466,7 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 	t.Parallel()
 	run := session(t, 3, [][2]int{{1, 2}, {2, 3}, {1, 3}})[2]
 	turns := time.Duration(len(run.u.Chain())+1) * parameter.NetworkSuccessionWindow
+	run.world.port.(*link.MeshPort).Disconnect(1)
 	run.u.beginSuccession(1)
 	// Half a window either side of the end: the wall clock runs on between a rewind
 	// and the drive that reads it.
@@ -339,6 +484,7 @@ func TestASurvivorStandsFrozenThroughTheWalk(t *testing.T) {
 
 	lone := session(t, 2, [][2]int{{1, 2}})[1]
 	lone.open(1, nil, false)
+	lone.world.port.(*link.MeshPort).Disconnect(1)
 	if lone.u.beginSuccession(1); !lone.u.State().Fork || lone.world.frozen {
 		t.Fatalf("as a walk down an empty list opens: fork %v, frozen %v; want the fork at once", lone.u.State().Fork, lone.world.frozen)
 	}
@@ -475,6 +621,234 @@ func TestNewsOfTheAuthorityIsTakenFromTheWayUp(t *testing.T) {
 	for kind, body := range news(host) {
 		if host.u.Receive(uint8(kind), beside, body); moved(host, mesh, body) {
 			t.Errorf("message %#x, its first candidate's, moved the host it says is gone", kind)
+		}
+	}
+}
+
+// TestASurvivorGoesOnWithAnAuthorityFoundAlive: a walk ends, no turn taken and no hold
+// lifted, once the epochs of the authority it lost come again, on a link here again or through
+// the relay whose word opened the walk. A second loss under the term opens another. One that
+// lost a link of its own waits on its redial, which takes its place back, and hears nothing.
+func TestASurvivorGoesOnWithAnAuthorityFoundAlive(t *testing.T) {
+	t.Parallel()
+	const relay, lost = 2, 1
+	for _, linked := range []bool{true, false} {
+		r, mesh := follower(t, false)
+		r.world.heard = map[uint32]uint64{lost: 7}
+		notice := news(r)[network.MsgAuthorityReport]
+		for range 2 {
+			r.u.Receive(uint8(network.MsgAuthorityReport), relay, notice)
+			if r.u.drive(); !r.u.Migrating() || passed(mesh, notice) == 0 {
+				t.Fatalf("its relay's word of the loss left a survivor walking %t; want a walk, and the word passed on", r.u.Migrating())
+			}
+			if linked {
+				mesh.Peer(lost, 3)
+			}
+			r.world.hears(lost, r.world.Position().Tick+1)
+			rewind(r, 5*parameter.NetworkSuccessionWindow) // past its turn, and the last
+			r.u.drive()
+			migrating, hostLost := r.reg.Bools.Get("network.migrating").Load(), r.reg.Bools.Get("network.host_lost").Load()
+			if got := r.u.State(); r.u.Migrating() || migrating || hostLost || got.Fork || got.Authority != lost || got.Term != network.FirstTerm || r.world.thawed != 0 {
+				t.Errorf("its authority linked %t or heard again, a survivor holds %+v, walking %t, lifted %d holds; want it on that one still",
+					linked, got, r.u.Migrating(), r.world.thawed)
+			}
+			if _, through := r.u.followed(); through == linked {
+				t.Errorf("its authority linked again %t, a survivor follows it through a relay %t", linked, through)
+			}
+			mesh.Node(3).Disconnect(lost)
+		}
+	}
+
+	mesh := network.NewMesh()
+	mesh.Link(lost, 3)
+	r := newRun(t, 3, mesh.Node(3), roster(3))
+	r.world.redial, r.world.heard = true, map[uint32]uint64{}
+	r.open(lost, chainOf(3, 2), false)
+	hostLost := r.reg.Bools.Get("network.host_lost")
+	for _, linked := range []bool{true, false} {
+		mesh.Node(3).Disconnect(lost)
+		hostLost.Store(true) // as the network system reads that link's end
+		r.c.QueuePeerLost(lost)
+		r.c.Apply()
+		if linked {
+			mesh.Peer(lost, 3)
+		}
+		r.world.hears(lost, r.world.Position().Tick+1)
+		if r.u.drive(); !r.u.Redialing(lost) {
+			t.Error("a link its host opened before its departure crossed ended a survivor's redial of that host")
+		}
+		r.u.RedialRefused(lost)
+		if r.u.drive(); r.u.Migrating() == linked || hostLost.Load() == linked || r.u.State().Authority != lost {
+			t.Errorf("its redial over and its host linked %t, a survivor walks %t, its host lost %t, and follows %d",
+				linked, r.u.Migrating(), hostLost.Load(), r.u.State().Authority)
+		}
+	}
+}
+
+// TestAWalkEndsOnTheWordOfTheAuthorityItLostAlone: a host whose ticks stopped dials back the
+// guest that let its link go, before that one reads the loss or while it redials. That link
+// has the guest's turn wait past a window, as an epoch short of the tick it stands at does
+// again, and ends no walk: with no other word the guest takes it. One that played on since
+// ends its walk, under its host's hold too.
+func TestAWalkEndsOnTheWordOfTheAuthorityItLostAlone(t *testing.T) {
+	t.Parallel()
+	const lost, window = 1, parameter.NetworkSuccessionWindow
+	for _, c := range []struct {
+		word    string
+		redials bool
+		epochs  int
+		on      uint64 // the ticks past the guest's own each of them stands
+	}{
+		{"nothing", true, 0, 0},
+		{"nothing, to one that redials nobody", false, 0, 0},
+		{"epochs short of its guest's tick", true, 3, 0},
+		{"an epoch its guest plays on by", true, 1, 1},
+		{"an epoch its guest plays on by, to one that redials nobody", false, 1, 1},
+	} {
+		mesh := network.NewMesh()
+		mesh.Link(lost, 2)
+		dials := &dialingNode{MeshPort: mesh.Node(lost), mesh: mesh}
+		host, guest := newRun(t, lost, dials, roster(2)), newRun(t, 2, mesh.Node(2), roster(2))
+		guest.world.redial, guest.world.heard = c.redials, make(map[uint32]uint64)
+		for _, r := range []*run{host, guest} {
+			r.open(lost, chainOf(2), false)
+		}
+		guest.c.SetBaseline(guest.world.world, 0)
+		mesh.Node(2).Disconnect(lost)
+		guest.c.QueuePeerLost(lost)
+		if c.redials {
+			guest.c.Apply()
+		}
+		host.c.Apply() // its loop's pass, no tick of its
+		waitDials(t, host, dials, 1)
+		if guest.c.Apply(); !guest.u.linked(lost) || !guest.world.frozen {
+			t.Fatalf("the guest is linked to its host again %t and stands %t; want both", guest.u.linked(lost), guest.world.frozen)
+		}
+		rewind(guest, window) // as long as a host that just took its term stands, saying nothing
+		if guest.c.Apply(); !guest.u.Migrating() {
+			t.Errorf("%s: a window in, a guest linked to its host again holds term %d", c.word, guest.u.Term())
+		}
+		ends := c.on != 0
+		for i := range c.epochs {
+			guest.world.hears(lost, guest.world.Position().Tick+c.on)
+			if ends {
+				guest.world.advance(1)
+				guest.world.setHeld(true)
+			}
+			rewind(guest, window)
+			if guest.c.Apply(); guest.u.Migrating() == ends || guest.u.Term() != network.FirstTerm {
+				t.Errorf("%s: after %d a guest walks %t, of term %d; want it to walk %t, of the first",
+					c.word, i+1, guest.u.Migrating(), guest.u.Term(), !ends)
+			}
+		}
+		for range 2 {
+			rewind(guest, window)
+			guest.c.Apply()
+		}
+		if got := guest.u.State(); got.Migrating || got.Fork || (got.Authority == lost) != ends {
+			t.Errorf("its host linked again and saying %s, a guest follows %d of term %d, walking %t, a fork %t; want it on that host still %t",
+				c.word, got.Authority, got.Term, got.Migrating, got.Fork, ends)
+		}
+	}
+}
+
+// TestASurvivorOfAHostThatSaysNothingFollowsTheNext: a survivor linked again to the host it
+// lost reads another's notice and follows the next host's record while that one says nothing,
+// or an epoch short of its tick and nothing since, and may rejoin through a candidate as soon
+// as its redial is over. While its redial goes on, a host that plays on has it read neither.
+func TestASurvivorOfAHostThatSaysNothingFollowsTheNext(t *testing.T) {
+	t.Parallel()
+	const lost, next, window = 1, 3, parameter.NetworkSuccessionWindow
+	for _, c := range []struct {
+		word    string
+		after   time.Duration // its word comes this long after the loss
+		follows link.PeerID
+	}{
+		{"nothing", 0, next}, {"an epoch short of its tick", window, next}, {"an epoch while the redial goes on", window / 2, lost},
+	} {
+		mesh := network.NewMesh()
+		mesh.Link(lost, 2)
+		mesh.Peer(2, next)
+		r := newRun(t, 2, mesh.Node(2), roster(3))
+		r.world.redial, r.world.heard = true, make(map[uint32]uint64)
+		r.open(lost, chainOf(next, 2), false)
+		r.c.SetBaseline(r.world.world, 0)
+		mesh.Node(2).Disconnect(lost)
+		r.c.QueuePeerLost(lost)
+		r.c.Apply()
+		mesh.Peer(lost, 2)
+		if c.after != 0 {
+			rewind(r, c.after)
+			r.world.hears(lost, r.world.Position().Tick)
+			r.c.Apply()
+		}
+		if _, open := r.u.Rejoins(lost); open != (c.after == window) || open == r.u.Redialing(lost) {
+			t.Errorf("its host saying %s, a survivor redials it %t and may rejoin through a candidate %t", c.word, r.u.Redialing(lost), open)
+		}
+		r.u.Receive(uint8(network.MsgAuthorityReport), next, signed(network.AuthorityReport{Term: network.FirstTerm, From: next, Lost: lost}))
+		r.u.mu.Lock()
+		read := r.u.reportedLocked(next, network.FirstTerm)
+		r.u.mu.Unlock()
+		if read != (c.follows == next) {
+			t.Errorf("its host saying %s, a survivor read another's notice of the loss %t", c.word, read)
+		}
+		r.u.Receive(uint8(network.MsgAuthorityHandoff), next, handoff(record(r.u, network.FirstTerm+1, next, lost)))
+		if got := r.u.State(); got.Authority != c.follows || got.Migrating != (c.follows == lost) {
+			t.Errorf("its host linked again and saying %s, a survivor handed the next host's record follows %d, walking %t; want %d",
+				c.word, got.Authority, got.Migrating, c.follows)
+		}
+	}
+}
+
+// TestTheNextHostCountsItsGroupWithTheLostOneLinked: with the lost host's link here again, its
+// ticks stopped, the one that took its term reads what its group reports of joining it, and a
+// relay that follows that one passes on what comes from behind it: the group resumes, and
+// nobody is sent away at the floor.
+func TestTheNextHostCountsItsGroupWithTheLostOneLinked(t *testing.T) {
+	t.Parallel()
+	const lost, next, relay, behind = 1, 2, 3, 4
+	for _, back := range []link.PeerID{0, next, relay} {
+		mesh := network.NewMesh()
+		mesh.Link(lost, next)
+		mesh.Link(lost, relay)
+		mesh.Link(relay, behind)
+		mesh.Peer(next, relay)
+		runs := make([]*run, 4)
+		for i := range runs {
+			runs[i] = newRun(t, uint32(i+1), mesh.Node(link.PeerID(i+1)), roster(4))
+			runs[i].world.heard = make(map[uint32]uint64)
+			runs[i].openThrough([]link.PeerID{0, 0, 0, relay}[i], lost, chainOf(next, relay), false)
+			runs[i].c.SetBaseline(runs[i].world.world, 0)
+		}
+		runs[relay-1].world.redial = back == relay // which its own turn waits on
+		group, host := runs[1:], runs[next-1]
+		for _, id := range []uint32{next, relay} {
+			mesh.Node(link.PeerID(id)).Disconnect(lost)
+			runs[id-1].c.QueuePeerLost(lost)
+		}
+		if back == relay {
+			mesh.Peer(lost, relay)
+		}
+		if deliver(group[1:], 2); back == next {
+			host.c.Apply() // takes the term, then finds that link
+			mesh.Peer(lost, next)
+		}
+		deliver(group, 4)
+		for range 7 {
+			for _, r := range group {
+				rewind(r, parameter.NetworkRejoinPassInterval)
+			}
+			deliver(group, 2)
+		}
+		host.world.advance(parameter.NetworkSuccessionTicks)
+		deliver(group, 1)
+		for _, r := range group {
+			if r.u.Holder() != next {
+				t.Errorf("the lost host linked to %d, participant %d follows %d; want %d", back, r.world.local, r.u.Holder(), next)
+			}
+		}
+		if host.world.thawed != 1 || len(host.world.departed) != 0 {
+			t.Errorf("the lost host linked to %d, the next one resumed %d time(s) and sent away %v; want once and nobody", back, host.world.thawed, host.world.departed)
 		}
 	}
 }
@@ -634,7 +1008,7 @@ func TestARelayThatBringsALaterTermIsLetGo(t *testing.T) {
 		deliver(runs, 3)
 		node.SetShape(link.LinkShape{})
 		if refuses {
-			r.world.roster[4].Away = true // a departure only it applied
+			r.world.roster[4].Slot = 9 // a place nobody else holds it in
 		}
 
 		play(next, 0)
@@ -853,10 +1227,10 @@ func TestARefusedRecordIsSaidOnceATerm(t *testing.T) {
 	}
 	first := handoff(record(r.u, network.FirstTerm+1, 4, 1))
 	rival, another := handoff(record(r.u, network.FirstTerm+1, 2, 1)), handoff(record(r.u, network.FirstTerm+2, 2, 1))
-	r.world.roster[4].Away = true // a departure the record's author has not applied
+	r.world.roster[4].Slot = 9 // no place the record has it in
 	hand(another, 2, 2, 1)
 	hand(first, 2, 4, 2)
-	r.world.roster[4].Away = false
+	r.world.roster[4].Slot = 4
 	hand(first, 1, 4, 2)
 	hand(rival, 2, 6, 3)
 	r.openThrough(2, 1, chainOf(4, 2, 3), true)
@@ -1307,9 +1681,7 @@ func TestTheWalkGoesDownTheList(t *testing.T) {
 
 // FuzzAWalkEndsWithOneHostAGroup: however a session is linked, whichever links drop, whoever
 // leaves, stands still or is out of a dial's reach, everyone still there comes to a living
-// host (settled), and to none too many (check). One excuse: whoever applied a departure its
-// next host did not, or the reverse, refuses that one's record (todo, "Close what a relayed
-// player's departure still leaves open").
+// host (settled), and to none too many (check).
 func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	const all = 0xff
 	seed := func(size uint8, joined, peers []byte, listed, relays, far, refused uint8, script ...byte) {
@@ -1330,8 +1702,16 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	seed(4, []byte{1, 1, 2}, nil, all, 1<<3, 0, 0, stepGo|2)
 	// A relay hosts by the time its link is back
 	seed(3, []byte{1, 2}, nil, all, 0, 0, 0, stepGo|1, stepCut|0o23)
-	// The excuse: cut off as its relay went, one never applied that departure
+	// Cut off as its relay went, one never applied that departure, which its next host did
 	seed(5, []byte{1, 1, 1, 2}, nil, all, 0, 0, 0, stepGo|2, stepRead, stepGo|1, stepRead)
+	// The first candidate never applied the departure that one linked to it did
+	seed(4, nil, []byte{0o24}, all, 0, 0, 1<<2|1<<3|1<<4, stepGo|1, stepRead, stepCut|0o23, stepRead, stepCut|0o24)
+	// The first candidate, cut off, never applied the departure of the one ahead of it
+	seed(6, []byte{1, 2}, nil, all, 0, 0b11111, 0b111100, stepGo|2, stepRead, stepGo|1, stepRead)
+	// Cut off beside one that lost its host's link, the host's next candidate is dialed in its
+	// walk, and so is one that carries another
+	seed(5, []byte{1, 2, 1, 1}, []byte{0o35}, all, 0, 0, 0, stepCut|0o15, stepRead|5, stepGo|2, stepRead|3)
+	seed(5, []byte{1, 2, 3, 1}, []byte{0o35}, all, 0, 0, 0, stepCut|0o15, stepRead|5, stepGo|2, stepRead|3, stepRead|4)
 	// The first candidate waits out its redial, and the second, behind another, makes none
 	seed(4, []byte{1, 1, 2}, nil, 1<<3|1<<4, 0, 0, 0, stepGo|1)
 	// The first waits out its redial, and the second's is refused at once
@@ -1345,6 +1725,18 @@ func FuzzAWalkEndsWithOneHostAGroup(f *testing.F) {
 	// The host's list without the first candidate goes round to one walking down the list
 	// that has it, whom another cut off then follows
 	seed(6, []byte{1, 2, 2}, nil, 1<<2|1<<4|1<<6, 0, 1<<1, 1<<6, stepCut|0o61, stepRead, stepRead, stepGo|2)
+	// And to a candidate cut off, whose record one that lost the host before that list reads
+	seed(6, []byte{1, 2, 3, 1}, []byte{0o54}, 1<<2|1<<4|1<<6, 0, 1<<2|1<<4|1<<5, 1<<1|1<<3|1<<4, stepCut|0o15, stepRead|5, stepGo|2, stepRead|3, stepRead|4)
+	// A relay follows its host's next into a later term than the one behind it
+	seed(6, []byte{1, 1, 2, 1, 2}, nil, 1<<2|1<<3|1<<6, 1<<3|1<<6, 0, 1<<2|1<<3|1<<5, stepGo|1, stepCut|0o24, stepWait|2, stepWait|5, stepRead, stepGo|2)
+	// A host links its next candidate again as that one's link drops: it plays on, or its redial
+	// is refused at once, and it loses that host again before any word of it
+	seed(3, nil, nil, all, 0, 0, 0, stepCut|0o12)
+	seed(3, nil, nil, all, 0, 0, 1<<2, stepCut|0o12, stepRead|2, stepRead|1, stepGo|1)
+	// The next host does, and that one, its redial refused at once, has its word yet to come
+	seed(4, []byte{1, 2, 2}, nil, all, 0, 0, 1<<2|1<<3|1<<4, stepGo|1, stepRead, stepCut|0o23, stepRead, stepCut|0o24)
+	// The lost host dials back one that follows its next, which hears its group still
+	seed(0, []byte{6, 6, 3}, []byte{0}, 0o157, 0o220, 0o20, 0o44, 0o41, 0o67, 0o42, 0o100, 0o307, 0o15, 0o145, 0o207)
 	f.Fuzz(func(t *testing.T, size uint8, joined, peers []byte, listed, relays, far, refused uint8, script []byte) {
 		newParty(t, 2+(int(size)+3)%5, joined, peers[:min(len(peers), 15)], listed, relays, far, refused).play(script[:min(len(script), 24)])
 	})
@@ -1373,7 +1765,7 @@ type walker struct {
 	node    *dialingNode
 	gone    bool
 	away    [8]bool // whose departure it has applied, by identity
-	lost    [8]bool // whose link a step dropped while it hosted them, by identity
+	lost    [8]bool // whose link a step dropped while it hosted them, their place not back, by identity
 	read    int     // how many of its records were checked
 	in      [256]link.Inbound
 	hosted  time.Time     // when it last had a host, on the clocks its walk reads
@@ -1382,7 +1774,7 @@ type walker struct {
 	acted   time.Duration // the session's clock at its last round
 	heard   time.Duration // and as it heard of the last loss
 	stood   bool          // over half a window passed between two rounds of its walk
-	beside  int           // passes it has stood linked to a host in its own's place
+	beside  int           // passes it has stood linked to a host in its own's place, or walked with a way to its own
 }
 
 // newParty opens a session of size under host 1. An octal digit names a participant: a byte
@@ -1400,8 +1792,7 @@ func newParty(t *testing.T, size int, joined, peers []byte, listed, relays, far,
 	for id := link.PeerID(1); int(id) <= size; id++ {
 		w := &walker{node: &dialingNode{MeshPort: mesh.Node(id), mesh: mesh}, hosted: time.Now()}
 		w.node.far = func(to uint32) bool {
-			by := p.runs[to-1] // one that lost its host's link is away there, which dials it no more
-			return by.gone || far>>to&1 != 0 || w.lost[to] || w.u.isAuthority() && (by.u.Holder() != id || by.u.Migrating())
+			return p.runs[to-1].gone || far>>to&1 != 0
 		}
 		w.run = newRun(t, uint32(id), w.node, roster(size))
 		w.world.world, w.world.redial, w.world.relaying = world, true, relays>>id&1 != 0
@@ -1444,9 +1835,9 @@ func (p *party) play(script []byte) {
 	for _, step := range script {
 		switch a, b := p.who(step>>3), p.who(step); {
 		case step < stepGo:
-			if p.host(b) == a {
+			if linked := a.node.Connected(b.world.local); linked && p.host(b) == a {
 				a.lost[b.world.local] = true
-			} else if p.host(a) == b {
+			} else if linked && p.host(a) == b {
 				b.lost[a.world.local] = true
 			}
 			a.node.Disconnect(b.world.local)
@@ -1460,7 +1851,8 @@ func (p *party) play(script []byte) {
 			p.round(p.runs...)
 		}
 	}
-	walks := time.Duration(2 * (len(p.runs) + 2)) // as many windows as two losses and their cut-offs take
+	n := time.Duration(len(p.runs))
+	walks := n * (n + 2) // as many windows as a line takes, each cut off as the one ahead gives up
 	for passes := time.Duration(0); passes == 0 || !p.settled(); passes++ {
 		if passes*parameter.NetworkRejoinPassInterval > walks*parameter.NetworkSuccessionWindow {
 			p.t.Fatalf("a survivor has not settled after %d passes:%s", passes, p)
@@ -1470,7 +1862,8 @@ func (p *party) play(script []byte) {
 			p.round(p.runs...)
 		}
 		for _, w := range p.runs {
-			if w.beside++; !slices.ContainsFunc(w.node.Peers(), func(id uint32) bool { return p.runs[id-1].replaces(w) }) {
+			if w.beside++; !slices.ContainsFunc(w.node.Peers(), func(id uint32) bool { return p.runs[id-1].replaces(w) }) &&
+				!(w.walking && p.reaches(w)) {
 				w.beside = 0
 			}
 		}
@@ -1487,8 +1880,12 @@ func (p *party) wait(d time.Duration, who ...*walker) {
 		if rewind(w.run, d); !w.gone && !w.world.frozen {
 			w.world.advance(uint64(d / parameter.GameUpdateInterval))
 		}
-		for _, by := range p.runs {
-			w.world.heard[by.world.local]++ // whom a host retires for silence is another test's
+		for _, by := range p.runs { // whom a host retires for silence is another test's
+			if w.u.isAuthority() {
+				w.world.heard[by.world.local]++
+			} else if by.id() == w.u.Holder() && !by.world.frozen && p.hears(w) {
+				w.world.hears(by.world.local, by.world.Position().Tick)
+			}
 		}
 	}
 }
@@ -1523,6 +1920,7 @@ func (p *party) round(who ...*walker) {
 		}
 		w.c.Apply()
 		waitDials(p.t, w.run, w.node, 0)
+		p.crossLost(w)
 		p.check(w)
 	}
 	for _, w := range p.runs {
@@ -1532,10 +1930,29 @@ func (p *party) round(who ...*walker) {
 	}
 }
 
-// keep is what a run does beside its succession: cut off, it takes a neighbor that carries
-// it to a host which commits its epochs, but none it let go; on a way up it plays in step
-// with that host and applies the departures that one crossed, each closing a link.
+// crossLost has w cross the departure of each guest whose link it saw go, once its loop has
+// dialed its next candidate back, whose link lands past that departure, which would close it.
+func (p *party) crossLost(w *walker) {
+	for _, by := range p.runs {
+		if id := by.world.local; w.lost[id] && !w.away[id] && !w.world.frozen {
+			w.world.CrossDepartures([]network.RosterEntry{{ID: by.id()}})
+			w.u.ForgetReachable(by.id())
+			w.away[id] = true
+		}
+	}
+}
+
+// keep is what a run does beside its succession: it lets go of a way up whose epochs name a
+// later term than its own (NetworkSystem.otherTerm); cut off, it takes a neighbor that
+// carries it to a host which commits its epochs, but none it let go; its epochs on a link of
+// its own give back the place that one's loss cost; and on a way up it plays in step with its
+// host and applies the departures that one crossed, each closing a link.
 func (p *party) keep(w *walker) {
+	if by := p.up(w); by != nil && by.u.Term() > w.u.Term() {
+		if h := p.host(by); h != nil && !h.world.frozen {
+			w.world.LetGo(by.world.local)
+		}
+	}
 	for _, id := range w.node.Peers() {
 		by := p.runs[id-1]
 		if w.u.Migrating() || w.world.Reaches() || slices.Contains(w.world.letGo, id) {
@@ -1544,6 +1961,11 @@ func (p *party) keep(w *walker) {
 		if h := p.host(by); h != nil && !h.away[w.world.local] && (h == by || by.world.Carries(w.world.local)) {
 			w.world.path = id
 		}
+	}
+	if h := p.runs[w.u.Holder()-1]; h.lost[w.world.local] && h.away[w.world.local] && p.up(w) == h && !w.world.frozen {
+		h.world.CrossReturn(w.id(), false)
+		h.u.RestoreReachable(w.id())
+		h.lost[w.world.local], h.away[w.world.local] = false, false
 	}
 	if h := p.host(w); h != nil && h != w {
 		w.world.setWorld(h.world.world)
@@ -1561,13 +1983,13 @@ func (p *party) keep(w *walker) {
 // check holds what w's last round came to against what a walk promises: down one list a
 // term has one host, which left each above it a window past the first's redial, and a loss
 // one host (rivals); whoever gives a walk up is not on its list, whose turns have all passed;
-// and nobody hosts, or goes on alone, beside a host in its own's place it could hear from.
+// and nobody hosts, or goes on alone, with a way to its own host or beside one in its place.
 func (p *party) check(w *walker) {
 	hosts, news, walked := false, w.world.handoffs[w.read:], time.Since(w.hosted)
 	if !w.walking && (w.u.Migrating() || len(news) != 0) {
 		w.heard, w.stood = p.clock, false
 	}
-	alone, refused := w.world.forked != 0, slices.ContainsFunc(w.world.said, func(s string) bool { return strings.HasSuffix(s, "different surviving players") })
+	alone := w.world.forked != 0
 	for _, h := range news {
 		list := network.SuccessionCandidates(h.rec.Roster, h.rec.Predecessor, h.rec.Chain)
 		at := slices.Index(list, h.rec.Authority)
@@ -1582,15 +2004,15 @@ func (p *party) check(w *walker) {
 		} else if hosts {
 			w.after = loss
 			for _, by := range p.runs {
-				if !refused && p.rivals(w, by, h.rec.Predecessor, list) {
+				if p.rivals(w, by, list) {
 					p.t.Fatalf("participants %d and %d both host after %s:%s", by.world.local, w.world.local, loss, p)
 				}
 			}
 			w.world.CrossDepartures([]network.RosterEntry{{ID: h.rec.Predecessor}})
 		}
 	}
-	if (hosts || alone) && w.beside > 2 && !refused {
-		p.t.Fatalf("participant %d hosts %t, or went on alone %t, beside a host in its own's place:%s", w.world.local, hosts, alone, p)
+	if (hosts || alone) && w.beside > 2 {
+		p.t.Fatalf("participant %d hosts %t, or went on alone %t, beside its own host or one in its place:%s", w.world.local, hosts, alone, p)
 	}
 	if list := w.list(); alone && w.walking {
 		if turns := time.Duration(len(list) + 1); slices.Contains(list, link.PeerID(w.world.local)) ||
@@ -1599,7 +2021,7 @@ func (p *party) check(w *walker) {
 		}
 	}
 	if w.read += len(news); len(news) != 0 {
-		w.beside, w.world.said = 0, nil // what it refused was before the one it follows
+		w.beside = 0
 	}
 	if alone {
 		p.leave(w) // for a session of its own
@@ -1609,12 +2031,11 @@ func (p *party) check(w *walker) {
 	}
 }
 
-// rivals reports a and b both hosting after one loss of lost, walked down one list, that they
-// heard of at one moment and stood still through none of, the lower with a way to reach the
-// upper. One linked again to the host it lost follows nobody's record.
-func (p *party) rivals(a, b *walker, lost link.PeerID, list []link.PeerID) bool {
+// rivals reports a and b both hosting after one loss, walked down one list, that they heard of
+// at one moment and stood still through none of, the lower with a way to reach the upper.
+func (p *party) rivals(a, b *walker, list []link.PeerID) bool {
 	if a == b || b.gone || !b.u.isAuthority() || a.after != b.after || a.stood || b.stood ||
-		a.u.linked(lost) || b.u.linked(lost) || (a.heard-b.heard).Abs() > parameter.NetworkSuccessionWindow/2 {
+		(a.heard-b.heard).Abs() > parameter.NetworkSuccessionWindow/2 {
 		return false
 	}
 	upper := list[slices.IndexFunc(list, func(id link.PeerID) bool { return id == a.id() || id == b.id() })]
@@ -1630,11 +2051,11 @@ func (w *walker) list() []link.PeerID {
 }
 
 // settled reports that everyone still there has a living host that plays, itself or one its
-// way up ends at, and reads that one's list where it holds a place there.
+// way up ends at, and reads that one's list.
 func (p *party) settled() bool {
 	return !slices.ContainsFunc(p.runs, func(w *walker) bool {
 		h := p.host(w)
-		return !w.gone && (h == nil || h.world.frozen || !h.away[w.world.local] && !slices.Equal(h.list(), w.list()))
+		return !w.gone && (h == nil || h.world.frozen || !slices.Equal(h.list(), w.list()))
 	})
 }
 
@@ -1653,6 +2074,17 @@ func (p *party) host(w *walker) *walker {
 	return nil // relays in a ring
 }
 
+// hears reports a link of w's that leads to its host, living: its own, or its relay's.
+func (p *party) hears(w *walker) bool {
+	by := p.up(w)
+	return by != nil && p.host(by) == p.runs[w.u.Holder()-1]
+}
+
+// reaches reports a host w hears that holds its place, as one that saw its link go does not.
+func (p *party) reaches(w *walker) bool {
+	return p.hears(w) && !p.runs[w.u.Holder()-1].lost[w.world.local]
+}
+
 // up is whom w sends its raw artifacts to: its host where linked, else the relay it follows.
 func (p *party) up(w *walker) *walker {
 	for _, id := range []uint32{uint32(w.u.Holder()), w.world.path} {
@@ -1663,17 +2095,22 @@ func (p *party) up(w *walker) *walker {
 	return nil
 }
 
-// behind lists who sends w its raw artifacts, which nobody walking does.
+// behind lists who sends w its raw artifacts, which nobody walking does, and at a host every
+// link (NetworkSystem.Downstream).
 func (p *party) behind(w *walker) []uint32 {
+	if w.u.isAuthority() {
+		return w.node.Peers()
+	}
 	return slices.DeleteFunc(w.node.Peers(), func(id uint32) bool { return p.up(p.runs[id-1]) != w || p.runs[id-1].u.Migrating() })
 }
 
-// replaces reports w hosting in the place of the host that of follows, or lost.
+// replaces reports w hosting in the place of the host that of follows, or lost, where the list
+// of holds names w: one crossed out there, or back with no turn, is refused.
 func (w *walker) replaces(of *walker) bool {
-	host, term := of.u.Holder(), of.u.Term()
+	host, term, list := of.u.Holder(), of.u.Term(), of.list()
 	w.u.mu.Lock()
 	defer w.u.mu.Unlock()
-	return w.u.holder == w.u.local && w.u.record.Predecessor == host && w.u.reportsFor == term
+	return w.u.holder == w.u.local && w.u.record.Predecessor == host && w.u.reportsFor == term && slices.Contains(list, w.u.local)
 }
 
 // leave takes w out, its departure crossed by a host it leaves behind. A link that drops
@@ -2430,6 +2867,7 @@ func TestARelayThatStaysAForkLetsThoseBehindItGo(t *testing.T) {
 			r.world.loopless, r.world.cut = loopless, !pinned
 			if pinned {
 				r.open(2, nil, true)
+				mesh.Node(3).Disconnect(2)
 				r.u.peerLost(2)
 			} else {
 				r.openThrough(2, 1, nil, true)

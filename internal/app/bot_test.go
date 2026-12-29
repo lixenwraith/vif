@@ -1753,6 +1753,13 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	// As the floor sends away a survivor that reported nothing, its bot with it.
 	host.membership.CrossDepartures(survivor)
 	waitForWraiths(t, host, 2)
+	// What the closed link had sent is read first: an epoch gives the place back, the link's end crosses it out again
+	waitUntil(t, func() bool {
+		return !host.membership.SessionTransport().(engine.PeerDialingPort).Connected(uint32(survivor[0].ID))
+	}, "the host's link to the survivor closed")
+	read := host.Position().Tick + 2*parameter.NetworkBarrierDelayTicks
+	waitUntil(t, func() bool { return host.Position().Tick >= read }, "the host past what that link brought")
+	waitForWraiths(t, host, 2)
 	// As its late report gives the places back.
 	if !host.membership.CrossReturn(survivor[0].ID, false) {
 		t.Fatal("the late survivor's place is not given back")
@@ -2170,7 +2177,7 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 		}
 	}
 	held := authorityOf(person)
-	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Chain: chain}.
+	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Count: 1 << 32, Chain: chain}.
 		Sign(host.membership.LocalKey()))
 	if err != nil {
 		t.Fatal(err)
