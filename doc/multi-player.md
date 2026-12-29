@@ -312,8 +312,9 @@ the live barrier is not fed — the barrier applies it at its tick, or its next 
 has passed, and an install leaves the barrier and the D-18 queue alone, but for what a
 world ahead of the clock holds already or a roster change it is past dropped (§5.4),
 whose own placements it settles and records for a replay (`PlayerResource.SettleHeld`);
-a change whose frames come behind that world leaves its own for the next install to
-settle. Retention is bounded by ticks, and each source's by records and bytes, so one
+a change that applies here, or whose frames come behind that world, leaves its own for the
+next install to settle, a session's opening write, or the handoff that makes this run the
+host. Retention is bounded by ticks, and each source's by records and bytes, so one
 that crosses far faster than the rest drops its own; if the local suffix has a hole,
 none of this instance's own crossings are fed and the replay is reported skipped, rather
 than guessing at a partial history; the others' and the barrier-bound ones still are.
@@ -540,8 +541,10 @@ floor stands breached, and that took none of its authority's epochs for
 answered, closes that link (`Authority.watchStall`), and what follows is a silent link's
 loss (§5.1). Behind a relay it closes the relay's link by the same wait, and only where the
 relay's own tick, which its echoes carry, stood still as long: one that ticks judges its
-way up itself (§5.4). A host only slow is kept, since its epochs still come, however long the floor
-stands breached.
+way up itself (§5.4). A host only slow is kept, since its epochs still come, however long
+the floor stands breached. One that stands still has no ticks to count, and counts on the
+wall wherever its host's last word is not that it holds the session: since its next host's
+record (§5.1), or as a hold is over (§3.6).
 
 A session policy on the wall clock lives in `Authority.drive`, which the correction
 loop reaches between ticks and a driven run once per `App.Tick` call, however many
@@ -559,8 +562,10 @@ other (`TimeControl.SetHeld`). A guest's `:pause` is refused, and a second one
 before the first lands asks nothing more. A held participant still drains its
 links and answers the link probe off the tick, so a hold times nobody out, and the
 host sends the held tick's round once, whatever its schedule said
-(`Corrections.publishRound`), so every link proves the held world, and once more to a
-survivor that joins its term under the hold (`Corrections.owesRound`). That round's
+(`Corrections.publishRound`), so every link proves the held world, and again to a
+survivor that reports to it under the hold, one that joined its term or that lost its
+link, once half a pass at most (`Corrections.sayAgain`), a relay passing it on to one
+behind it. That round's
 header says the hold, to a guest that lost the crossing (§3.2); no body carries the
 clock, so an install leaves a hold or a rate scheduled at or before its tick to apply.
 A hold whose tick a guest has reached lands between two ticks, settled at once
@@ -570,20 +575,27 @@ is kept. A guest that ran
 further stands that far past its host and resumes on the host's first epoch past
 its own tick. A hold its host has produced past has ended, and goes.
 
-The host's next `:pause` ends its own hold at once, uncrossed: a held host sends
-no epoch, so the first one its next tick produces, admitted past a guest's own
-tick (`NetworkResource.OnAuthorityAhead`), resumes that guest once the drain that
-carried it is done. A `:pause off` asked while the hold still crosses ends it as it
-lands (`MetaSystem.handleHold`): the host takes the tick after, and its guests
-resume on the epoch that follows. A script's own `:pause` is refused
-(`scriptTarget.Emit`): its driven loop takes no step while the run is held, so
-nothing of its timeline could end it. `:new` ends a hold before its reset crosses, which would
-otherwise wait for a tick nobody reaches. A hold outlives a lost host: its
-successor keeps it for its own `:pause`, as a person's fork does in the session it
-goes on in (§5.5), unless a script or bot drives that run and nobody there can give
-one. An end no command made goes through the request a command makes, settled at
-once: the hold ends in the pass that dispatches it, on the run as on its replay,
-which has no link to hear it.
+The host's next `:pause` ends its own hold at once, uncrossed: a held host sends no epoch,
+so the first one its next tick produces, admitted past a guest's own tick
+(`NetworkResource.OnAuthorityAhead`), resumes that guest once the drain that carried it is
+done. Ahead of that tick, in the pass that ends the hold, the host says so on every link,
+with the held round's index and no hold in its header (`Corrections.HoldEnded`), and a
+relay passes that on: should the tick never close, its guests ask it once a pass and leave
+it a window and two passes on, as they do a next host that stops (§5.1,
+`Authority.standing`), and the hold is the next host's to end. A guest stands on its
+host's word that it holds for as long as that is the newest it heard, by the tick it
+describes and not by when it came (`Authority.hears`); one that joined under the hold and
+heard nothing yet waits on, and a relay past the held tick, which can serve nothing of it,
+passes the word on all the same (`Corrections.sayNewest`). A `:pause off` asked while the
+hold still crosses ends it as it lands (`MetaSystem.handleHold`): the host takes the tick
+after, and its guests resume on the epoch that follows. A script's own `:pause` is refused
+(`scriptTarget.Emit`): its driven loop takes no step while the run is held, so nothing of
+its timeline could end it. `:new` ends a hold before its reset crosses, which would
+otherwise wait for a tick nobody reaches. A hold outlives a lost host: its successor keeps
+it for its own `:pause`, as a person's fork does in the session it goes on in (§5.5),
+unless a script or bot drives that run and nobody there can give one. An end no command
+made goes through the request a command makes, settled at once: the hold ends in the pass
+that dispatches it, on the run as on its replay, which has no link to hear it.
 
 A new game's start is this hold, marked a start (`engine.HoldStart`). A reset whose
 `GameResetPayload.Wait` is set holds every participant as it applies, which the
@@ -596,22 +608,22 @@ scenario's own reset carries no `Wait`.
 A joiner admitted to a held session lands held. Its gate captures the held tick
 itself, since a held session never reaches the playout lead past it, and sends
 after the world what crossed to apply past that tick
-(`NetworkSystem.PendingAfter`), which a capture there does not contain; the
-offer's `Held` holds the joiner at the world it installed. A relay's gate does the
-same with the world it proved at the held tick (`Corrections.ProvedWorld`), kept
-while the hold stands for a join that arrives after the proof. A hold that reached the
-relay late found it past that tick, and the proof serves all the same, since its header
-says the world stood held (`Corrections.serves`), with what the relay has applied since.
-A hold that lands while a gate waits for its lead ends the wait at the held tick
-(`KeyframeAt`, `ProvedWorld`), and one that ends while the held world is read starts the
-gate over, running, until its join's deadline (`Membership.gateJoiner`): a relay past the
-held tick reads as held until its host is past it too. A journal records the hold with the world the
-join installed (`JournalCapture.Held`, `Start`), so a replay holds there as the run
-did, and the resume the run recorded ends it there. A joiner admitted while
-its host's new game waits for the host's press is held as a start
-(`SessionOffer.Start`): it waits as every guest there does, and the host's first
-epoch starts it with nothing said. The world it waits in is the boot's: the
-scenario's initial states settled and drawn, nothing a tick counts
+(`NetworkSystem.PendingAfter`), which a capture there does not contain, each epoch with
+its age, by which the joiner holds it to a departure as its host does; the offer's `Held`
+holds the joiner at the world it installed. A relay's gate does the same with the world it
+proved at the held tick (`Corrections.ProvedWorld`), kept while the hold stands for a join
+that arrives after the proof. A hold that reached the relay late found it past that tick,
+and the proof serves all the same, since its header says the world stood held
+(`Corrections.serves`), with what the relay has applied since. A hold that lands while a
+gate waits for its lead ends the wait at the held tick (`KeyframeAt`, `ProvedWorld`), and
+one that ends while the held world is read starts the gate over, running, until its join's
+deadline (`Membership.gateJoiner`): a relay past the held tick reads as held until its
+host is past it too. A journal records the hold with the world the join installed
+(`JournalCapture.Held`, `Start`), so a replay holds there as the run did, and the resume
+the run recorded ends it there. A joiner admitted while its host's new game waits for the
+host's press is held as a start (`SessionOffer.Start`): it waits as every guest there
+does, and the host's first epoch starts it with nothing said. The world it waits in is the
+boot's: the scenario's initial states settled and drawn, nothing a tick counts
 ([FSM §5](fsm-and-configuration.md#5-tick-processing)).
 
 A roster change crossed under a hold stays scheduled until the hold ends, since a
@@ -776,14 +788,14 @@ link too. A departure, or a join given up, clears the record, but one named whil
 departure was still to apply is its next holder's and stays; none is made for a place
 away until its return names one. A run forgets a relay that departed as its way up too,
 since the identity may be another's next, and one that turns out to follow it (Services
-§9). An epoch and an owner sync name the authority's term they were made or committed
-under beside their run (`WireBatch.Term`), and one of another is refused
-(`NetworkSystem.otherTerm`): a host that split off is no producer here, and what a
-survivor had on its way it sends its next host again (§3.5). A link that brings a later
-term than the run was handed, the way up's epoch or a correction's artifact, is no way
-up any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's
-place ends; nor is one that brings an index another authority of the term held wrote,
-since a relay passes on only one it took itself.
+§9). An epoch and an owner sync name the authority they were made or committed under and
+its term beside their run (`WireBatch.Authority`, `WireBatch.Term`), and one of another is
+refused (`NetworkSystem.otherAuthority`): a host that split off is no producer here, under
+one term with this one's or not, and what a survivor had on its way it sends its next host
+again (§3.5). A link that brings a later term than the run was handed, or another
+authority of the term held, by the way up's epoch or a correction's artifact, is no way up
+any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's place
+ends: a relay passes on only what it took itself, and follows one host a term.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
@@ -904,12 +916,14 @@ leave that forgets it (`leaveSessionLocked`'s `left`) and the host's scenario ch
 
 ### 5.1 Succession
 
-If the authority disappears, the survivors walk the **succession list**: the
-chain's participants in join order (§5.3), less the one that went, one away and a
-bot, whose seat has a holder. It is a function of the chain, the roster and who
-went, all of which every survivor holds, so every survivor reads the same list
-without exchanging anything; a local dial result is never an input. A session whose
-chain names nobody still present has no list, and every survivor forks.
+If the authority disappears, the survivors walk the **succession list**: the chain's
+participants in join order (§5.3), less the one that went, one away and a bot, whose seat
+has a holder. It is a function of the chain, the roster and who went, all of which every
+survivor holds; a local dial result is never an input. The chain is the last its host
+published, whichever survivor that one reached: each sends it, as its host signed it, on
+every link while it walks, takes a newer off any, and has it sent ahead of the record that
+answers it (§5.3). A session whose chain names nobody still present has no list, and every
+survivor forks.
 
 Candidate *k* takes the term *T + k*, *T* being the lost authority's, and only when
 its turn comes: the first's as its walk begins, the *k*-th's *k* windows
@@ -924,12 +938,13 @@ over the players the record says are here (§5.2). One from an author the receiv
 away, which split off before the loss, is refused too (`HandoffRecord.Validate`). A term
 names two hosts only where the lost authority's last departure reached one of two
 candidates alone: each survivor then follows the first record it reads, and takes a
-correction from the authority it follows, not from its term's
-(`Authority.admitWritten`). That is the split-brain rule, and it needs no quorum, which
-could not serve the smallest session anyway: one survivor of a roster of two is not a
-majority of two. A survivor follows the first record that reaches it for the host it
-followed, and only that host from then on, so survivors that reach different candidates
-play on as different games, each keeping the others' places (§5.2).
+correction, an epoch and an owner sync from the authority it follows, not from its term's
+(`Authority.admitWritten`, `NetworkSystem.otherAuthority`), as each of the two counts its
+own group's reports alone (`Authority.onReport`). That is the split-brain rule,
+and it needs no quorum, which could not serve the smallest session anyway: one survivor of
+a roster of two is not a majority of two. A survivor follows the first record that reaches
+it for the host it followed, and only that host from then on, so survivors that reach
+different candidates play on as different games, each keeping the others' places (§5.2).
 
 The procedure on each survivor is:
 
@@ -942,13 +957,15 @@ The procedure on each survivor is:
    of one is (§3.6), so a replay stands still in the pass the run did. Only a direct
    neighbor of the authority sees the link drop, and the departure crossing that
    would have carried that news is produced by the participant that is gone, so a
-   survivor two links away opens the same walk from the notice, which names the lost
-   term. With no walk open it takes that news, and a record, from its way up alone
-   (§3.5), or from any link while it has none (`Authority.heeds`). Off it, a notice is
-   dropped and a record passed over: the answer to the survivor's own notice brings the
-   record again (step 3). One with no walk open that meets a later term where it would
-   take the record, cut off before any notice came or its relay's record lost, asks that
-   link with its own notice (`Authority.ask`). A host still running takes neither.
+   survivor two links away opens the same walk from the notice, which names the
+   lost authority by its term and its host, as lost, where a report of joining one
+   (step 4) names it as joined: each is read once, apart from the other. With no walk
+   open it takes that news, and a record, from its way up alone (§3.5), or from any link while it
+   has none (`Authority.heeds`). Off it, a notice is dropped and a record passed over: the
+   answer to the survivor's own notice brings the record again (step 3). One with no walk
+   open that meets a later term where it would take the record, cut off before any notice
+   came or its relay's record lost, asks that link with its own notice (`Authority.ask`).
+   A host still running takes neither.
 2. **Redial the host.** A person's run with a link of its own to its host redials it
    under the key its place waits under (§5.4), the first host at the door the run came
    in by and a host that took the session over where the chain says: a link that
@@ -997,22 +1014,33 @@ The procedure on each survivor is:
    only a harness publishes by hand.
 
    A walk ends with no turn taken on the word of the authority it lost (`Authority.regain`):
-   an epoch of its since, on a link here again or through the relay whose word opened the
-   walk. The survivor goes on with that one, and a second loss under the term opens
-   another walk. A link alone ends none, since a host whose ticks stopped dials back too:
-   while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for that
-   word, and again after an epoch short of the tick the survivor stands at, which would
-   leave it standing should that host stop again. Meanwhile another's notice is read and
-   the next host's record followed as if the link were gone, and what that one's group
-   reports once it is followed (`Authority.livesOn`). A held
-   host closes no epoch, so under a hold the walk goes on. A redial of its own runs its
-   course first and takes the place back, as the survivor's next epoch on a link its host
-   opened does (§5.4).
+   an epoch of its since, or, as one that holds the session closes none, an index that
+   says so, on a link here again or through the relay whose word opened the walk. The
+   notice the walk repeats asks for that index, which a hold sends but once
+   (`Corrections.sayAgain`), so a run that redials nobody takes no turn beside a host that
+   is only paused. The survivor goes on with that one, and a second loss under the term
+   opens another walk. A link alone ends none, since a host whose ticks stopped dials back
+   too: while it stands a turn waits a window and a pass (`NetworkRejoinPassInterval`) for
+   that word, and again after an epoch short of the tick the survivor stands at, which
+   would leave it standing should that host stop again. Meanwhile another's notice is read
+   and the next host's record followed as if the link were gone, and what that one's group
+   reports once it is followed (`Authority.livesOn`). A redial of its own runs its course
+   first and takes the place back, as the survivor's next epoch on a link its host opened
+   does (§5.4), or the report by which it says it goes on, under a hold too, whose end
+   would apply the departure its host crossed as the link went (`Authority.takeBack`).
 4. **The host resumes its group.** Every survivor that adopts a record reports the
-   term it joined, and the host resumes once every survivor's report is in, or a
+   authority it joined, by its term and its host, since two may hold one term and each
+   counts its own group alone. The host resumes once every survivor's report is in, or a
    window after it took the term for whoever is missing; the lost authority's bots
    went with it, and nothing reports for a Wraith. Each survivor resumes on the
-   host's first epoch past its own tick, as from a hold (§3.6).
+   host's first epoch past its own tick, as from a hold (§3.6). Its own ticks stand
+   meanwhile, so the wait is counted on the wall (`Authority.standing`): each pass it asks
+   its host, or its relay, for a word with that report again (`Authority.askStanding`), and
+   an index that says the session is held has it stand for as long as that does. With no
+   epoch of the host's for a window and two passes it closes the link it hears that host
+   on, as beside any whose ticks stopped (§3.5), and the loss opens the next walk. Behind a
+   relay it gives `NetworkFollowWindow`, since a relay that stands too closes its own link
+   first and says so.
 5. **Past the last candidate's turn, give up.** No record arrived a window past it, *n + 1*
    windows after the loss with *n* on the list, or at once with nobody on it, so this
    instance continues as an explicit local fork. In a session that does not migrate nothing
@@ -1078,8 +1106,8 @@ crosses at its holder's word, and a receiver a playout behind its relay may hold
 crossing unapplied when the record reaches it. The host produces the
 predecessor's departure as the ordinary crossing, because it may, and the place
 waits as a Wraith (§5.4). A convergence floor (`NetworkSuccessionTicks`) after its
-group resumes, every independent participant that reported no membership at its
-term departs the same way, its bots with it: a survivor that followed another host,
+group resumes, every independent participant that reported no membership in its
+group departs the same way, its bots with it: a survivor that followed another host,
 or forked. The floor comes after play resumes rather than at once, so a survivor
 still arriving through a relay hop is not sent away. One whose report reaches the host
 once its departure crossed, the floor's or the one its lost link crossed, is given
@@ -1206,20 +1234,26 @@ is the whole of the agreement, and it needs no barrier crossing.
 
 **A stale chain must not resurrect a departed peer.** `MsgPeerList` is signed by the
 holder of the term it names and taken only for the term the receiver holds
-(`Authority.onPeerList`), each entry held to what a dial can use
-(`SuccessionChain.Valid`). Its holder raises a count at each it publishes under its term
+(`Authority.onPeerList`), each entry held to one participant, named once, at an address a
+dial can use (`SuccessionChain.Valid`), as the chain an offer or a handoff record carries
+is (`listsFit`). Its holder raises a count at each it publishes under its term
 (`PeerListRecord.Count`), and a guest takes only a higher one than it holds, passing over
 the rest. What it takes it passes on once a link, whoever brought it, so of two published
-close together, or as their holder goes, everyone ends on the newer and neither goes
-round a ring of guests. The last list goes, as its holder signed it, to whoever comes later
-too: each pass sends it to everyone behind an instance, at the holder every link, that has
-not had it since it came there, and again behind a record it is answered with
+close together, or as their holder goes, everyone ends on the newer and neither goes round
+a ring of guests. The last list goes, as its holder signed it, to whoever comes later too:
+each pass sends it to everyone behind an instance, at the holder every link, that has not
+had it since it came there, and again behind a record it is answered with
 (`Authority.passChain`). It is taken on the way up alone, as the crossings its roster
-follows are; one that reaches a run with no way up waits until that run has one
-(`Authority.takeBeside`). A departure drops the entry locally on every instance,
-because the departure crossing already reaches every instance at one agreed tick. The
-holder publishes its chain besides whenever it drops an entry, down to an empty one, since
-a join that ends before its arrival crosses drops it nowhere else
+follows are; one off another link waits until that run walks, or has a way up where it had
+none (`Authority.takeBeside`). So whoever missed the last list goes down the same one as
+the rest, off whichever survivor has it, and one that list leaves out takes no turn. After
+a newer list a walk waits a pass (`NetworkRejoinPassInterval`) before a turn that list has
+come, since the record of whoever took one ahead follows it (`Authority.answer`), and a
+window more before it gives up as past the last turn on it, since whoever sent it may have
+lost the host only then (`Authority.driveWalk`). A departure drops the entry locally on
+every instance, because the departure crossing already reaches every instance at one
+agreed tick. The holder publishes its chain besides whenever it drops an entry, down to an
+empty one, since a join that ends before its arrival crosses drops it nowhere else
 (`Authority.ForgetReachable`), and as a participant on it is back from away, whose entry a
 guest may have dropped as the departure applied (`Authority.driveReturns`).
 
@@ -1362,8 +1396,9 @@ a player's run redials the relay's door and takes the place back by its key. Nob
 speaks for a place that waits, so one that finds another path only after the window is
 not heard through it: it goes on alone as its walk ends, and its key takes the place
 back. Over a link of its own to the authority it has its place back at once: a departure
-closes its participant's link as it applies, so an epoch off one opened since is of a run
-that plays on, and the authority crosses its return (`NetworkResource.OnReturn`).
+closes its participant's link as it applies, so an epoch off one opened since, and none
+that one had brought, is of a run that plays on, and the authority crosses its return
+(`NetworkResource.OnReturn`).
 The person watches its relay as a guest watches its host (§3.5): with its floor breached,
 one whose authority's epochs stopped closes that relay's link once the relay's own tick
 stood still for `NetworkLinkDeadAfter` too, and looks for another path
@@ -1565,7 +1600,7 @@ A crossing made around a return, that of a run that plays on or of one that supe
 another, applies on the run as often as at its authority, and once from the return on. The
 run sends none until its authority has closed the tick its place last changes at
 (`flushCrossings`), whose departure would have it forgotten there, and its own departure
-drops only what that one has returned committed. As the arrival applies,
+drops only what that one had committed by its tick. As the arrival applies,
 every instance starts that identity's windows and fence over (`startOverLocked`), so each
 takes the new run's crossings, which number from one, and lets go of what it retains of
 the identity (`unretainLocked`), or a projection of a later capture would apply it again.
@@ -1575,12 +1610,13 @@ admitted again as the new run's.
 A world installed past a roster change does what the change does where it applies
 (`passLocked`), whether its frames come ahead of that world or behind it, one that has
 given a seat's identity to another by then included. A departure drops the crossings its
-participant, and each seat it held, had committed by its tick, waiting or retained, and
-starts their sequences and fence over; what a run heard again had committed since stays,
-as do an own crossing yet to be committed and, for a projection until its arrival, what
-this run retains of its own. An arrival starts over this run's own identity, or one that
-was gone (`placeRecord`), and drops what was due by its tick, which applied ahead of it.
-A copy that comes behind such a world is held to the same two ticks (`passedLocked`)
+participant, and each seat it held, had committed by its tick, waiting or retained,
+however late it applies, and starts their sequences and fence over (`departLocked`); what
+a run heard again had committed since stays, as do an own crossing yet to be committed
+and, for a projection until its arrival, what this run retains of its own that applied. An
+arrival starts over this run's own identity, or one that was gone (`placeRecord`), and
+drops what was due by its tick, which applied ahead of it. A copy that comes behind such a
+world, or behind a departure that applied, is held to the same ticks (`passedLocked`)
 until a handoff, whose host may stand behind them.
 
 ### 5.5 Leaving a session
@@ -2380,11 +2416,12 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     link with latency takes the host's crossings late, so stand it the latency behind
     (`shapedFightOf`).
   - `meshSession`'s idle cursors hold no energy and run out of heat near tick 29, so
-    the game resets near tick 35: a test that waits a fixed count of ticks past that
-    reads the reset. A new game starts the tick count over (`Stamp.Run` moves), so a
-    tick read before one bounds nothing after it: wait for the condition, bounded, and
-    end a wait for a tick when the run moves (`KeyframeAt`, `ProvedWorld`,
-    `gateJoiner`).
+    the game resets near tick 35, and an idle headless host's near tick 406: a test that
+    waits a fixed count of ticks past that, or on the wall under load, reads the reset,
+    and one that compares entities across its waits has its host in `:god`. A new game
+    starts the tick count over (`Stamp.Run` moves), so a tick read before one bounds
+    nothing after it: wait for the condition, bounded, and end a wait for a tick when the
+    run moves (`KeyframeAt`, `ProvedWorld`, `gateJoiner`).
   - The harness's host ticks every 10 ms, five times the game's rate, so a wait that
     outlasts a 5 s deadline in play is over in a test unless the test ticks its host
     by hand. A headless run ticks `WraithTimeout` of game time in a fraction of a

@@ -1485,99 +1485,62 @@ joining anew beside it. Closes with the waiting slots as buttons on each start
 screen and under the gate's ask, those kept elsewhere among them, beside the one that
 resets the identity.
 
-### Take in the drains a cursor asked for alone
+### Refuse what comes behind an arrival that applied
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/drain.go` (`DrainSystem`)
-- Guide: [Domain model D-16](domain-design.md#d-16--shared-triggers-elect-one-causal-player)
-
-`DrainSystem` takes any drain-style materialize that ends while its count is short: a
-scenario's own, at a shorter `duration_ms`, and one left in flight by a pause that cleared
-its pending spawns. Either way drains come back sooner than their style's materialize, and
-the pairs they fuse past the bound of a hosted participant are refused where a run alone
-stands them. No shipped scenario does it. Closes with the system counting its materializes
-in flight and taking only a completion it queued.
-
-### Tell a loss notice from the membership report of its term
-
-- Priority: P2
-- Status: backlog
-- Affected files: `internal/converge/authority.go` (`reportKey`, `recordReport`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A report is read once a participant and a term. A notice names the term lost and a
-membership report the term joined, so from a session's second host on, the report each
-survivor sent as it joined stands for the notice it sends as that host goes, which is
-passed over as read. Whoever is behind that survivor opens no walk on its word, and a
-candidate there takes no turn, until a record or the relay's own going reaches it. Closes
-with the two read apart, and the walk's tests losing a second host behind a relay.
-
-### Name the host beside the term wherever two may hold one
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/event` (`WireBatch`), `internal/system/network.go`
-  (`otherTerm`, `FollowThrough`), `internal/network/authority.go` (`AuthorityReport`)
-- Guide: [Multi-player §5.1](multi-player.md#51-succession)
-
-A correction names its author and is taken from the authority followed alone
-(`Authority.admitWritten`). A committed copy and an owner sync name the term alone: a run
-that moved to a link of its own reads those of another host of the term off the relay it
-came in by, until an epoch window passes or that relay passes on an index. A membership
-report names the term joined and not the host, so each of the two counts the other's
-members at its resume and its floor. Closes with both naming their host, a wire change;
-the first, short of that, with `FollowThrough(0)` forgetting the relay (read, not run).
-
-### Judge what a departure drops by its own tick where it applies
-
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network.go` (`forgetParticipant`, `noteOwnCommit`,
-  `PendingAfter`), `internal/app/internal/corrector` (`WriteSharedLocked`)
+- Affected files: `internal/system/network.go` (`addParticipant`, `placeRecord.back`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
-An instance a world carries past a departure drops what was committed by its tick
-(`passDepartureLocked`). One it applies on drops all that waits, so where it applies late
-that is also what its authority keeps, committed since, and what comes behind it stays,
-committed before. Beside it:
-- **The run's own departure**, applied, settles none of the placements it drops, so the
-  D-18 queue stays longer by them until an authoritative move; and a commit by its tick
-  told after it leaves the crossing scheduled on that run alone.
-- **A joiner under a hold** reads an epoch of `PendingAfter`'s, which names no age, as
-  committed for the epoch's own number.
-- **What late frames left owing** waits for the next install (`settleOwed`): a session's
-  opening write settles it and journals no count (`JournalWritten`), so a replay keeps
-  those placements in flight, and a run that takes the term installs none and keeps them.
+A copy of the last run's, committed and due by its participant's arrival and told after it,
+is refused behind a world past that arrival (`passedLocked`) and scheduled, late, where the
+arrival applied (read, not run), its number then standing in the next run's window. Closes
+with the arrival's tick kept where it applies (`placeRecord.back`), at the cost of a late
+copy's landing.
 
-Closes with the departure's tick kept where it applies as where it is passed
-(`placeRecord.left`), the age sent, and the count returned by the write.
-
-### End each wait a survivor stands still on
+### Part two hosts whose turns fall at one moment
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/converge/authority.go` (`regain`, `watchStall`)
+- Affected files: `internal/converge/authority.go` (`turnsLocked`, `driveWalk`, `adopt`),
+  `internal/converge/authority_test.go` (`party.rivals`)
 - Guide: [Multi-player §5.1](multi-player.md#51-succession)
 
-A survivor that took a record stands until its next host's first epoch past its tick, and
-nothing ends that should the host's ticks stop before it: `watchStall` counts the
-survivor's own. And a host under a hold closes no epoch, so a run that redials nobody, a
-bot's or a script's, takes its turn beside a paused host that dialed it back, where a
-person's redial takes its place back held. Closes with a count on the wall that tells the
-freeze from the host's own hold, and a held index of the term read as that host's word.
+Each survivor counts a candidate's turn from the loss it saw itself, and a host follows no
+record of a term below its own. What that leaves:
+- **Two whose turns fall at one moment**, one having seen the loss about a window after the
+  other, or its turn come by a newer list, each take a term before the other's record
+  comes, and both host, linked to each other (met in a scratch run, their losses 6 s
+  apart). The walk's fuzz passes such a pair over (`party.rivals`).
+- **A first candidate that redials nobody**, a script's or a bot's run, takes its turn at
+  once as its own link to a living host drops, before that one dials it back (read, not
+  run).
 
-### Hold an offer's and a record's chain to what a published list is held to
+The first might close with a host that, before its group resumes, reads the record of one
+ahead of it on the same list for the same loss, and follows that one.
+
+### Settle what a hold leaves beside a run that lags or stops
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/network/authority.go` (`listsFit`, `HandoffRecord.Validate`),
-  `internal/network/session.go` (`SessionOffer`)
-- Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate)
+- Affected files: `internal/converge/authority.go` (`standing`, `hears`),
+  `internal/converge/correction.go` (`HoldEnded`), `internal/system/network.go`
+  (`landLateHold`)
+- Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session)
 
-A published list is taken only where each entry names one participant, once, at an address
-a dial can use (`SuccessionChain.Valid`). The chain an offer or a handoff record carries is
-adopted whole. Closes with `Valid` asked of both where their other lists are (`listsFit`).
+A guest stands still on its host's word that it holds, and leaves one whose ticks stop as
+the hold ends. What that leaves:
+- **Behind a relay some 65 ticks or more past the held tick** a guest never takes the hold,
+  and closes that relay's link after 5 s of its own ticks (met in a scratch run, on the
+  code before that rule too).
+- **After quick pauses in a row** a joiner on its own link stood held at tick 38, its host
+  at 41, and stayed (met once over sockets, not traced).
+- **A host whose loop stops under its own pause** still says that it holds, off the
+  correction pump, and its guests stand until each leaves (read, not run).
+- **A hold's end lost to a full send queue**, that host's ticks stopping too, leaves the
+  guest on that link standing (read, not run).
+
+The walk's fuzz pauses nobody and stops no loop, so it meets none of these.
 
 ### Close what a relayed player's departure still leaves open
 
@@ -1608,10 +1571,18 @@ behind. What those rules leave:
 - **A survivor that applied a newcomer's arrival** its next host had yet to, or the
   reverse, refuses that host's record as naming other surviving players
   (`HandoffRecord.Validate`), and goes on without it (read, not reproduced).
-- **An author whose list is newer than its roster** names a term early: the host's list
-  dropped a player the author's roster still holds, and a survivor on the older list
-  refuses its record as that player's turn. The walk's fuzz meets it once in some forty
-  thousand scripts (`FuzzAWalkEndsWithOneHostAGroup`).
+- **A survivor whose own link to its living host went**, its redial of that host over, goes
+  on alone though a relay it once followed that host through is linked yet and passes its
+  word on: a relay's word ends no walk but the one it opened (`Authority.regain`), which is
+  the owner's to widen (Tighten what a relay and a successor are trusted with). The walk's
+  fuzz meets it once in some seventy thousand random parties.
+- **Two relays deep**, the nearer sound and the further stopped, a survivor standing since a
+  record may leave the nearer in the moment that one leaves the further, and then looks for
+  a path as for any relay lost (read, not run).
+- **A late survivor's report read as its departure closes its link** gives its place back
+  over that link (`Authority.takeBack`), which a socket reads as standing until its reader
+  ends: the place stands live with nobody on it until the silence window (read, not
+  reproduced). An epoch so read gives none back (`NetworkSystem.closed`).
 - **A person a game ahead of its host** (§3.2), behind a relay it took at a handoff and
   with no way to that host itself, has no door to redial once it closes that relay's link
   (`Membership.redial`), and goes on alone after its walk.
@@ -1991,6 +1962,18 @@ cadence long and a guest apart everywhere, that never ended; left to the next in
 took four installs. What leaves one has to spare an index ahead of the clock, which is
 answered for its jump, one beside a body of its own tick, and one behind a relay, which
 passes on only the indexes it retains, so that the next may never come.
+
+### Count a steady run's records apart from a slow machine's
+
+- Priority: P3
+- Status: open to contribution
+- Affected files: `internal/app/telemetry_test.go`
+  (`TestASteadyRunWritesNoRecordATickAtInfo`)
+
+A lock held long flushes the flight recorder, a record a group at INFO, so on a machine
+under load the test counts some 130 more for each flush and fails on what the machine did.
+Closes with the recorder's records (`status.SubRec`) and the long hold's left out of its
+count.
 
 ### Run the fuzz targets and the divergence gate in CI
 

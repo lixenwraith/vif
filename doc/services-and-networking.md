@@ -717,11 +717,11 @@ it from a join by; it is admitted and previewed as a join is, asks for no place,
 and its seat request is answered by `MsgStart`, after which the stream carries a
 feed's records one way and no frames
 ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). An epoch or a sync is the binary envelope: a flag byte
-(committed, leaf), then source, run, term, produced tick, hops, age and frame count, and
-per frame its event as the registry's index, a flag byte holding the producer's
-domain, its sequence as a delta from the frame before, its apply tick as a delta
-from the frame before or, for the first, from the produced tick, and its payload
-behind its length; counts and ticks are uvarints, the age and the deltas varints,
+(committed, leaf), then source, run, term, the authority that holds it, produced tick,
+hops, age and frame count, and per frame its event as the registry's index, a flag byte
+holding the producer's domain, its sequence as a delta from the frame before, its apply
+tick as a delta from the frame before or, for the first, from the produced tick, and its
+payload behind its length; counts and ticks are uvarints, the age and the deltas varints,
 so an epoch's constants are a byte or two each. The payload is the table-driven
 codec's (`event/codec.go` over the field tables of `payload_gen.go`, which the
 journal writes too): a presence mask, a bit a field, then each set field in
@@ -937,18 +937,20 @@ repair, which answers a request made under the held term, names no link and move
 nothing.
 
 - `MsgAuthorityReport` (0x2C)
-  - Payload: term, sender, the participant lost, the link it follows its host through,
-    and whether its arrival in a place it took back went with the lost host
-  - Sent by: every survivor, flooded once: a notice at the lost term, a membership
-    report at the term it joined
+  - Payload: an authority by its term and its host, sender, whether that lost it or
+    joined it, the link it follows it through, and whether its arrival in a place it took
+    back went with the host before
+  - Sent by: every survivor, flooded once: a notice of the authority lost, a membership
+    report of the one joined; to the link it hears its host on again, while it stands
+    ([Multiplayer §5.1](multi-player.md#51-succession)) or as it goes on with a lost one
 - `MsgAuthorityHandoff` (0x2E)
   - Payload: term, authority, predecessor, the roster, the anchor, the succession chain
     without the predecessor, and the newest tick the host retains
   - Sent by: the candidate whose turn came, before it publishes anything
 
 Both are flooded and deduplicated by content rather than by a hop count: a report
-says one thing once, kept only for a term the session can be at, from the lost one to
-the last its list could reach, and a handoff is adopted once; a survivor forwards a
+says one thing once, kept only of the authority followed and the one lost before it, and
+a handoff is adopted once; a survivor forwards a
 record only to the links it carries. They wait to be read in a queue where each link
 has a share of its own (`maxQueuedAuthorityFrames`). A notice carries no election
 input, because the election has none — it carries the *news*, which is load-bearing

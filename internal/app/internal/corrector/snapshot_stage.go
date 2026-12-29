@@ -295,14 +295,14 @@ func (s *StagedInstall) project(step func()) (err error) {
 
 // JournalWritten records a world this instance wrote, as what it changed, so a
 // replay holding the same world writes it at the same place as the same
-// participant, with the barrier it left. A join writes before its transport
-// attaches, so the identity then is the one the offer assigned.
-func (c *Corrector) JournalWritten(j *event.Journal, at event.Stamp, mark uint64, participant uint32, barrier bool, before, cap snapshot.SharedCapture) error {
+// participant, with the barrier it left and as many placements settled. A join writes
+// before its transport attaches, so the identity then is the one the offer assigned.
+func (c *Corrector) JournalWritten(j *event.Journal, at event.Stamp, mark uint64, participant uint32, barrier bool, settled uint64, before, cap snapshot.SharedCapture) error {
 	d, err := c.encoder.DiffWritten(before, cap)
 	if err != nil {
 		return err
 	}
-	return c.journalDelta(j, at, mark, participant, barrier, 0, d) // its own world: nothing in flight is in it
+	return c.journalDelta(j, at, mark, participant, barrier, settled, d)
 }
 
 // journalStaged is JournalWritten for a world written in place, from the delta the

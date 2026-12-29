@@ -76,7 +76,7 @@ func TestSuccessionReadsTheChain(t *testing.T) {
 // and one for a term no candidate takes or naming another candidate is refused.
 func TestEachCandidateTakesItsOwnTerm(t *testing.T) {
 	roster := []RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1}, {ID: 3, Slot: 2}}
-	chain := SuccessionChain{{ID: 3, Addr: "a"}, {ID: 2, Addr: "b"}}
+	chain := SuccessionChain{{ID: 3, Addr: "10.0.0.3:7777"}, {ID: 2, Addr: "10.0.0.2:7777"}}
 	rec := func(term AuthorityTerm, authority link.PeerID) HandoffRecord {
 		return HandoffRecord{Term: term, Authority: authority, Predecessor: 1, Roster: roster}
 	}
@@ -121,7 +121,7 @@ func TestAnAddressIsNotRosterIdentity(t *testing.T) {
 // receiver holds away, and with any player in another's place or under another key.
 func TestWhoIsAwayIsTheRecordsWord(t *testing.T) {
 	const crossed, author, last = 2, 3, 4
-	chain := SuccessionChain{{ID: crossed, Addr: "a"}, {ID: author, Addr: "b"}, {ID: last, Addr: "c"}}
+	chain := SuccessionChain{{ID: crossed, Addr: "10.0.0.2:7777"}, {ID: author, Addr: "10.0.0.3:7777"}, {ID: last, Addr: "10.0.0.4:7777"}}
 	roster := func(change func(id link.PeerID, e *RosterEntry)) (out []RosterEntry) {
 		for id := link.PeerID(1); id <= last; id++ {
 			e := RosterEntry{ID: id, Slot: uint8(id), Key: fmt.Sprint("key ", id), Name: fmt.Sprint("name ", id)}
@@ -194,7 +194,7 @@ func TestABotIsNotRosterIdentityAcrossAHandoff(t *testing.T) {
 	rec := HandoffRecord{
 		Term: FirstTerm + 1, Authority: 2, Predecessor: 1,
 		Roster: append(slices.Clone(players), RosterEntry{ID: 3, Slot: 2, Holder: 2}),
-		Chain:  SuccessionChain{{ID: 2, Addr: "a"}},
+		Chain:  SuccessionChain{{ID: 2, Addr: "10.0.0.2:7777"}},
 	}
 	if err := rec.Validate(players, rec.Chain, FirstTerm); err != nil {
 		t.Fatalf("a record carrying a seat the receiver has not spawned was refused: %v", err)

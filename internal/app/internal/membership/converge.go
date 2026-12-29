@@ -412,6 +412,13 @@ func (m *Membership) tickClosed(tick uint64) {
 	m.takeShown()
 }
 
+// holdEnded has an authority say at once that its hold is over; see Corrections.HoldEnded.
+func (m *Membership) holdEnded() {
+	if m.corrections != nil {
+		m.corrections.HoldEnded(m.world.Resources.Network.Port)
+	}
+}
+
 // receiveAuthorityFrame queues one succession frame, under the same rule: the
 // decode and the decision happen between two ticks, in the correction loop's drain.
 func (m *Membership) receiveAuthorityFrame(kind uint8, from uint32, body []byte) {

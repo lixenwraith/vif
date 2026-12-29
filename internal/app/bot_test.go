@@ -1733,6 +1733,7 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	host := mustHeadless(t, fixtureSeed, BotWidth, BotHeight)
 	tickUntilCursor(t, host)
+	injectExCommand(t, host, "god") // an idle host's defeat starts a game over, its entities with it
 	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
@@ -1752,13 +1753,6 @@ func TestALateSurvivorsPlaceIsGivenBackWithItsBots(t *testing.T) {
 	}
 	// As the floor sends away a survivor that reported nothing, its bot with it.
 	host.membership.CrossDepartures(survivor)
-	waitForWraiths(t, host, 2)
-	// What the closed link had sent is read first: an epoch gives the place back, the link's end crosses it out again
-	waitUntil(t, func() bool {
-		return !host.membership.SessionTransport().(engine.PeerDialingPort).Connected(uint32(survivor[0].ID))
-	}, "the host's link to the survivor closed")
-	read := host.Position().Tick + 2*parameter.NetworkBarrierDelayTicks
-	waitUntil(t, func() bool { return host.Position().Tick >= read }, "the host past what that link brought")
 	waitForWraiths(t, host, 2)
 	// As its late report gives the places back.
 	if !host.membership.CrossReturn(survivor[0].ID, false) {
@@ -2169,23 +2163,27 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 
 	// The person's chain names the next host where nothing answers and its early link
 	// there drops, which is what a walk whose dial does not go through holds; the record
-	// it follows brings the address. The next host passes the list over, its way up another.
+	// it follows brings the address. The host's own next list, of the count of that one,
+	// has everyone else pass it over.
 	chain := person.authority.Chain()
 	for i := range chain {
 		if chain[i].ID == nextID {
 			chain[i].Addr = "127.0.0.1:1"
 		}
 	}
-	held := authorityOf(person)
-	body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Count: 1 << 32, Chain: chain}.
-		Sign(host.membership.LocalKey()))
-	if err != nil {
-		t.Fatal(err)
+	held, named := authorityOf(person), ""
+	for count := uint64(1); named != "127.0.0.1:1"; count++ {
+		body, err := network.EncodePeerList(network.PeerListRecord{Term: held.Term, Authority: held.Authority, Count: count, Chain: chain}.
+			Sign(host.membership.LocalKey()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		person.authority.Receive(uint8(network.MsgPeerList), relay.membership.LocalParticipant(), body)
+		if named, _ = person.authority.Chain().Lookup(nextID); count > 1<<10 {
+			t.Fatalf("the person's chain names the next host at %q, want the address nothing answers at", named)
+		}
 	}
-	person.authority.Receive(uint8(network.MsgPeerList), relay.membership.LocalParticipant(), body)
-	if got, _ := person.authority.Chain().Lookup(nextID); got != "127.0.0.1:1" {
-		t.Fatalf("the person's chain names the next host at %q, want the address nothing answers at", got)
-	}
+	host.authority.PublishChain()
 	if !person.instance().DropParticipant(uint32(nextID)) {
 		t.Fatal("the person's early link to the next host would not drop")
 	}

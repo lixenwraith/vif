@@ -112,16 +112,17 @@ type ScheduledWireFrame struct {
 	ApplyTick uint64
 }
 
-// WireBatch closes one participant's production epoch, even an empty one. Source
-// and ProducedTick name the epoch, so a second mesh path's copy is recognized; one of
-// another Run, whose ticks are not the receiver's, or another Term, another host's, is
-// refused. Hops counts links since the copy's origin, its producer or the authority that
-// committed it, and bounds relay loops; Committed marks the authority's copy.
+// WireBatch closes one participant's production epoch, even an empty one. Source and
+// ProducedTick name it, so a second path's copy is recognized; one of another Run, whose
+// ticks are not the receiver's, or under another Authority or Term than the receiver
+// follows is refused. Hops counts links since its producer, or the authority that committed
+// it, and bounds relay loops; Committed marks the authority's copy.
 type WireBatch struct {
 	Frames       []ScheduledWireFrame
 	Run          uint64
 	Term         uint64
 	ProducedTick uint64
+	Authority    uint32 // who holds Term where it was made or committed: two hosts may each hold one
 	Source       uint32
 	Hops         uint8
 	Committed    bool
@@ -172,11 +173,11 @@ func DecodePayload(et EventType, b []byte) (any, error) {
 	return p, nil
 }
 
-// The envelope. A batch is [flags][source][run][produced tick][hops][age][frame
-// count], then each frame [event][flags][sequence][apply tick][payload length]
-// [payload]: counts and ticks as uvarints, the age and the deltas as varints, a
-// sequence relative to the frame before and an apply tick to the frame before or,
-// for the first, to the produced tick, and the flag bytes below.
+// The envelope. A batch is [flags][source][run][term][authority][produced tick][hops]
+// [age][frame count], then each frame [event][flags][sequence][apply tick][payload
+// length][payload]: counts and ticks as uvarints, the age and the deltas as varints, a
+// sequence relative to the frame before and an apply tick to the frame before or, for
+// the first, to the produced tick, and the flag bytes below.
 const (
 	batchCommitted = 0x01
 	batchLeaf      = 0x02
@@ -204,6 +205,7 @@ func EncodeWireBatch(batch WireBatch) ([]byte, error) {
 	b = binary.AppendUvarint(b, uint64(batch.Source))
 	b = binary.AppendUvarint(b, batch.Run)
 	b = binary.AppendUvarint(b, batch.Term)
+	b = binary.AppendUvarint(b, uint64(batch.Authority))
 	b = binary.AppendUvarint(b, batch.ProducedTick)
 	b = append(b, batch.Hops)
 	b = binary.AppendVarint(b, batch.Age)
@@ -239,6 +241,8 @@ func DecodeWireBatch(b []byte) (WireBatch, error) {
 	out.Source = uint32(source)
 	out.Run = r.uvarint()
 	out.Term = r.uvarint()
+	authority := r.uvarint()
+	out.Authority = uint32(authority)
 	out.ProducedTick = r.uvarint()
 	out.Hops = r.u8()
 	out.Age = r.varint()
@@ -246,8 +250,8 @@ func DecodeWireBatch(b []byte) (WireBatch, error) {
 	if r.err != nil {
 		return WireBatch{}, r.err
 	}
-	if flags&^(batchCommitted|batchLeaf) != 0 || source > math.MaxUint32 {
-		return WireBatch{}, fmt.Errorf("wire: unknown batch flags %#x or source %d", flags, source)
+	if flags&^(batchCommitted|batchLeaf) != 0 || source > math.MaxUint32 || authority > math.MaxUint32 {
+		return WireBatch{}, fmt.Errorf("wire: unknown batch flags %#x, source %d or authority %d", flags, source, authority)
 	}
 	if n > uint64(len(r.b))/minFrameBytes {
 		return WireBatch{}, fmt.Errorf("wire: %d frames claimed in %d bytes", n, len(r.b))

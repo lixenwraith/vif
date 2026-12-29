@@ -162,6 +162,9 @@ type peerPublisher struct {
 	// so one goes to every link that drains it and resets everyone's schedule.
 	nextTick uint64
 
+	// saidAt is when this peer was last owed a round it asked for; see sayAgain.
+	saidAt time.Time // [wall]
+
 	// near is how many entities the last correction moved stood within the relevance
 	// radius of this participant's cursor, share how far that stands above the
 	// session's mean in percent. magEWMA is the far end's own recent magnitude, which
@@ -507,6 +510,17 @@ func (c *Corrections) publishRound(force bool) error {
 	}
 	c.releaseLocked(port)
 
+	var says *snapshot.CorrectionManifest
+	if summary := index.Summary(); cap.Header.Held {
+		says = &summary
+	}
+	c.selectiveMu.Lock()
+	c.selective.heldIndex = says
+	c.selectiveMu.Unlock()
+	if !c.inst.Held() {
+		c.HoldEnded(port) // as this round was made or went out, and said ahead of it then
+	}
+
 	c.recordPublicationLocked(cap, keyframe, body, encodeDur, sent)
 	c.publishPlanTelemetryLocked(ids)
 	if c.log.On("converge", vlog.LevelDebug) {
@@ -812,15 +826,64 @@ func (c *Corrections) peerLocked(id uint32) *peerPublisher {
 	return p
 }
 
-// owesRound makes id due a round whatever its schedule says, as one that joined this
-// instance's term since its last is: a hold brings no other.
-func (c *Corrections) owesRound(id uint32) {
+// sayAgain has id, behind this instance, hear its authority's word though its schedule or a
+// hold brings no other: this one, authoring, owes it a round, and a relay sends the newest
+// index it can serve. It reports whether id was due an answer: whoever asks does once a pass,
+// so half of one bounds what a link costs.
+func (c *Corrections) sayAgain(id uint32) (due bool) {
+	port, behind := c.links()
+	if port == nil || !slices.Contains(behind, id) {
+		return false
+	}
+	now := time.Now() // [wall]
 	c.publishMu.Lock()
-	if p := c.peers[id]; p != nil {
-		p.nextTick = 0
+	p := c.peerLocked(id)
+	if due = p != nil && now.Sub(p.saidAt) >= parameter.NetworkRejoinPassInterval/2; due {
+		p.saidAt, p.nextTick = now, 0
 	}
 	c.publishMu.Unlock()
-	c.signal()
+	if c.authority.isAuthority() {
+		c.signal()
+		return due
+	}
+	if due {
+		c.sayNewest(port, false, id)
+	}
+	return due
+}
+
+// sayNewest sends each of ids, behind this relay, the newest index of its authority's: where
+// it can serve what one asks of it, or for its word of a hold, which stands or is over.
+func (c *Corrections) sayNewest(port engine.NetworkPort, over bool, ids ...uint32) {
+	c.selectiveMu.Lock()
+	newest := c.selective.newest
+	c.selectiveMu.Unlock()
+	if !c.authority.wrote(newest.Header) || !newest.Header.Held && !over && !c.holdsRetention(newest.Header.Tick) {
+		return
+	}
+	if body, err := snapshot.EncodeManifest(newest); err == nil {
+		for _, id := range ids {
+			port.Send(id, uint8(network.MsgStateManifest), body)
+		}
+	}
+}
+
+// HoldEnded says on every link that the hold this authority's last round named is over, ahead
+// of the epoch that has its guests play on: should that tick never close, each leaves it as
+// one whose ticks stopped (Authority.standing). It is called under the world lock, by a run
+// that may not let go of it again, so it is the index said before and reads no world.
+func (c *Corrections) HoldEnded(port engine.NetworkPort) {
+	c.selectiveMu.Lock()
+	index := c.selective.heldIndex
+	c.selective.heldIndex = nil
+	c.selectiveMu.Unlock()
+	if index == nil || port == nil || !c.authority.isAuthority() {
+		return
+	}
+	index.Header.Held, index.Header.Start = false, false
+	if body, err := snapshot.EncodeManifest(*index); err == nil {
+		port.Broadcast(uint8(network.MsgStateManifest), body)
+	}
 }
 
 // dueLocked returns the peers to serve, in priority order: highest demand first,
@@ -1310,7 +1373,15 @@ func (c *Corrections) refusePanic(what string, from uint32, err *error) {
 // run to redial into its place; a seat's stays, its holder's to answer for.
 func (c *Corrections) hear(h snapshot.CaptureHeader, from uint32) {
 	u := c.authority
-	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) || !c.inst.HearAuthority(h) || c.inst.Seated() {
+	if u.awaitsNone() || !u.wrote(h) || !c.inst.WayUp(from) {
+		return
+	}
+	if u.hears(h) { // a relay passes on that its host's hold is over, its own epochs next
+		if port, behind := c.links(); port != nil {
+			c.sayNewest(port, true, behindLinks(behind, from)...)
+		}
+	}
+	if !c.inst.HearAuthority(h) || c.inst.Seated() {
 		return
 	}
 	on, holder := from, u.Holder()
@@ -1737,7 +1808,8 @@ func (c *Corrections) observeFloor() {
 	have, since := c.haveBase, c.keyTick
 	c.installedMu.Unlock()
 	if !have {
-		return // nothing has been installed here; this run is not a receiver
+		c.authority.watchStall(false) // nothing installed here has no floor; a stand still ends
+		return
 	}
 
 	tick := c.inst.Position().Tick

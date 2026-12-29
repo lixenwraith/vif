@@ -424,6 +424,37 @@ func TestALinkBackIsHeard(t *testing.T) {
 	}
 }
 
+// readOut is a port whose closed link reads as connected until its end is drained, as a
+// socket's does.
+type readOut struct{ *link.MeshPort }
+
+func (readOut) Connected(uint32) bool { return true }
+
+// TestAnEpochOffTheLinkItsDepartureClosedGivesNoPlaceBack: what a participant sent ahead of
+// the departure that closed its link is no word that its run plays on, read behind it; an
+// epoch off a link opened since is, and has the place given back.
+func TestAnEpochOffTheLinkItsDepartureClosedGivesNoPlaceBack(t *testing.T) {
+	w, net, _, mesh := linkedHolderWorld(t)
+	port, back := readOut{mesh.Node(1)}, 0
+	w.Resources.Network.Port = port
+	w.Resources.Network.OnReturn = func(id uint32) { back += int(id / 7) }
+	crossRoster(net, 1, leaves)
+	applyRoster(w, net)
+	if !net.away(7) || !net.Waits(7) {
+		t.Fatal("the departure left participant 7 no place that waits")
+	}
+	at := net.localTick() + 1
+	if net.scheduleCrossings(7, rawBatch(t, 7, at)); back != 0 {
+		t.Error("an epoch off the link its departure closed gave a participant its place back")
+	}
+	net.drainWith(port, port.Drain)
+	mesh.Link(1, 7)
+	net.drainWith(port, port.Drain)
+	if net.scheduleCrossings(7, rawBatch(t, 7, at+1)); back != 1 {
+		t.Errorf("an epoch off a link opened since gave its place back %d time(s), want once", back)
+	}
+}
+
 // TestAJoinerLostBeforeItsArrivalAppliesIsCrossedOutBehindIt: a link lost while its
 // participant's arrival is still to apply, or kept by a new game to cross again,
 // frees no place: the authority crosses the departure behind the arrival, from the
@@ -506,7 +537,7 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 		t.Fatalf("a superseding run crossed %d artifacts, its sequence at %d", len(net.scheduled), net.crossSeq)
 	}
 	// What the run it replaced crossed, committed and returned, is no echo of its own
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 7, ProducedTick: 1, Committed: true,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 7, ProducedTick: 1, Committed: true,
 		Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, move, 1), ApplyTick: net.lastApplyTick}}})
 	if err != nil {
 		t.Fatal(err)
@@ -579,11 +610,11 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 			}
 			frames = append(frames, event.ScheduledWireFrame{Frame: mustFrame(t, ev, uint64(i+1)), ApplyTick: 5})
 		}
-		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: cmp.Or(tc.from, 1), ProducedTick: 1, Committed: true, Frames: frames})
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: cmp.Or(tc.from, 1), ProducedTick: 1, Committed: true, Frames: frames})
 		if err != nil {
 			t.Fatal(err)
 		}
-		held, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 7, ProducedTick: 1, Committed: true,
+		held, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 7, ProducedTick: 1, Committed: true,
 			Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, event.GameEvent{Type: event.EventGoldJumpRequest}, 1), ApplyTick: 4}}})
 		if err != nil {
 			t.Fatal(err)

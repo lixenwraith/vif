@@ -397,9 +397,9 @@ drain pair's swarm rides the spirits its drains fly in, the first a flight of it
 own whose `SpiritComponent.Species` names it. As the carrier ends, its system sends
 `EventSpeciesLandRequest` with the species and its header cell, which the
 species' own system answers as its spawn request: Shared for a Shared carrier,
-which every instance ran and lands alike, and stamped player for a personal one,
-which ran on one instance alone, so its landing is the barrier-bound D-3 crossing and
-names the cursor whose drains fused.
+which every instance ran and lands alike, as they do one a region's machine emits, and
+stamped player for a personal one, which ran on one instance alone, so its landing is the
+barrier-bound D-3 crossing and names the cursor whose drains fused.
 The pending spawn is the materialize or spirit entity, which a capture carries with
 the stores, not a list beside its system. A materialize covers its request's
 `Footprint`, its species' (`Resource.Footprint`) when that is zero, its header on
@@ -453,8 +453,10 @@ its default.
   from its request, so a cap read off `behavior.count` holds it, and a cancel of the
   program ends its materializes in flight.
 
-The drain keeps its own queue (`pendingSpawns`): its materialize names no species,
-and it completes on `EventMaterializeComplete`, not on a timer of its own.
+The drain keeps its own queue (`pendingSpawns`): its materialize names no species, and
+it stands on the `EventMaterializeComplete` of one it asked for (`takeCompletedSpawn`),
+at that one's cell and its style's length after it began, not on a timer of its own. A
+scenario's own in that style brings none, nor does one a pause let go of.
 
 ### 4.5 Species without a machine
 

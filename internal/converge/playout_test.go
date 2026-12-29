@@ -322,7 +322,7 @@ func TestAHeldRepairMeetsTheFloorWhereItIsInstalled(t *testing.T) {
 func TestALaterTermIsAskedForWhateverItsDistance(t *testing.T) {
 	t.Parallel()
 	const relay, clock, horizon = 2, 500, 540
-	notice := signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Lost: 1})
+	notice := signed(network.AuthorityReport{Term: network.FirstTerm, From: 3, Host: 1, Lost: true})
 	for _, tick := range []uint64{1, clock, horizon + 1} {
 		cap := capture(tick, 0)
 		cap.Header.Term = network.FirstTerm + 1

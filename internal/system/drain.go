@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
@@ -19,12 +20,12 @@ import (
 	"github.com/lixenwraith/vmath/physics"
 )
 
-// pendingDrainSpawn represents a queued drain materialize spawn awaiting materialization
+// pendingDrainSpawn is a drain asked for: queued, or its materialize in flight
 type pendingDrainSpawn struct {
 	targetX            int    // Spawn position X
 	targetY            int    // Spawn position Y
-	scheduledTick      uint64 // Game tick when materialization should start
-	materializeStarted bool   // Prevent materializer accounting gap (1 tick in-flight event)
+	scheduledTick      uint64 // Game tick its materialize is to start at, or started at
+	materializeStarted bool
 }
 
 // drainCacheEntry holds cached drain data for single-pass processing
@@ -176,10 +177,17 @@ func (s *DrainSystem) HandleEvent(ev event.GameEvent) {
 		return
 	}
 
-	if !s.enabled {
-		if drainMaterialized(ev) {
+	if p, ok := ev.Payload.(*event.MaterializeCompletedPayload); ok && p.Type == component.SpawnTypeDrain && s.takeCompletedSpawn(p.X, p.Y) {
+		switch {
+		case !s.enabled:
 			s.statSpawnFailure.Add(1)
+		case s.world.Components.Drain.CountEntities() < s.calcTargetDrainCount(): // heat may have fallen meanwhile
+			s.materializeDrainAt(p.X, p.Y)
 		}
+		return
+	}
+
+	if !s.enabled {
 		return
 	}
 
@@ -187,37 +195,19 @@ func (s *DrainSystem) HandleEvent(ev event.GameEvent) {
 	case event.EventDrainPause:
 		s.holdPause(cursorScope(ev))
 		if s.spawningPaused() {
-			// Clear pending spawns to prevent stale materialize
+			// What is in flight brings none, and what is asked for after waits on none of it
+			for _, spawn := range s.pendingSpawns {
+				if spawn.materializeStarted {
+					s.statSpawnFailure.Add(1)
+				}
+			}
 			s.pendingSpawns = s.pendingSpawns[:0]
 		}
 
 	case event.EventDrainResume:
 		s.releasePause(cursorScope(ev))
 		// Spawning resumes naturally in Update() based on heat
-
-	case event.EventMaterializeComplete:
-		if !drainMaterialized(ev) {
-			return
-		}
-		// Prevent race condition where drain materializes after fuse sequence started
-		if s.spawningPaused() {
-			s.statSpawnFailure.Add(1)
-			return
-		}
-		payload := ev.Payload.(*event.MaterializeCompletedPayload)
-		s.removeCompletedSpawn(payload.X, payload.Y)
-		// Heat may fall while the materialization is in flight.
-		if s.world.Components.Drain.CountEntities() < s.calcTargetDrainCount() {
-			s.materializeDrainAt(payload.X, payload.Y)
-		}
 	}
-}
-
-// drainMaterialized reports a completion announcing a drain; a beacon's or a
-// swarm's is not a spawn this system attempted
-func drainMaterialized(ev event.GameEvent) bool {
-	p, ok := ev.Payload.(*event.MaterializeCompletedPayload)
-	return ok && ev.Type == event.EventMaterializeComplete && p.Type == component.SpawnTypeDrain
 }
 
 // Update runs the drain system logic
@@ -397,18 +387,28 @@ func (s *DrainSystem) detectSwarmFusions() {
 	}
 }
 
-// removeCompletedSpawn removes materialize spawn entry after materialize completion
-func (s *DrainSystem) removeCompletedSpawn(x, y int) {
+// takeCompletedSpawn removes the spawn a completion at a cell ends, reporting whether this
+// system asked for it: a scenario's own in the drain's style ends one neither at another
+// cell nor sooner than that style runs.
+func (s *DrainSystem) takeCompletedSpawn(x, y int) bool {
+	whole := component.MaterializeStyles[component.SpawnTypeDrain].Duration()
 	for i, spawn := range s.pendingSpawns {
-		if spawn.targetX == x && spawn.targetY == y && spawn.materializeStarted {
+		if spawn.targetX == x && spawn.targetY == y && spawn.materializeStarted && s.since(spawn) >= whole {
 			s.pendingSpawns[i] = s.pendingSpawns[len(s.pendingSpawns)-1]
 			s.pendingSpawns = s.pendingSpawns[:len(s.pendingSpawns)-1]
-			return
+			return true
 		}
 	}
+	return false
 }
 
-// processPendingSpawns starts materialization for spawns whose scheduled tick has arrived, and purges stale spawns that failed to complete within timeout
+// since is the game time since a spawn's materialize started
+func (s *DrainSystem) since(spawn pendingDrainSpawn) time.Duration {
+	return time.Duration(s.world.Resources.Game.State.GetGameTicks()-spawn.scheduledTick) * s.world.TickInterval()
+}
+
+// processPendingSpawns starts the materialize of each spawn whose tick has come, and lets
+// go of one whose materialize never ended, as with its system off
 func (s *DrainSystem) processPendingSpawns() {
 	if len(s.pendingSpawns) == 0 {
 		return
@@ -421,10 +421,8 @@ func (s *DrainSystem) processPendingSpawns() {
 	for i := len(s.pendingSpawns) - 1; i >= 0; i-- {
 		spawn := &s.pendingSpawns[i]
 
-		// Stale spawn detection: started but not completed within timeout
-		// ~5 seconds at 20 ticks/sec = 100 ticks (materialize animation is ~0.5s)
-		const staleThreshold = 100
-		if spawn.materializeStarted && currentTick > spawn.scheduledTick+staleThreshold {
+		const stale = 5 * time.Second // the materialize takes one
+		if spawn.materializeStarted && s.since(*spawn) > stale {
 			s.statSpawnFailure.Add(1)
 			// Remove stale spawn
 			s.pendingSpawns[i] = s.pendingSpawns[len(s.pendingSpawns)-1]
@@ -448,7 +446,7 @@ func (s *DrainSystem) processPendingSpawns() {
 				Y:    spawn.targetY,
 				Type: component.SpawnTypeDrain,
 			})
-			spawn.materializeStarted = true
+			spawn.materializeStarted, spawn.scheduledTick = true, currentTick
 		}
 	}
 }

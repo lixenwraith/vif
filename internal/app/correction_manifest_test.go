@@ -698,7 +698,7 @@ func TestCostAtTheStormHighWater(t *testing.T) {
 		roster[i].Key = network.NewKey().ID()
 	}
 	reportBody, err := network.EncodeAuthorityReport(network.AuthorityReport{
-		Term: network.FirstTerm, From: 2, Lost: 1,
+		Term: network.FirstTerm, From: 2, Host: 1, Lost: true,
 	}.Sign(successor))
 	if err != nil {
 		t.Fatalf("report encode: %v", err)

@@ -223,7 +223,7 @@ What each surface checks, and what it trusts:
   the participant they name before it acts. `MsgPeerList` carries its term's holder's,
   checked as a pass is, against the term's authority key, since a dedicated host drives
   no cursor for the roster to name; it lists an entry a participant at most, each at an
-  address that reads as one.
+  address that reads as one, as the chain of an offer and of a handoff record does.
 - `MsgAuthRequest` (0x30) and `MsgAuthResponse` (0x31) carry the exchange: the
   methods `key`, `pass`, `ticket` and `scram`.
 

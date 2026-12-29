@@ -234,8 +234,15 @@ func TestANewGameEndsAWaitForAWorld(t *testing.T) {
 	}
 }
 
-// bringIndex and bringBody have cap reach guest on a link, as its index or whole.
+// bringIndex and bringBody have cap reach guest on a link, as its index or whole, and
+// queueIndex has it wait there unread.
 func bringIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
+	t.Helper()
+	queueIndex(t, guest, from, cap)
+	guest.c.Apply()
+}
+
+func queueIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
 	t.Helper()
 	m, err := snapshot.BuildManifest(cap, 1)
 	if err != nil {
@@ -246,7 +253,13 @@ func bringIndex(t *testing.T, guest *run, from uint32, cap snapshot.SharedCaptur
 		t.Fatal(err)
 	}
 	guest.c.ReceiveSelective(uint8(network.MsgStateManifest), from, body)
-	guest.c.Apply()
+}
+
+// heldBy is r's world as the authority it follows stands at, under a hold of its or not.
+func heldBy(r *run, held bool) snapshot.SharedCapture {
+	cap := capture(r.world.Position().Tick, 0)
+	cap.Header.Term, cap.Header.Authority, cap.Header.Held = r.u.Term(), uint32(r.u.Holder()), held
+	return seal(cap)
 }
 
 func bringBody(t *testing.T, guest *run, from uint32, cap snapshot.SharedCapture) {
@@ -323,6 +336,41 @@ func TestAGuestAGameAheadOfItsAuthorityLetsItsLinkGo(t *testing.T) {
 		guest.world.parted = true
 		if bringIndex(t, guest, from, guest.world.world); !slices.Equal(guest.world.dropped, tc.want) {
 			t.Errorf("%s: a guest a game ahead closed %v, want %v", tc.what, guest.world.dropped, tc.want)
+		}
+	}
+}
+
+// TestAHostsLastWordOfItsHoldIsByWhatItDescribes: whether a guest's host holds the session is
+// what its newest header says, whatever order they come in: one of a tick before is passed
+// over, and at the tick held one that says the hold is over ends it, before or after.
+func TestAHostsLastWordOfItsHoldIsByWhatItDescribes(t *testing.T) {
+	t.Parallel()
+	guest := session(t, 2, [][2]int{{1, 2}})[1]
+	type word struct {
+		run, tick uint64
+		held      bool
+	}
+	for _, c := range []struct {
+		order string
+		says  []word
+		holds bool
+	}{
+		{"a running header behind the held one", []word{{1, 5, true}, {1, 4, false}}, true},
+		{"the end behind the held one", []word{{1, 5, true}, {1, 5, false}}, false},
+		{"the held one behind its end", []word{{1, 5, false}, {1, 5, true}}, false},
+		{"and once more", []word{{1, 5, true}, {1, 5, false}, {1, 5, true}}, false},
+		{"the next hold", []word{{1, 5, false}, {1, 9, true}}, true},
+		{"the next game's start", []word{{1, 5, false}, {2, 0, true}}, true},
+		{"the last game's end behind it", []word{{2, 0, true}, {1, 9, false}}, true},
+	} {
+		guest.open(1, chainOf(2), false)
+		for _, w := range c.says {
+			h := heldBy(guest, w.held).Header
+			h.Run, h.Tick = w.run, w.tick
+			guest.c.hear(h, 1)
+		}
+		if guest.u.holds != c.holds {
+			t.Errorf("%s: a guest has its host holding %t; want %t", c.order, guest.u.holds, c.holds)
 		}
 	}
 }

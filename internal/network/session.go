@@ -221,7 +221,7 @@ func (o SessionOffer) Validate() error {
 	if o.Term < FirstTerm {
 		return errors.New("join offer carries no authority term")
 	}
-	if err := listsFit(o.Term, o.TermKeys, o.KeepOut); err != nil {
+	if err := listsFit(o.Term, o.TermKeys, o.KeepOut, o.Chain); err != nil {
 		return fmt.Errorf("join offer %w", err)
 	}
 	ids := make(map[link.PeerID]bool, len(o.Roster))
@@ -281,7 +281,7 @@ func (o SessionOffer) ValidatePreview() error {
 	case o.Relay == o.Host:
 		return errors.New("join preview names the host as its own relay")
 	}
-	if err := listsFit(o.Term, o.TermKeys, o.KeepOut); err != nil {
+	if err := listsFit(o.Term, o.TermKeys, o.KeepOut, o.Chain); err != nil {
 		return fmt.Errorf("join preview %w", err)
 	}
 	return nil

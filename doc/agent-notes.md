@@ -73,7 +73,16 @@ Tests · Locks · Docs · Git and branches.
 - Three agents building and testing at once exhaust a 16 GB machine, which
   restarts the session and every agent with it: give each `-p 2` and one go
   command at a time, and run no fuzz target beside them. Whatever builds or runs
-  `internal/app`'s test binary goes under one lock file they share (`flock`).
+  `internal/app`'s test binary goes under one lock file they share (`flock`), and a
+  built binary under `timeout`: it has no limit of its own, and one that deadlocks
+  holds the lock for good.
+- On a mesh a round trip inside one virtual tick is no sample, so a test whose rule counts
+  the probes a link answered shapes the far end (`link.LinkShape{LatencyTicks: 2}`); and
+  `PublishDue` on a guest says an index in its authority's name, so only the coordinator
+  publishes there, as in a live run.
+- Random parties of the walk's fuzz (`newParty`) split thirty times as often where the
+  script is weighted to a cut from the host, a pass and a host going as where its bytes are
+  drawn: soak a succession change that way, and shrink what fails to its seed.
 - Agents whose files share a Go package each take a worktree of their own (`git
   worktree add --detach`): one's half-written file stops every other's build and
   tests. Each commits an item there by path, which the parent takes with `git
@@ -211,8 +220,12 @@ Tests · Locks · Docs · Git and branches.
   last one's. `World.Lock` and `RunSafe` wait that out; a path that settles and reads on
   under one hold of the lock does not, nor does a read with no lock, so take the lock
   again after the settle, or check `Scheduler.ResetPending`.
+- A run's `Position` is a whole `event.Stamp`, whose `Boundary` moves with each settle
+  between two ticks and stands at zero in `converge`'s stub: to ask whether a run ticked,
+  compare its `Run` and `Tick`, or ask `Held`.
 - A hold brings no tick and no index after its one round: a need left to the next of
-  either waits for the resume, so it is asked at once (`Corrections.askHeld`).
+  either waits for the resume, so it is asked at once (`Corrections.askHeld`), or its host
+  asked again (`Authority.askStanding`).
 - A run's tick is `World.TickInterval`
   ([Runtime §3](runtime.md#3-runtime-clocks-and-cadence)), which code converting
   ticks to time reads; `parameter.GameUpdateInterval` is only its default. A

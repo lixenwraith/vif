@@ -419,9 +419,9 @@ and spends that one's election alone; one no sweep elected is refused, but a pai
 Personal causes remain distinct. Separate participant-owned drain collisions may
 each produce their own swarm request, as fast as the cursor's drains can fuse and no
 faster, a drain taken to stand again no sooner than its style's materialize
-(`SpawnTypeDrain`), whatever brings it: a pair's swarm that lands puts its share of that
-on the cursor's `TimerCooldown`, a whole population's coming to the whole of it, and one
-that would leave more there than that and a crossing's horizon
+(`SpawnTypeDrain`), whose system takes in the ones it asked for alone: a pair's swarm that
+lands puts its share of that on the cursor's `TimerCooldown`, a whole population's coming
+to the whole of it, and one that would leave more there than that and a crossing's horizon
 (`NetworkApplyHorizonTicks`, whose landings may apply in one tick) is refused
 (`landsFusion`). `FuseSystem` settles each landing once, ahead of the species' own
 systems (`settleLanding`).
@@ -465,7 +465,8 @@ authoritative move the prediction did not produce clears the queue and snaps, an
 the own placements already in flight are then consumed without touching a newer
 prediction. A sweep that outruns the ring sheds its oldest cells the same way, and
 an own placement an install discards, as already applied or as dropped by a roster change
-it is past, is consumed there, one such a change dropped behind it by the next. Replay
+it is past, is consumed there, and one such a change dropped apart from any by the next,
+by a session's opening write or as this run takes the term. Replay
 reconstructs prediction from the `EventCursorPredicted` note each placement journals,
 and consumes what an install did by the count its record carries
 (`JournalCapture.Settled`).

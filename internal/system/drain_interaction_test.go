@@ -1,6 +1,7 @@
 package system
 
 import (
+	"cmp"
 	"slices"
 	"testing"
 	"time"
@@ -274,6 +275,7 @@ func TestDrainPopulationScalesToTenWithoutOverheat(t *testing.T) {
 	w.Resources.Game.State.SetGameTicks(uint64(parameter.DrainSpawnStaggerTicks * 10))
 	drains.reconcilePopulation()
 	spawns := append([]pendingDrainSpawn(nil), drains.pendingSpawns...)
+	passMaterialize(w)
 	for _, spawn := range spawns {
 		if !spawn.materializeStarted {
 			t.Fatal("due drain did not start materializing")
@@ -286,6 +288,13 @@ func TestDrainPopulationScalesToTenWithoutOverheat(t *testing.T) {
 	if got := drains.liveDrainCount(); got != 10 || len(drains.pendingSpawns) != 0 {
 		t.Fatalf("heat 100: live=%d pending=%d, want 10/0", got, len(drains.pendingSpawns))
 	}
+}
+
+// passMaterialize moves the clock on by a drain's whole materialize, as one that started
+// now completes.
+func passMaterialize(w *engine.World) {
+	g := w.Resources.Game.State
+	g.SetGameTicks(g.GetGameTicks() + uint64(component.MaterializeStyles[component.SpawnTypeDrain].Duration()/w.TickInterval()))
 }
 
 func TestDrainReconciliationRespectsHeatChangesAndPause(t *testing.T) {
@@ -310,6 +319,7 @@ func TestDrainReconciliationRespectsHeatChangesAndPause(t *testing.T) {
 	}
 	complete := event.GameEvent{Type: event.EventMaterializeComplete,
 		Payload: &event.MaterializeCompletedPayload{X: spawn.targetX, Y: spawn.targetY, Type: component.SpawnTypeDrain}}
+	passMaterialize(w)
 	drains.HandleEvent(complete)
 	if len(drains.pendingSpawns) != 0 || w.Components.Drain.CountEntities() != 0 {
 		t.Fatal("materialization exceeded the lowered heat target")
@@ -326,6 +336,7 @@ func TestDrainReconciliationRespectsHeatChangesAndPause(t *testing.T) {
 	drains.Update()
 	spawn = drains.pendingSpawns[0]
 	complete.Payload = &event.MaterializeCompletedPayload{X: spawn.targetX, Y: spawn.targetY, Type: component.SpawnTypeDrain}
+	passMaterialize(w)
 	drains.HandleEvent(complete)
 	drains.HandleEvent(complete)
 	if w.Components.Drain.CountEntities() != 1 {
@@ -337,6 +348,96 @@ func TestDrainReconciliationRespectsHeatChangesAndPause(t *testing.T) {
 	firstDying := func(c drainCacheEntry) bool { return c.entity == first && c.dying }
 	if drains.liveDrainCount() != 1 || slices.ContainsFunc(drains.drainCache, firstDying) {
 		t.Fatal("excess drains were not removed newest first")
+	}
+}
+
+// TestADrainStandsOnlyAsTheMaterializeItsSystemAskedForEnds: a cursor's drain takes its
+// style's materialize to stand, whatever else ends in that style meanwhile: a scenario's own,
+// beside it or over its cell, brings none and is no failure, and one a pause let go of, which
+// is, brings none and keeps nothing asked for since waiting. A copy opened on the run while
+// one is in flight, as a replay's is, stands it at the same tick.
+func TestADrainStandsOnlyAsTheMaterializeItsSystemAskedForEnds(t *testing.T) {
+	t.Parallel()
+	type during func(t *testing.T, b *materializeWorld, drains **DrainSystem)
+	scenarios := func(x, y int) event.GameEvent { // a scenario's own, two ticks long
+		return event.GameEvent{Type: event.EventMaterializeRequest, Domain: core.DomainPlayer,
+			Payload: &event.MaterializeRequestPayload{X: x, Y: y, Type: component.SpawnTypeDrain, DurationMs: 100}}
+	}
+	for name, tc := range map[string]struct {
+		interval time.Duration // the default tick unless named
+		off      uint64        // the ticks its system is off for, the drain queued
+		during   during        // what comes a tick into its materialize
+		failures int64
+	}{
+		"alone":                   {},
+		"alone at a finer tick":   {interval: parameter.TickIntervalMin},
+		"alone, its system off":   {off: 200},
+		"beside a scenario's own": {during: func(_ *testing.T, b *materializeWorld, _ **DrainSystem) { b.deliver(scenarios(20, 15)) }},
+		"under a scenario's own": {during: func(_ *testing.T, b *materializeWorld, drains **DrainSystem) {
+			own := (*drains).pendingSpawns[0]
+			b.deliver(scenarios(own.targetX, own.targetY))
+		}},
+		"behind one a pause let go of": {during: func(_ *testing.T, b *materializeWorld, _ **DrainSystem) {
+			b.deliver(event.GameEvent{Type: event.EventDrainPause})
+			b.deliver(event.GameEvent{Type: event.EventDrainResume})
+		}, failures: 1},
+		"in a copy opened on the run": {during: func(t *testing.T, b *materializeWorld, drains **DrainSystem) {
+			saved, err := (*drains).SaveLocal()
+			opened := ready(NewDrainSystem(b.w)).(*DrainSystem)
+			if err == nil {
+				err = opened.LoadLocal(saved)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.handlers[slices.Index(b.handlers, event.Handler(*drains))] = opened
+			*drains = opened
+		}},
+	} {
+		w := engine.NewWorld()
+		ctx, interval := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock()), cmp.Or(tc.interval, w.TickInterval())
+		ctx.SetTickInterval(interval)
+		ready(NewCursorSystem(w)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+			Payload: &event.CursorSpawnRequestPayload{X: 5, Y: 5, Control: uint8(component.ControlLocal)}})
+		w.Components.Heat.SetComponent(w.Resources.Player.Entity, component.HeatComponent{Current: 1}) // one drain's worth
+		drains := ready(NewDrainSystem(w)).(*DrainSystem)
+		b := newMaterializeWorld(w, drains)
+		w.Resources.Time.DeltaTime = interval
+		var at, asked, stood uint64 // the tick, the last its system asked for one at, and the first a drain stands at
+		asks := 0
+		step := func() {
+			at++
+			drains.Update()
+			b.tick()
+			w.Resources.Game.State.SetGameTicks(at)
+			own := slices.DeleteFunc(b.sent(event.EventMaterializeRequest, 0), func(ev event.GameEvent) bool {
+				return ev.Payload.(*event.MaterializeRequestPayload).DurationMs != 0
+			})
+			if len(own) != asks {
+				asks, asked = len(own), at
+			}
+			if stood == 0 && w.Components.Drain.CountEntities() != 0 {
+				stood = at
+			}
+		}
+		step() // which queues it
+		at += tc.off
+		w.Resources.Game.State.SetGameTicks(at)
+		for end := at + 10; asks == 0 && at < end; {
+			step()
+		}
+		if step(); tc.during != nil {
+			tc.during(t, b, &drains)
+		}
+		came, whole := at, uint64(component.MaterializeStyles[component.SpawnTypeDrain].Duration()/interval)
+		for at < came+2*whole {
+			step()
+		}
+		n, failed := w.Components.Drain.CountEntities(), drains.statSpawnFailure.Load()
+		if asks != 1+int(tc.failures) || asked > came+2 || stood != asked+whole || n != 1 || failed != tc.failures {
+			t.Errorf("%s: asked for %d time(s), last at tick %d, %d after what came, a drain stood at %d, %d of them in the end and %d failures counted; want it %d ticks on, one and %d",
+				name, asks, asked, int64(asked)-int64(came), stood, n, failed, whole, tc.failures)
+		}
 	}
 }
 

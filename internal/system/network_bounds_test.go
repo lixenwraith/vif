@@ -40,7 +40,7 @@ func boundsBatch(t *testing.T, source uint32, produced, applyTick uint64, n, pad
 			ApplyTick: applyTick,
 		})
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1,
 		Frames: frames, Source: source, ProducedTick: produced, Committed: true,
 	})
 	if err != nil {
@@ -464,7 +464,7 @@ func (c *crossedWorld) cross(t *testing.T, et event.EventType, source uint32, pa
 	t.Helper()
 	tag, local, at := tagOf(et), c.participantID(), c.localTick()+1
 	c.seq++
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1 && source != 1,
 		Frames: []event.ScheduledWireFrame{{Frame: event.WireFrame{Event: et, Domain: tag, Payload: payload, Seq: c.seq}, ApplyTick: at}}})
 	if err != nil {
 		t.Fatal(err)
@@ -647,7 +647,7 @@ func TestACrossingReachesNoBodyItsTickMakes(t *testing.T) {
 		produced, next := c.localTick()+1, c.passed().ID()+1
 		at := produced
 		hear := func(source uint32, frames ...event.ScheduledWireFrame) {
-			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: produced, Committed: source != 1, Frames: frames})
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, Run: c.localRun(), ProducedTick: produced, Committed: source != 1, Frames: frames})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -916,7 +916,7 @@ func TestAParticipantLandsNoMorePairsThanItsDrainsFuse(t *testing.T) {
 	lands := func(c *crossedWorld, source uint32, n int) [2]int64 {
 		t.Helper()
 		local, at := c.participantID(), c.localTick()+1
-		batch := event.WireBatch{Term: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1}
+		batch := event.WireBatch{Term: 1, Authority: 1, Source: source, Run: c.localRun(), ProducedTick: at, Committed: local != 1}
 		for range n {
 			c.seq++
 			batch.Frames = append(batch.Frames, event.ScheduledWireFrame{ApplyTick: at,
