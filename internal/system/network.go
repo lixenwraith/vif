@@ -874,7 +874,7 @@ func (s *NetworkSystem) localRun() uint64 {
 }
 
 // term is the authority's generation this instance follows or authors, which every batch
-// names beside its run.
+// names beside its run and that authority.
 func (s *NetworkSystem) term() uint64 {
 	if r := s.world.Resources.Network; r != nil {
 		return r.Term.Load()
@@ -1814,7 +1814,7 @@ func (s *NetworkSystem) RetainedAfter(tick uint64, fences link.CrossingFences, f
 // of it applied, which it retains as a projection needs it. An own crossing not yet sent
 // goes out in its own epoch, and a void one applies nothing. Caller MUST hold updateMutex.
 func (s *NetworkSystem) PendingAfter(tick uint64) []event.WireBatch {
-	run, term := s.localRun(), s.term()
+	run, term, authority := s.localRun(), s.term(), s.authorityParticipant()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []event.WireBatch
@@ -1827,7 +1827,7 @@ func (s *NetworkSystem) PendingAfter(tick uint64) []event.WireBatch {
 		})
 		if i < 0 {
 			i = len(out)
-			out = append(out, event.WireBatch{Run: run, Term: term, ProducedTick: produced, Source: source, Committed: true})
+			out = append(out, event.WireBatch{Run: run, Term: term, Authority: authority, ProducedTick: produced, Source: source, Committed: true})
 		}
 		out[i].Frames = append(out[i].Frames, f)
 	}
@@ -1861,11 +1861,11 @@ func (s *NetworkSystem) AuthorityStandsAt(tick uint64) bool {
 // PendingStates is PendingAfter for the owner-authored syncs committed and not yet
 // written. Caller MUST hold updateMutex.
 func (s *NetworkSystem) PendingStates(tick uint64) []event.WireBatch {
-	run, term := s.localRun(), s.term()
+	run, term, authority := s.localRun(), s.term(), s.authorityParticipant()
 	var out []event.WireBatch
 	for _, st := range s.states {
 		if st.applyTick > tick {
-			out = append(out, event.WireBatch{Source: st.source, Run: run, Term: term, Committed: true,
+			out = append(out, event.WireBatch{Source: st.source, Run: run, Term: term, Authority: authority, Committed: true,
 				Frames: []event.ScheduledWireFrame{{Frame: stateFrame(st.payload), ApplyTick: st.applyTick}}})
 		}
 	}
@@ -2229,18 +2229,18 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 	return s.barrierActive.Load()
 }
 
-// otherTerm refuses a batch made or committed under another authority's term than this
-// instance's, a host's that split off or one's this instance has left, and reports
-// whether it did. A later one's off the way up says that link's participant follows a host
-// this instance was handed no record of: it is let go here, as an index of that term is
-// (Authority.admit), which comes a cadence after the first epoch.
-func (s *NetworkSystem) otherTerm(from uint32, batch event.WireBatch) bool {
+// otherAuthority refuses a batch made or committed under another authority than this
+// instance follows, by its term or by the host that holds it, and reports whether it did.
+// Off the way up, one of a later term, or of another host of this one, says that link's
+// participant follows a host this instance does not, and will not come over to it inside the
+// term: it is let go here, as an index is (Corrections.answerManifest), a cadence sooner.
+func (s *NetworkSystem) otherAuthority(from uint32, batch event.WireBatch) bool {
 	term := s.term()
-	if batch.Term == term {
+	if batch.Term == term && batch.Authority == s.authorityParticipant() {
 		return false
 	}
 	s.statRefusedTick.Add(int64(max(1, len(batch.Frames))))
-	if batch.Term > term && s.WayUp(from) {
+	if batch.Term >= term && s.WayUp(from) {
 		s.LetGo(from)
 	}
 	return true
@@ -3288,7 +3288,8 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 		return
 	}
 	body, err := event.EncodeWireBatch(event.WireBatch{
-		Source: source, Run: s.localRun(), Term: s.term(), ProducedTick: epoch, Frames: pending, Leaf: s.leaf(),
+		Source: source, Run: s.localRun(), Term: s.term(), Authority: s.authorityParticipant(), ProducedTick: epoch,
+		Frames: pending, Leaf: s.leaf(),
 	})
 	if err != nil {
 		s.statDrop.Add(int64(len(pending)))
@@ -3315,7 +3316,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
-	if s.otherTerm(from, batch) || !s.mayBring(from, network.MsgEvent, batch) {
+	if s.otherAuthority(from, batch) || !s.mayBring(from, network.MsgEvent, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()
@@ -3600,8 +3601,8 @@ func (s *NetworkSystem) FollowThrough(id uint32) {
 }
 
 // LetGo has the link to id be no way up, the relay's or another's, dialed again or not,
-// until a record moves this run (FollowThrough): it brought a later term than this run
-// holds. Caller holds the world lock.
+// until a record moves this run (FollowThrough): its participant follows a host this run
+// does not. Caller holds the world lock.
 func (s *NetworkSystem) LetGo(id uint32) {
 	if int(id) >= 0 && int(id) < len(s.search.letGo) {
 		s.search.letGo[id] = true
@@ -4547,7 +4548,8 @@ func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 			f.ApplyTick = s.localTick() + 1
 		}
 		body, err := event.EncodeWireBatch(event.WireBatch{
-			Source: s.participantID(), Run: s.localRun(), Term: s.term(), Frames: []event.ScheduledWireFrame{f}, Leaf: s.leaf(),
+			Source: s.participantID(), Run: s.localRun(), Term: s.term(), Authority: s.authorityParticipant(),
+			Frames: []event.ScheduledWireFrame{f}, Leaf: s.leaf(),
 		})
 		if err != nil {
 			s.statDrop.Add(1)
@@ -4614,7 +4616,7 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 		s.statDrop.Add(1)
 		return
 	}
-	if s.otherTerm(from, batch) || !s.mayBring(from, network.MsgStateSync, batch) || s.otherRun(from, network.MsgStateSync, body, batch) {
+	if s.otherAuthority(from, batch) || !s.mayBring(from, network.MsgStateSync, batch) || s.otherRun(from, network.MsgStateSync, body, batch) {
 		return
 	}
 	local, authority := s.participantID(), s.authorityParticipant()

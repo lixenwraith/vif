@@ -1503,17 +1503,13 @@ in flight and taking only a completion it queued.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/event` (`WireBatch`), `internal/system/network.go`
-  (`otherTerm`, `FollowThrough`), `internal/network/authority.go` (`AuthorityReport`)
+- Affected files: `internal/network/authority.go` (`AuthorityReport`),
+  `internal/converge/authority.go` (`onReport`, `joinedLocked`)
 - Guide: [Multi-player §5.1](multi-player.md#51-succession)
 
-A correction names its author and is taken from the authority followed alone
-(`Authority.admitWritten`). A committed copy and an owner sync name the term alone: a run
-that moved to a link of its own reads those of another host of the term off the relay it
-came in by, until an epoch window passes or that relay passes on an index. A membership
-report names the term joined and not the host, so each of the two counts the other's
-members at its resume and its floor. Closes with both naming their host, a wire change;
-the first, short of that, with `FollowThrough(0)` forgetting the relay (read, not run).
+A membership report names the term joined and not the host, so each of two hosts of one
+term counts the other's members at its resume and its floor. Closes with the report naming
+its host, a wire change.
 
 ### Judge what a departure drops by its own tick where it applies
 

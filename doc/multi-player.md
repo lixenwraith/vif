@@ -776,14 +776,14 @@ link too. A departure, or a join given up, clears the record, but one named whil
 departure was still to apply is its next holder's and stays; none is made for a place
 away until its return names one. A run forgets a relay that departed as its way up too,
 since the identity may be another's next, and one that turns out to follow it (Services
-§9). An epoch and an owner sync name the authority's term they were made or committed
-under beside their run (`WireBatch.Term`), and one of another is refused
-(`NetworkSystem.otherTerm`): a host that split off is no producer here, and what a
-survivor had on its way it sends its next host again (§3.5). A link that brings a later
-term than the run was handed, the way up's epoch or a correction's artifact, is no way
-up any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's
-place ends; nor is one that brings an index another authority of the term held wrote,
-since a relay passes on only one it took itself.
+§9). An epoch and an owner sync name the authority they were made or committed under and
+its term beside their run (`WireBatch.Authority`, `WireBatch.Term`), and one of another is
+refused (`NetworkSystem.otherAuthority`): a host that split off is no producer here, under
+one term with this one's or not, and what a survivor had on its way it sends its next host
+again (§3.5). A link that brings a later term than the run was handed, or another
+authority of the term held, by the way up's epoch or a correction's artifact, is no way up
+any more (`NetworkSystem.LetGo`), until a record moves the run or that participant's place
+ends: a relay passes on only what it took itself, and follows one host a term.
 
 A relayed join — a guest's own bot on an in-process stream (`seatLink`), or a person
 at the guest's `-relay` address — is served by the guest as a coordinator would: it
@@ -924,12 +924,12 @@ over the players the record says are here (§5.2). One from an author the receiv
 away, which split off before the loss, is refused too (`HandoffRecord.Validate`). A term
 names two hosts only where the lost authority's last departure reached one of two
 candidates alone: each survivor then follows the first record it reads, and takes a
-correction from the authority it follows, not from its term's
-(`Authority.admitWritten`). That is the split-brain rule, and it needs no quorum, which
-could not serve the smallest session anyway: one survivor of a roster of two is not a
-majority of two. A survivor follows the first record that reaches it for the host it
-followed, and only that host from then on, so survivors that reach different candidates
-play on as different games, each keeping the others' places (§5.2).
+correction, an epoch and an owner sync from the authority it follows, not from its term's
+(`Authority.admitWritten`, `NetworkSystem.otherAuthority`). That is the split-brain rule,
+and it needs no quorum, which could not serve the smallest session anyway: one survivor of
+a roster of two is not a majority of two. A survivor follows the first record that reaches
+it for the host it followed, and only that host from then on, so survivors that reach
+different candidates play on as different games, each keeping the others' places (§5.2).
 
 The procedure on each survivor is:
 

@@ -83,7 +83,7 @@ func rawBatch(t *testing.T, source uint32, produced uint64, applyTicks ...uint64
 			Event: event.EventGoldJumpRequest, Domain: core.DomainPlayer, Seq: uint64(i + 1),
 		}}
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Frames: frames})
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, ProducedTick: produced, Frames: frames})
 	if err != nil {
 		t.Fatalf("encode batch: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestTheBarrierHoldsAnInputToTheTicksItCouldBeMadeAt(t *testing.T) {
 		f.Seq = uint64(i + 1)
 		frames[i] = event.ScheduledWireFrame{Frame: f, ApplyTick: 101}
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 2, ProducedTick: 99, Frames: frames})
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, ProducedTick: 99, Frames: frames})
 	if err != nil {
 		t.Fatalf("encode batch: %v", err)
 	}
@@ -290,7 +290,7 @@ func TestACommittedCopyRestartsItsHopCount(t *testing.T) {
 	port := &linkedPort{peers: []uint32{2}}
 	s := sessionSystem(t, 1, 100, port)
 	s.CarriedOn(3, 2)
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1,
 		Source: 3, ProducedTick: 100, Hops: parameter.NetworkRelayHopLimit - 1,
 		Frames: []event.ScheduledWireFrame{{ApplyTick: 104, Frame: event.WireFrame{
 			Event: event.EventGoldJumpRequest, Domain: core.DomainPlayer, Seq: 1,
@@ -446,7 +446,8 @@ func TestAnEnvelopeIsTakenOnlyOnTheLinkThatMaySayIt(t *testing.T) {
 						body = boundsBatch(t, e.source, 100, 104, 1, 0)
 					}
 				}
-				s.dispatchMessage(e.on, &link.Message{Type: kind, Payload: inRun(t, body, tc.run)})
+				body = under(t, inRun(t, body, tc.run), s.term(), s.authorityParticipant())
+				s.dispatchMessage(e.on, &link.Message{Type: kind, Payload: body})
 				return scheduledCount(s) + len(s.states) + len(s.ahead) + len(port.sent) + resumed
 			}
 			was := s.downAt[tc.refused.on]
@@ -1139,7 +1140,7 @@ func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 	if got := guest.ownLead(); got != parameter.NetworkBarrierDelayTicks {
 		t.Fatalf("lead before any copy returned = %d, want the default %d", got, parameter.NetworkBarrierDelayTicks)
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 3, ProducedTick: 88, Committed: true, Age: 4})
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 3, ProducedTick: 88, Committed: true, Age: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1153,7 +1154,7 @@ func TestAGuestStampsWithTheAgeItsEpochsCommitAt(t *testing.T) {
 		produced uint64
 		age      int64
 	}{{89, 9}, {90, 6}} {
-		body, err = event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 3, ProducedTick: c.produced, Committed: true, Age: c.age})
+		body, err = event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 3, ProducedTick: c.produced, Committed: true, Age: c.age})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1184,7 +1185,7 @@ func TestACopyOfAnEpochNotMadeYetIsRefused(t *testing.T) {
 		guest.Flush(100)
 		guest.Carry(5) // who hears a copy that is this run's
 		returned := func(produced uint64) int {
-			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 3, ProducedTick: produced, Committed: true, Age: 9})
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 3, ProducedTick: produced, Committed: true, Age: 9})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1256,7 +1257,7 @@ func seqBatch(t *testing.T, source uint32, produced, applyTick uint64, seqs ...u
 			Event: event.EventGoldJumpRequest, Domain: core.DomainPlayer, Seq: seq,
 		}}
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Frames: frames})
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, ProducedTick: produced, Frames: frames})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1298,7 +1299,7 @@ func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 	}
 	cross(100)
 	cross(101)
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 2, ProducedTick: 100, Committed: true})
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, ProducedTick: 100, Committed: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1329,7 +1330,7 @@ func TestAHandoffResendsWhatNoAuthorityCommitted(t *testing.T) {
 		t.Fatalf("the handoff left %d retained and %d scheduled own crossings, want all 3 of each",
 			len(guest.suffix), len(guest.scheduled))
 	}
-	guest.scheduleCrossings(3, numbered(t, 2, 103, 105, 0, 0))
+	guest.scheduleCrossings(3, under(t, numbered(t, 2, 103, 105, 0, 0), 1, 3))
 	for _, a := range guest.scheduled[1:] {
 		if a.committed != 105 {
 			t.Errorf("own crossing %d, resent in the epoch come back committed for 105, holds that it was for %d", a.frame.Seq, a.committed)
@@ -1395,7 +1396,7 @@ func stateBatch(t *testing.T, source uint32, seq, applyTick uint64, committed bo
 	if encErr != "" {
 		t.Fatal(encErr)
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1,
 		Source: source, Committed: committed,
 		Frames: []event.ScheduledWireFrame{{Frame: frame, ApplyTick: applyTick}},
 	})
@@ -1498,7 +1499,7 @@ func TestSyncsWaitInsideTheApplyWindowAFewASlot(t *testing.T) {
 	s := sessionSystem(t, 3, 100, &linkedPort{peers: []uint32{1}})
 	took := func(slot uint8, seq, at uint64) bool {
 		t.Helper()
-		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 4, Committed: true,
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 4, Committed: true,
 			Frames: []event.ScheduledWireFrame{{Frame: stateFrame(syncFor(7, slot, seq, 40)), ApplyTick: at}}})
 		if err != nil {
 			t.Fatal(err)
@@ -1774,7 +1775,7 @@ func TestAWorldPastAReturnLetsGoOfWhatItHolds(t *testing.T) {
 // returnOf is participant 2's departure and arrival as the authority crossed them.
 func returnOf(t *testing.T, departs, arrives uint64) []byte {
 	t.Helper()
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, ProducedTick: departs - 1, Committed: true, Frames: []event.ScheduledWireFrame{
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 1, ProducedTick: departs - 1, Committed: true, Frames: []event.ScheduledWireFrame{
 		{ApplyTick: departs, Frame: mustFrame(t, event.GameEvent{Type: event.EventParticipantDeparted, Origin: event.OriginSession, Domain: core.DomainPlayer,
 			Payload: &event.ParticipantDepartedPayload{Participant: 2, Slot: 5}}, 1)},
 		{ApplyTick: arrives, Frame: mustFrame(t, event.GameEvent{Type: event.EventParticipantJoined, Origin: event.OriginSession, Domain: core.DomainPlayer,
@@ -1790,7 +1791,7 @@ func returnOf(t *testing.T, departs, arrives uint64) []byte {
 // authority committed it for, and a crossing a sequence, each due at apply.
 func numbered(t *testing.T, source uint32, produced, committed, apply uint64, et event.EventType, seqs ...uint64) []byte {
 	t.Helper()
-	batch := event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Committed: true, Age: int64(committed) - int64(produced)}
+	batch := event.WireBatch{Term: 1, Authority: 1, Source: source, ProducedTick: produced, Committed: true, Age: int64(committed) - int64(produced)}
 	for _, seq := range seqs {
 		batch.Frames = append(batch.Frames, event.ScheduledWireFrame{ApplyTick: apply,
 			Frame: event.WireFrame{Event: et, Domain: core.DomainPlayer, Seq: seq, Payload: []byte("x")}})
@@ -1944,7 +1945,7 @@ func TestAWorldPastARosterChangeKeepsWhatTheChangeWould(t *testing.T) {
 						ev.Payload = p
 					}
 				}
-				body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: max(c.by, 1), ProducedTick: 90 + uint64(i), Committed: true,
+				body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: max(c.by, 1), ProducedTick: 90 + uint64(i), Committed: true,
 					Frames: []event.ScheduledWireFrame{{ApplyTick: c.at, Frame: mustFrame(t, ev, uint64(i+1))}}})
 				if err != nil {
 					t.Fatal(err)
@@ -2136,7 +2137,7 @@ func TestAWorldPastARunsOwnReturnLetsGoOfWhatCameBefore(t *testing.T) {
 // committedOf is one crossing of source's as its authority committed it for apply.
 func committedOf(t *testing.T, source uint32, produced, apply uint64, ev event.GameEvent) []byte {
 	t.Helper()
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Committed: true,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, ProducedTick: produced, Committed: true,
 		Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, ev, 1), ApplyTick: apply}}})
 	if err != nil {
 		t.Fatal(err)
@@ -2168,7 +2169,7 @@ func TestACrossingHeldForAReturnGoesOutAsMadeLater(t *testing.T) {
 		if sent := flush(101); len(sent) != 0 {
 			t.Fatalf("a crossing left in epoch 101, ahead of the authority's 103: %v", sent)
 		}
-		empty, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 2, ProducedTick: 101, Committed: true})
+		empty, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, ProducedTick: 101, Committed: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2724,7 +2725,7 @@ func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testin
 	if len(port.sent) != 0 || s.up() != 0 {
 		t.Fatalf("a sync's copy went on to %v or named a path, %d", sentTo(port), s.up())
 	}
-	s.scheduleCrossings(4, committed(event.WireBatch{Term: 1, ProducedTick: 100}))
+	s.scheduleCrossings(4, committed(event.WireBatch{Term: 1, Authority: 1, ProducedTick: 100}))
 	for n := uint64(102); n < 104; n++ {
 		if on, taken := tick(n); !slices.Equal(on, []uint32{2}) || taken != 3 {
 			t.Fatalf("its epoch committed on link 2 and back by 4, tick %d's went out on %v and the authority took %d, want link 2 and all 3", n, on, taken)
@@ -2777,7 +2778,7 @@ func TestAParticipantWithNoPathAdoptsTheLinkItsCommittedEpochWentOutOn(t *testin
 			tc.since(s, port)
 		}
 		for _, c := range tc.copies {
-			s.scheduleCrossings(tc.by, committed(event.WireBatch{Term: 1, ProducedTick: c.epoch}))
+			s.scheduleCrossings(tc.by, committed(event.WireBatch{Term: 1, Authority: 1, ProducedTick: c.epoch}))
 			if taken, up := s.ownCommitted.has(c.epoch, parameter.NetworkSequenceWindow), s.up(); taken != c.taken || up != c.up {
 				t.Fatalf("epochs back %s: %d's copy was taken %t and the way up is %d, want %t and %d", name, c.epoch, taken, up, c.taken, c.up)
 			}
@@ -2802,7 +2803,7 @@ func TestARunInARingOfRelaysHasNoWayUp(t *testing.T) {
 		s.refreshLink(port)
 		s.Flush(99) // the epochs number from the tick after this one
 		s.Flush(100)
-		copied, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 3, ProducedTick: 100, Committed: true})
+		copied, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 3, ProducedTick: 100, Committed: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2873,61 +2874,82 @@ func TestARunWithNoWayUpLeavesAGameItsHostLeft(t *testing.T) {
 	}
 }
 
-// inTerm is a batch made or committed under term.
-func inTerm(t *testing.T, body []byte, term uint64) []byte {
+// under is a batch made or committed by a run that follows authority under term.
+func under(t *testing.T, body []byte, term uint64, authority uint32) []byte {
 	t.Helper()
 	batch, err := event.DecodeWireBatch(body)
 	if err != nil {
 		t.Fatalf("decode batch: %v", err)
 	}
-	batch.Term = term
+	batch.Term, batch.Authority = term, authority
 	if body, err = event.EncodeWireBatch(batch); err != nil {
 		t.Fatalf("encode batch: %v", err)
 	}
 	return body
 }
 
-// TestABatchIsTakenUnderItsOwnTermAlone: an epoch or a sync made or committed under another
-// authority's term than a run follows is refused and counted, whoever's link brings it. A
-// later one's off its way up has it let that link go at once, whose participant follows a
-// host the run was handed no record of; an earlier one's, or a later one beside, does not.
-func TestABatchIsTakenUnderItsOwnTermAlone(t *testing.T) {
+// TestABatchIsTakenUnderItsOwnAuthorityAlone: a run names the authority it follows and its
+// term on every epoch and sync it sends, and takes one made or committed under those alone,
+// whoever's link brings it. One of a later term, or of another host of this one, has it let
+// go of its way up where that brought it, which follows a host the run does not; one of an
+// earlier term does not, nor one off a link beside or from behind.
+func TestABatchIsTakenUnderItsOwnAuthorityAlone(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		local, from uint32
 		term        uint64
+		by          uint32 // the host named
+		raw         bool   // made behind a relay, and not committed yet
 		taken, up   bool
 	}{
-		"off its relay":                            {local: 3, from: 2, term: 2, taken: true, up: true},
-		"off its relay, of a term it left":         {local: 3, from: 2, term: 1, up: true},
-		"off its relay, of a later term":           {local: 3, from: 2, term: 3},
-		"off a link beside, of a later term":       {local: 3, from: 4, term: 3, up: true},
-		"off a guest's link to its host":           {local: 1, from: 2, term: 2, taken: true},
-		"off a link to a host that split off":      {local: 1, from: 2, term: 3},
-		"off a guest's of the term before its own": {local: 1, from: 2, term: 1},
+		"off its relay":                               {local: 3, from: 2, term: 2, by: 1, taken: true, up: true},
+		"off its relay, of a term it left":            {local: 3, from: 2, term: 1, by: 1, up: true},
+		"off its relay, of another host of that term": {local: 3, from: 2, term: 1, by: 4, up: true},
+		"off its relay, of a later term":              {local: 3, from: 2, term: 3, by: 4},
+		"off its relay, of another host of the term":  {local: 3, from: 2, term: 2, by: 4},
+		"off a link beside, of a later term":          {local: 3, from: 4, term: 3, by: 4, up: true},
+		"off a link beside, of another host":          {local: 3, from: 4, term: 2, by: 4, up: true},
+		"from one behind it, of another host":         {local: 3, from: 4, term: 2, by: 5, raw: true, up: true},
+		"off a guest's link to its host":              {local: 1, from: 2, term: 2, by: 1, raw: true, taken: true},
+		"off a link to a host that split off":         {local: 1, from: 2, term: 3, by: 4, raw: true},
+		"off a guest's of another host of the term":   {local: 1, from: 2, term: 2, by: 4, raw: true},
+		"off a guest's of the term before its own":    {local: 1, from: 2, term: 1, by: 1, raw: true},
 	} {
-		s := sessionSystem(t, tc.local, 100, &linkedPort{peers: []uint32{2, 4}})
+		port := &linkedPort{peers: []uint32{2, 4}}
+		s := sessionSystem(t, tc.local, 100, port)
 		r := s.world.Resources.Network
 		r.Term.Store(2)
+		own, _ := s.world.Components.Cursor.GetPtr(spawnRemoteCursor(t, s.world, 0, 10, 10, tc.local))
+		own.Control = component.ControlLocal // whose sync goes out with the epoch
+		source := uint32(2)
 		if tc.local == 3 {
-			spawnRemoteCursor(t, s.world, 1, 12, 10, 4)
+			source = 4 // another participant, behind this run or its relay
 			r.Relay = 2
-			s.refreshLink(r.Port)
-		} else {
-			spawnRemoteCursor(t, s.world, 1, 12, 10, 2)
+			s.refreshLink(port)
+			s.Carry(4)
 		}
-		epoch, sync := rawBatch(t, 2, 99, 104), stateBatch(t, 2, 1, 104, false)
-		if tc.local == 3 { // another participant's, as the authority committed them
-			epoch, sync = boundsBatch(t, 4, 99, 104, 1, 0), stateBatch(t, 4, 1, 104, true)
+		spawnRemoteCursor(t, s.world, 1, 12, 10, source)
+		epoch, sync := boundsBatch(t, source, 99, 104, 1, 0), stateBatch(t, source, 1, 104, !tc.raw)
+		if tc.raw {
+			epoch = rawBatch(t, source, 99, 104)
 		}
-		s.scheduleCrossings(tc.from, inTerm(t, epoch, tc.term))
-		s.scheduleCursorState(tc.from, inTerm(t, sync, tc.term))
+		s.scheduleCrossings(tc.from, under(t, epoch, tc.term, tc.by))
+		s.scheduleCursorState(tc.from, under(t, sync, tc.term, tc.by))
 		want := map[bool]int{true: 1}[tc.taken]
 		if got, states := scheduledCount(s), len(s.states); got != want || states != want || (s.statRefusedTick.Load() == 2) == tc.taken {
 			t.Errorf("%s: %d crossings and %d syncs scheduled, %d refused; want %d of each, the rest refused", name, got, states, s.statRefusedTick.Load(), want)
 		}
 		if got := s.WayUp(2) && s.up() == 2; got != tc.up || s.search.letGo[4] {
 			t.Errorf("%s: its relay is its way up %t, the link beside let go %t; want %t and kept", name, got, s.search.letGo[4], tc.up)
+		}
+		if tc.taken != (len(port.sent) != 0) {
+			t.Errorf("%s: %d copies went on, want them only of what was taken", name, len(port.sent))
+		}
+		s.Flush(100)
+		for _, f := range port.sent {
+			if b, err := event.DecodeWireBatch(f.body); err != nil || b.Term != 2 || b.Authority != 1 {
+				t.Errorf("%s: participant %d's %#x went out under host %d of term %d (%v), want host 1 of term 2", name, b.Source, f.kind, b.Authority, b.Term, err)
+			}
 		}
 	}
 }
@@ -3044,9 +3066,9 @@ func TestAJoinerAtAHeldTickHearsWhatIsScheduledPastIt(t *testing.T) {
 		t.Fatalf("a joiner at tick 99 is sent %d syncs, want the one that waits", len(syncs))
 	}
 	for _, b := range append(syncs, host.PendingAfter(100)...) {
-		if !b.Committed || b.Term != host.term() {
-			t.Fatalf("participant %d's epoch %d goes out committed %t under term %d; want it as the session's at %d",
-				b.Source, b.ProducedTick, b.Committed, b.Term, host.term())
+		if !b.Committed || b.Term != host.term() || b.Authority != 1 {
+			t.Fatalf("participant %d's epoch %d goes out committed %t by host %d of term %d; want it as the session's, host 1 of %d",
+				b.Source, b.ProducedTick, b.Committed, b.Authority, b.Term, host.term())
 		}
 	}
 	var got []epoch
@@ -3105,7 +3127,7 @@ func TestOnlyTheAuthorityRunningPastAGuestResumesIt(t *testing.T) {
 	guest.world.Resources.Network.OnAuthorityAhead = func() { resumed++ }
 	epoch := func(source uint32, produced uint64) []byte {
 		t.Helper()
-		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, ProducedTick: produced, Committed: true})
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, ProducedTick: produced, Committed: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3130,7 +3152,7 @@ func TestAnInstallLeavesWhatNoCaptureHoldsToApply(t *testing.T) {
 	guest := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
 	epoch := func(produced uint64, frames ...event.ScheduledWireFrame) {
 		t.Helper()
-		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, ProducedTick: produced, Committed: true, Frames: frames})
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 1, ProducedTick: produced, Committed: true, Frames: frames})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3184,7 +3206,7 @@ func TestAHeaderSaysTheClockToWhoeverLostItAlone(t *testing.T) {
 	normal, twice := engine.ScaleNormal, engine.TimeScale{Num: 2, Den: 1}
 	epoch := func(produced uint64, frames ...event.ScheduledWireFrame) func(*NetworkSystem, *engine.TimeControl) {
 		return func(s *NetworkSystem, _ *engine.TimeControl) {
-			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 1, ProducedTick: produced, Committed: true, Frames: frames})
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 1, ProducedTick: produced, Committed: true, Frames: frames})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3228,7 +3250,7 @@ func TestAHeaderSaysTheClockToWhoeverLostItAlone(t *testing.T) {
 			}, at: 4},
 		{name: "a hold a new game ran past before it was entered here", h: snapshot.CaptureHeader{Run: 1, Tick: 4, Held: true, Rate: normal},
 			given: func(s *NetworkSystem, _ *engine.TimeControl) {
-				body, err := event.EncodeWireBatch(event.WireBatch{Run: 1, Term: 1, Source: 1, ProducedTick: 5, Committed: true})
+				body, err := event.EncodeWireBatch(event.WireBatch{Run: 1, Term: 1, Authority: 1, Source: 1, ProducedTick: 5, Committed: true})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -3395,7 +3417,7 @@ func forgedByAGuest(t *testing.T, forge func(*engine.World) event.GameEvent) (ap
 		t.Fatalf("encode %s: %s", event.GetEventName(ev.Type), msg)
 	}
 	f.Seq = 1
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 2, ProducedTick: 99,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, ProducedTick: 99,
 		Frames: []event.ScheduledWireFrame{{Frame: f, ApplyTick: 101}}})
 	if err != nil {
 		t.Fatalf("encode batch: %v", err)
@@ -3461,7 +3483,7 @@ func TestEveryRuleRefusesWhoMayNotAuthorIt(t *testing.T) {
 			t.Fatalf("encode %s: %s", event.GetEventName(et), msg)
 		}
 		f.Seq = tick
-		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: source, ProducedTick: tick, Committed: source != 1,
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: source, ProducedTick: tick, Committed: source != 1,
 			Frames: []event.ScheduledWireFrame{{Frame: f, ApplyTick: tick}}})
 		if err != nil {
 			t.Fatal(err)

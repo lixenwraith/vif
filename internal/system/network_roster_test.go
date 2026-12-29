@@ -537,7 +537,7 @@ func TestASupersedingRunLeavesItsPlaceToTheRunItReplaced(t *testing.T) {
 		t.Fatalf("a superseding run crossed %d artifacts, its sequence at %d", len(net.scheduled), net.crossSeq)
 	}
 	// What the run it replaced crossed, committed and returned, is no echo of its own
-	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 7, ProducedTick: 1, Committed: true,
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 7, ProducedTick: 1, Committed: true,
 		Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, move, 1), ApplyTick: net.lastApplyTick}}})
 	if err != nil {
 		t.Fatal(err)
@@ -610,11 +610,11 @@ func TestAWorldInstalledPastItsArrivalEndsASupersession(t *testing.T) {
 			}
 			frames = append(frames, event.ScheduledWireFrame{Frame: mustFrame(t, ev, uint64(i+1)), ApplyTick: 5})
 		}
-		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: cmp.Or(tc.from, 1), ProducedTick: 1, Committed: true, Frames: frames})
+		body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: cmp.Or(tc.from, 1), ProducedTick: 1, Committed: true, Frames: frames})
 		if err != nil {
 			t.Fatal(err)
 		}
-		held, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Source: 7, ProducedTick: 1, Committed: true,
+		held, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 7, ProducedTick: 1, Committed: true,
 			Frames: []event.ScheduledWireFrame{{Frame: mustFrame(t, event.GameEvent{Type: event.EventGoldJumpRequest}, 1), ApplyTick: 4}}})
 		if err != nil {
 			t.Fatal(err)

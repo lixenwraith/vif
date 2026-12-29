@@ -717,11 +717,11 @@ it from a join by; it is admitted and previewed as a join is, asks for no place,
 and its seat request is answered by `MsgStart`, after which the stream carries a
 feed's records one way and no frames
 ([Multiplayer §5.8](multi-player.md#58-watching-a-session)). An epoch or a sync is the binary envelope: a flag byte
-(committed, leaf), then source, run, term, produced tick, hops, age and frame count, and
-per frame its event as the registry's index, a flag byte holding the producer's
-domain, its sequence as a delta from the frame before, its apply tick as a delta
-from the frame before or, for the first, from the produced tick, and its payload
-behind its length; counts and ticks are uvarints, the age and the deltas varints,
+(committed, leaf), then source, run, term, the authority that holds it, produced tick,
+hops, age and frame count, and per frame its event as the registry's index, a flag byte
+holding the producer's domain, its sequence as a delta from the frame before, its apply
+tick as a delta from the frame before or, for the first, from the produced tick, and its
+payload behind its length; counts and ticks are uvarints, the age and the deltas varints,
 so an epoch's constants are a byte or two each. The payload is the table-driven
 codec's (`event/codec.go` over the field tables of `payload_gen.go`, which the
 journal writes too): a presence mask, a bit a field, then each set field in

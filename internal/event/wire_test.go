@@ -101,7 +101,7 @@ func TestAWireBatchRoundTripsItsEnvelope(t *testing.T) {
 	for _, want := range []event.WireBatch{
 		{Source: 1, ProducedTick: 100},
 		{
-			Run: 3, Term: 2, ProducedTick: 1 << 40, Source: 17, Hops: 2, Committed: true, Age: -4, Leaf: true,
+			Run: 3, Term: 2, Authority: 4, ProducedTick: 1 << 40, Source: 17, Hops: 2, Committed: true, Age: -4, Leaf: true,
 			Frames: []event.ScheduledWireFrame{
 				{Frame: event.WireFrame{Event: event.EventCursorMoveRequest, Domain: core.DomainPlayer, Payload: []byte("x = 1\n"), Seq: 9}, ApplyTick: 1<<40 + 5},
 				{Frame: event.WireFrame{Event: event.EventCombatAttackDirectRequest, Domain: core.DomainShared, Seq: 7}, ApplyTick: 1<<40 - 1},
@@ -139,7 +139,7 @@ func TestAFrameOutsideTheRegistryIsNotEncoded(t *testing.T) {
 func TestAMalformedWireBodyIsRefused(t *testing.T) {
 	event.EnsureRegistry()
 	header := func(frames uint64) []byte {
-		b := []byte{0, 1, 0, 1, 100, 0, 0} // flags, source, run, term, produced tick, hops, age
+		b := []byte{0, 1, 0, 1, 1, 100, 0, 0} // flags, source, run, term, authority, produced tick, hops, age
 		return binary.AppendUvarint(b, frames)
 	}
 	frame := func(et uint64, flags byte, payload string) []byte {
@@ -166,6 +166,7 @@ func TestAMalformedWireBodyIsRefused(t *testing.T) {
 		{"a reserved frame flag", append(header(1), frame(move, 0x80, "")...)},
 		{"a reserved batch flag", append([]byte{0x80}, whole[1:]...)},
 		{"a source past 32 bits", slices.Concat([]byte{0}, binary.AppendUvarint(nil, 1<<32+1), whole[2:])},
+		{"an authority past 32 bits", slices.Concat(whole[:4], binary.AppendUvarint(nil, 1<<32+1), whole[5:])},
 		{"a byte past the last frame", append(slices.Clone(whole), 0)},
 	} {
 		if _, err := event.DecodeWireBatch(c.body); err == nil {

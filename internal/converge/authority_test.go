@@ -1978,7 +1978,7 @@ func (p *party) crossLost(w *walker) {
 }
 
 // keep is what a run does beside its succession: it lets go of a way up whose epochs name a
-// later term than its own (NetworkSystem.otherTerm); cut off, it takes a neighbor that
+// later term than its own (NetworkSystem.otherAuthority); cut off, it takes a neighbor that
 // carries it to a host which commits its epochs, but none it let go; its epochs on a link of
 // its own give back the place that one's loss cost; and on a way up it plays in step with its
 // host and applies the departures that one crossed, each closing a link.
