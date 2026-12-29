@@ -821,7 +821,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	}
 	d := s.dueFor(p.Participant)
 	d.spawning, d.slot, d.holder, d.left = true, p.Slot, p.Holder, false
-	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
+	s.openSlot(p.Slot, s.changeTick(p.Participant))
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
 		s.departed[p.Participant], s.expiring[p.Participant], s.search.letGo[p.Participant] = false, false, false
 		s.places[p.Participant].holder, s.places[p.Participant].was, s.places[p.Participant].parted = p.Holder, 0, false
@@ -831,6 +831,13 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 		s.noteDismissal(&left)
 		s.retire(&left, s.changeTick(p.Participant))
 	}
+}
+
+// openSlot starts a slot's owner syncs over for the run an arrival at tick at gives it, whose
+// own count from one, and drops what waits of the last run's by then.
+func (s *NetworkSystem) openSlot(slot uint8, at uint64) {
+	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
+	s.states = slices.DeleteFunc(s.states, func(st pendingState) bool { return st.payload.Slot == slot && st.applyTick <= at })
 }
 
 // holderGone reports a seat's holder away, or dismissed, by Shared state alone: a seat
@@ -1309,9 +1316,9 @@ func (s *NetworkSystem) forgetLocked(gone func(uint32) bool, drop func(barrierAr
 
 // passLocked takes a roster change the world installed holds, which never applies here, as an
 // instance it applies on does: refused off anyone but the authority, a departure drops the
-// crossings of its participant and of each seat it held, and an arrival starts over the
-// windows of one that was gone, whose crossings due by then applied ahead of it. Reports the
-// own placements among what went. Caller holds s.mu.
+// crossings of its participant and of each seat it held, and an arrival starts over the slot's
+// syncs and the windows of one that was gone, whose crossings due by then applied ahead of it.
+// Reports the own placements among what went. Caller holds s.mu.
 func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 	if !s.admissibleFromSource(a.frame.Event, a.frame.Domain, nil, a.source, a.authored) {
 		return 0
@@ -1335,6 +1342,9 @@ func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 			s.places[id].back = max(s.places[id].back, a.applyTick)
 		}
 		s.places[id].holder, s.places[id].was, s.places[id].parted = p.Holder, 0, false
+		if int(p.Slot) < parameter.MaxPlayers {
+			s.openSlot(p.Slot, a.applyTick)
+		}
 	}
 	return settled
 }

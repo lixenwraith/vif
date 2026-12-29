@@ -1823,6 +1823,59 @@ func returnOf(t *testing.T, departs, arrives uint64) []byte {
 	return body
 }
 
+// TestASlotsSyncsStartOverWithTheRunAWorldIsPast: a guest that takes a world past a player's
+// departure and return, their frames ahead of it or behind, takes the owner syncs of the run
+// that came back, which count from one, and passes them down, and writes none of the last
+// run's that waited here over that world.
+func TestASlotsSyncsStartOverWithTheRunAWorldIsPast(t *testing.T) {
+	t.Parallel()
+	for _, behind := range []bool{false, true} {
+		port := &linkedPort{peers: []uint32{1, 5}}
+		s := sessionSystem(t, 3, 100, port)
+		s.Carry(5)
+		cursor := spawnRemoteCursor(t, s.world, 5, 10, 10, 2)
+		s.AdoptSnapshot(100, 1, nil)
+		sync := func(seq, at uint64, energy int64) {
+			body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 2, Committed: true,
+				Frames: []event.ScheduledWireFrame{{Frame: stateFrame(syncFor(cursor, 5, seq, energy)), ApplyTick: at}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.scheduleCursorState(1, body)
+		}
+		holds := func(tick uint64, want int64) {
+			t.Helper()
+			s.applyDue(tick)
+			for _, ev := range slices.Clone(s.world.Resources.Event.Queue.Consume()) {
+				s.HandleEvent(ev)
+			}
+			s.world.Resources.Game.State.SetGameTicks(tick)
+			if c, _ := s.world.Components.Energy.GetComponent(cursor); c.Current != want {
+				t.Fatalf("the frames behind the world %t, at tick %d the cursor holds %d energy, want %d", behind, tick, c.Current, want)
+			}
+		}
+		sync(50, 101, 40)
+		holds(101, 40)
+		sync(51, 105, 41)
+		if !behind {
+			s.scheduleCrossings(1, returnOf(t, 110, 120))
+		}
+		s.world.Resources.Game.State.SetGameTicks(130)
+		s.world.Components.Energy.SetComponent(cursor, component.EnergyComponent{Current: 7}) // as the world installed has it
+		s.AdoptSnapshot(130, 1, nil)
+		if behind {
+			s.scheduleCrossings(1, returnOf(t, 110, 120))
+		}
+		holds(131, 7)
+		port.sent = nil
+		sync(1, 132, 63)
+		holds(132, 63)
+		if len(port.sent) != 1 {
+			t.Fatalf("the frames behind the world %t, %d of the new run's syncs went down, want one", behind, len(port.sent))
+		}
+	}
+}
+
 // numbered is one committed epoch of source's: the epoch it numbered it, the tick its
 // authority committed it for, and a crossing a sequence, each due at apply.
 func numbered(t *testing.T, source uint32, produced, committed, apply uint64, et event.EventType, seqs ...uint64) []byte {
