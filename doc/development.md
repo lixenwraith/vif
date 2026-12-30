@@ -1345,6 +1345,15 @@ which the scratch `vif.toml`'s `[presentation] cell` reads back; `xdotool window
 resizes it, and the run's size is its log's `init completed` line
 (`-l=<dir> -lv debug`).
 
+The Wayland window runs under `sway` with no screen: `WLR_BACKENDS=headless
+WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c <file>` with `XDG_RUNTIME_DIR` a
+directory of its own and `output HEADLESS-1 mode 1920x1080@60Hz scale 1.25` in the
+file. vif takes that directory and `WAYLAND_DISPLAY=wayland-1`; with sway's `DISPLAY`
+and `TERMINAL_WINDOW=x11` beside them it is the XWayland window on the same screen.
+`grim` shoots the screen, `swaymsg output HEADLESS-1 scale 2` moves it to another
+scale, and `wtype -s 500 -M ctrl -k equal -m ctrl` types, the wait first since a key
+sent as the keyboard is made is lost.
+
 ### Real keys
 
 - Xvfb, Alacritty and xdotool install in an Ubuntu container for real key and mouse

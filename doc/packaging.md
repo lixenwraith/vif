@@ -144,8 +144,8 @@ Target `vif` (release) with `vif-git` optional.
 
 1. `depends=('glibc')`: the binary links libc to load the desktop window's
    libraries at run time (a `vif_nogui` build is static). `makedepends=('go')`.
-   `optdepends` for the window, `libx11` and `libglvnd` with a Mesa or vendor
-   driver; `libpulse` for the game's own stream on `pulseaudio` or
+   `optdepends` for the window, `wayland` and `libxkbcommon` on Wayland, `libx11` on
+   X11, and `libglvnd` with a Mesa or vendor driver; `libpulse` for the game's own stream on `pulseaudio` or
    `pipewire-pulse` (a machine with neither plays to the card itself); and for the
    players the engine probes, in its order: `libpulse` for `pacat`,
    `pipewire-audio` for `pw-cat`, `alsa-utils` for `aplay`, `sox` for `play`,
@@ -361,6 +361,13 @@ speakers, that stream or, with no server, the card itself, which needs nothing
 of the runtime's; the players found by name, `pw-cat` alone there, are the
 engine's last resort on every build. A Steam Deck and the Steam client's overlay
 are checked by hand.
+
+The runtime holds the Wayland window's libraries too (4.0.20261110:
+`libwayland-client.so.0` 1.23.1, `libwayland-egl.so.1`, `libwayland-cursor.so.0` and
+`libxkbcommon.so.0`), so a launch that is handed the desktop's `WAYLAND_DISPLAY` opens
+that window ([Build profiles §8](multi-platform.md#8-adding-another-renderer-or-android-host)).
+That launch and the overlay over it are not checked;
+`TERMINAL_WINDOW=x11 %command%` in Launch Options has the X11 window.
 
 ### Upload
 
