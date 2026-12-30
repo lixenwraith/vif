@@ -93,11 +93,11 @@ func helpSections(logDir, journalDir, musicDir string) []flagSection {
 		title: "Presentation and audio",
 		lines: []flagLine{
 			{names: []string{"color"}, arg: "auto|256|true", hint: "Color depth; auto detects the terminal"},
-			{names: []string{"g", "gui"}, arg: "[=false]", hint: "Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml's [presentation] window = \"window\" asks for it, \"auto\" is the build's own (a vif-gui build's window), and -g=false turns it off"},
+			{names: []string{"g", "gui"}, arg: "[=false]", hint: "Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml's [presentation] window = \"window\" asks for it, \"auto\" is the build's own (a vif-gui build's window), and -g=false turns it off. On Linux and FreeBSD it is a Wayland window where a Wayland desktop runs and an X11 one elsewhere, or the one the variable TERMINAL_WINDOW names, wayland or x11"},
 			{names: []string{"cli"}, hint: "Play in the terminal whatever vif.toml's [presentation] or a vif-gui build says; wins over -g"},
 			{names: []string{"maximized"}, arg: "[=false]", hint: "Open the desktop window maximized; vif.toml's [presentation] maximized is the default, and a terminal run ignores it"},
 			{names: []string{"fullscreen"}, arg: "[=false]", hint: "Open the desktop window full screen; vif.toml's [presentation] fullscreen is the default, and a terminal run ignores it"},
-			{names: []string{"scale"}, arg: "<n>", hint: "Draw the desktop window's font n times its pixels, for a HiDPI screen; with -g (default 1). Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal's own keys zoom a terminal, and Ctrl-0 puts its font back"},
+			{names: []string{"scale"}, arg: "<n>", hint: "Draw the desktop window's font n times its size, for a HiDPI screen on X11; with -g (default 1). On Wayland and Windows the window has the screen's own scale and n multiplies it, so a HiDPI screen needs none there. Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal's own keys zoom a terminal, and Ctrl-0 puts its font back"},
 			{names: []string{"mute"}, arg: "[=false]", hint: "Start muted, or with sound as -mute=false; unset, vif.toml's [play] channels stand, sound on by default"},
 			{names: []string{"ab", "audio-backend"}, arg: "<name>", hint: "Play through one output alone: pulse, alsa or wasapi, a player such as pw-cat, null, or wav:path"},
 		},

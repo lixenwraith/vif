@@ -310,11 +310,11 @@ last line.
 ### Presentation and audio
 
 - `-color auto|256|true`: Color depth; auto detects the terminal
-- `-g, -gui[=false]`: Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml's [presentation] window = "window" asks for it, "auto" is the build's own (a vif-gui build's window), and -g=false turns it off
+- `-g, -gui[=false]`: Open the game in a desktop window (Linux, FreeBSD, Windows) instead of the terminal; vif.toml's [presentation] window = "window" asks for it, "auto" is the build's own (a vif-gui build's window), and -g=false turns it off. On Linux and FreeBSD it is a Wayland window where a Wayland desktop runs and an X11 one elsewhere, or the one the variable TERMINAL_WINDOW names, wayland or x11
 - `-cli`: Play in the terminal whatever vif.toml's [presentation] or a vif-gui build says; wins over -g
 - `-maximized[=false]`: Open the desktop window maximized; vif.toml's [presentation] maximized is the default, and a terminal run ignores it
 - `-fullscreen[=false]`: Open the desktop window full screen; vif.toml's [presentation] fullscreen is the default, and a terminal run ignores it
-- `-scale <n>`: Draw the desktop window's font n times its pixels, for a HiDPI screen; with -g (default 1). Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal's own keys zoom a terminal, and Ctrl-0 puts its font back
+- `-scale <n>`: Draw the desktop window's font n times its size, for a HiDPI screen on X11; with -g (default 1). On Wayland and Windows the window has the screen's own scale and n multiplies it, so a HiDPI screen needs none there. Ctrl with = or -, or with the wheel, zooms the window from there, as a terminal's own keys zoom a terminal, and Ctrl-0 puts its font back
 - `-mute[=false]`: Start muted, or with sound as -mute=false; unset, vif.toml's [play] channels stand, sound on by default
 - `-ab, -audio-backend <name>`: Play through one output alone: pulse, alsa or wasapi, a player such as pw-cat, null, or wav:path
 
