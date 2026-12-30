@@ -2,6 +2,7 @@ package system
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -194,8 +195,8 @@ func TestParticleProtectionAndTerminalGlyphRules(t *testing.T) {
 
 	red := w.CreateEntity(core.DomainPlayer)
 	w.Components.Glyph.SetComponent(red, component.GlyphComponent{Rune: 'r', Type: component.GlyphRed, Level: component.GlyphNormal})
-	if destroy := particles.applyBlossomToCharacter(blossomState, red); !destroy {
-		t.Fatal("unprotected red glyph did not consume blossom")
+	if destroy := particles.processBlossomTargets(blossomState, 0, []core.Entity{red}); !destroy || !slices.Contains(particles.deathBuf, red) {
+		t.Fatal("unprotected red glyph did not consume blossom and die with it")
 	}
 
 	darkRed := w.CreateEntity(core.DomainPlayer)
