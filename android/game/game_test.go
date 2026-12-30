@@ -22,7 +22,7 @@ import (
 // frames are encoded for, a smaller size's too, and then nothing until a zoom
 // comes to another.
 func TestARunsFirstAskHandsTheDrawerItsTexture(t *testing.T) {
-	v := newView(false, 1, 0) // 12 px cells, the font's smallest
+	v := newView(false, 1, 0) // 12 px cells
 	got := v.AtlasChanged()
 	if !bytes.Equal(got, v.Atlas()) || bytes.Equal(got, Atlas()) || v.AtlasChanged() != nil {
 		t.Fatalf("the first ask handed %d bytes, the run's texture being %d and the app's %d", len(got), len(v.Atlas()), len(Atlas()))
@@ -35,7 +35,7 @@ func TestARunsFirstAskHandsTheDrawerItsTexture(t *testing.T) {
 // nothing behind it.
 func TestAFacedProbesFramesBringTheirSlots(t *testing.T) {
 	word := func(b []byte, i int) int { return int(int32(binary.LittleEndian.Uint32(b[4*i:]))) }
-	for _, height := range []int32{12, 14, 16, 18, 24, 32} {
+	for _, height := range []int32{8, 10, 12, 14, 16, 18, 24, 32} {
 		p := NewProbe(16, height, true)
 		texture := p.Atlas()
 		w, h, slots := word(texture, 0), word(texture, 1), word(texture, 2)

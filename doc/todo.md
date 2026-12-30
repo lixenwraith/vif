@@ -2603,11 +2603,12 @@ of it at a size not drawn before and 0.12 at one that was, on a VM.
 Frames now bring the font's own glyphs as they first name them, and
 `CellDrawer.OnCanvas.take` makes the mask anew, copying all of it, each time its slots
 grow. The drawer has not run on a device with glyphs whose edges are in shades, and
-`CellDrawerTest` has not run at the sizes 14, 18 and 32 it now takes.
+`CellDrawerTest` has not run at the sizes 14, 18 and 32 it now takes, nor does it take
+8 and 10, which a pinch reaches since terminal v0.49.0.
 
-Closes with `CellDrawerTest` passing on a device, a pinch's longest frame read at a new
-size and at one come back to, and, where that shows, the mask grown by doubling and the
-last sizes' drawers kept.
+Closes with `CellDrawerTest` passing on a device, 8 and 10 among its sizes, a pinch's
+longest frame read at a new size and at one come back to, and, where that shows, the
+mask grown by doubling and the last sizes' drawers kept.
 
 ### Turn an omen's countdown yellow on a console of eight backgrounds
 
@@ -2902,7 +2903,7 @@ The framebuffer console shows a bright background under SGR 5, which vgacon blin
 A zoom, a rotation and a resume repaint every cell, a rectangle and a glyph each
 through a software canvas, and the frame's time follows the cells: on a Pixel 8
 Pro (2026-11-20) 67 to 70 ms for 7,800 cells at 9.5 dp, 77 to 90 ms for about
-13,000 at 7 dp and 146 to 164 ms for 29,000 at the 5 dp floor, 5 to 9 µs a cell,
+13,000 at 7 dp and 146 to 164 ms for 29,000 at 5, the floor being 4: 5 to 9 µs a cell,
 where an idle frame's mean is 9 to 14 ms. Go's share is the encoding, 0.3 ms for
 112x124 cells on amd64. Profile one on a device before choosing: a whole frame
 composed straight into the picture's pixels, or a GLES drawer taking the same

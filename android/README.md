@@ -144,7 +144,7 @@ above the keyboard stands for it; a bar drawn under 48 dp, Android's touch targe
 takes taps and the menu's hold on the view's bottom 48 dp, a finger held there
 wobbling as it may) and each finger straying up to Android's double tap slop; a second finger landing with the first lets its press go, one
 joining a finger held or dragging being play; a pinch zooms the cell from 4 to 40 dp, the browser's range
-too, never under the font's smallest cell, 6x12 pixels, the grid refitting as it does on a
+too, never under the font's smallest cell, 4x8 pixels, the grid refitting as it does on a
 rotation (a `crop_on_resize` map crops to it) and the cell kept in `vif.toml`'s
 `[presentation] cell` for the next run; two taps near each other within
 `MouseDoubleClickWindow` fire special; with mouse input disabled a press on the

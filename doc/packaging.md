@@ -416,8 +416,8 @@ Set by hand, and nothing in the repository reads them:
   - Start: F10, the settings menu; a button for Steam's on-screen keyboard.
 
   Under gamescope the touchscreen is the mouse.
-- **Steam Deck.** Gamescope runs the window through Xwayland, and its smallest
-  cell is 12 pixels tall where Valve asks for 9 at 1280x800. The aim is
+- **Steam Deck.** Gamescope runs the window through Xwayland, whose cell opens 24
+  pixels tall and zooms down to 8, where Valve asks for 9 at 1280x800. The aim is
   Playable, which opening the on-screen keyboard by hand still is; Verified
   wants the default controls to reach everything, the Deck's glyphs in help and
   prompts and the SDK's text entry

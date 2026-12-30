@@ -660,11 +660,11 @@ The window and Android draw cells with Hack 3.003, and DejaVu Sans Mono 2.37 for
 runes Hack lacks, kept as outlines since terminal v0.43.0 (`atlas.Hack()` of
 `terminal/atlas`, drawn by `terminal/glyph`) and drawn for each cell's own size,
 strokes on whole pixels and edges in shades: a cell is whole pixels, twice as tall
-as wide, from 6x12 up, so a zoom out stops there and shows whole glyphs. A rune
-neither font has is ▯. A browser's page draws the same glyphs at the pixels its
-cell takes (`PageConfig.Face`), and what they lack with Hack's web font inside
-`vif.wasm` (`atlas.HackWeb()`) and a font of the player's own system. The
-fonts' licenses ship as `LICENSE.font`
+as wide, from 4x8 up (6x12 before terminal v0.49.0), so a zoom out stops there and
+shows whole glyphs. A rune neither font has is ▯. A browser's page draws the same
+glyphs at the pixels its cell takes (`PageConfig.Face`), and what they lack with
+Hack's web font inside `vif.wasm` (`atlas.HackWeb()`) and a font of the player's own
+system. The fonts' licenses ship as `LICENSE.font`
 ([Packaging §1](packaging.md#1-shared-guidelines)).
 
 The desktop window is one such host: `cmd/vif/gui.go`, in every Linux, FreeBSD and
@@ -894,9 +894,10 @@ The view's grid (`terminal/android`'s `View`, which `android/game` binds) is the
 cells its pixels hold at a cell 12 dp tall (`android.DefaultCell`: 16x32 pixels on
 a 420 dpi phone, aspect 0.5), which a pinch zooms when its fingers lift: from
 `parameter.CellLeast` to `CellMost` (4 to 40 dp, the page's range too) in
-`CellStep` steps, never under the font's smallest cell (5 dp on that phone), and the
-run keeps it in `vif.toml`'s `[presentation] cell` as it keeps `[play]`
-(`SettingsStore.SetCell`), so the next run opens at it. A Java render thread takes the
+`CellStep` steps, never under the font's smallest cell, which only a screen under
+2 pixels to a dp meets before `CellLeast`, and the run keeps it in `vif.toml`'s
+`[presentation] cell` as it keeps `[play]` (`SettingsStore.SetCell`), so the next run
+opens at it. A Java render thread takes the
 newest frame at each vsync as the cells changed since the one it holds
 (`terminal.Frames`), and while the activity is paused stops asking once it has
 painted the last one flushed (`GameView.away`). `CellDrawer.OnCanvas` paints a
