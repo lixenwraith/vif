@@ -282,7 +282,9 @@ auto-fire changes the run alone; a command or row setting one of those after the
 writes it, even to the value it holds. One save goroutine writes off the frame
 loop: a store another writer holds is waited out, and a file replaced as it was
 written is read and written again (config's `Update`); a failure is said once,
-what it held written with the next change or at the run's end. A quit, a signal, a restart or the player
+naming the line of a value the file was given meanwhile that this build refuses
+(`play.max_fps, line 12: ...`), what it held written with the next change or at the
+run's end. A quit, a signal, a restart or the player
 leaving (Android hidden) sets the last change, written within the lock wait (1 s),
 a restart's failure said on the next run's status line. A replay's viewer keeps its
 settings as a player does, its `[play]` changes and zoom written back, and `-k`,

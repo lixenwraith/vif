@@ -660,11 +660,11 @@ The window and Android draw cells with Hack 3.003, and DejaVu Sans Mono 2.37 for
 runes Hack lacks, kept as outlines since terminal v0.43.0 (`atlas.Hack()` of
 `terminal/atlas`, drawn by `terminal/glyph`) and drawn for each cell's own size,
 strokes on whole pixels and edges in shades: a cell is whole pixels, twice as tall
-as wide, from 6x12 up, so a zoom out stops there and shows whole glyphs. A rune
-neither font has is ▯. A browser's page draws the same glyphs at the pixels its
-cell takes (`PageConfig.Face`), and what they lack with Hack's web font inside
-`vif.wasm` (`atlas.HackWeb()`) and a font of the player's own system. The
-fonts' licenses ship as `LICENSE.font`
+as wide, from 4x8 up (6x12 before terminal v0.49.0), so a zoom out stops there and
+shows whole glyphs. A rune neither font has is ▯. A browser's page draws the same
+glyphs at the pixels its cell takes (`PageConfig.Face`), and what they lack with
+Hack's web font inside `vif.wasm` (`atlas.HackWeb()`) and a font of the player's own
+system. The fonts' licenses ship as `LICENSE.font`
 ([Packaging §1](packaging.md#1-shared-guidelines)).
 
 The desktop window is one such host: `cmd/vif/gui.go`, in every Linux, FreeBSD and
@@ -673,30 +673,59 @@ module nested in terminal's repository, when `-g` asks for it, as `vif.toml`'s
 `[presentation] window = "window"` does and `"auto"` does in a `vif_gui` build;
 `"terminal"` and `-cli` refuse it. It opens
 holding the grid `-size` names, 120x40 with none, or maximized or full screen on
-`-maximized` or `-fullscreen`, and `window.Open` returns once the window manager
-has placed it, a second at most, so a run starts at the grid on screen, as a
-page's does ([Runtime §1](runtime.md#1-process-modes)); a window placed later is
-followed as any resize. It draws each frame with `glyph.Raster`, uploaded as one
-GLES 2 texture, and posts keys and the pointer as the events a terminal reports,
-each key's release too once a run asks (`terminal.HostKeys`, which the page and
-Android share): a server without XKB's detectable autorepeat reports presses
-alone, and focus leaving ends every hold. `-scale n` is the window's pixels to a
-dp, of which the font's own cell is 24 tall, for a HiDPI screen. Ctrl with `=` or
-`+` zooms the
-cell in, with `-` out and with `0` back to the font's own, the keypad's keys too,
-and so does Ctrl and the wheel, as the page's: chords a terminal emulator and a
-browser keep for their own zoom, so no game key is bound to them. A step is the
-page's wheel notch within Android's range (`glyph.Zoom`, `-scale` the density),
+`-maximized` or `-fullscreen`, and `window.Open` returns once the window manager or
+the compositor has placed it, a second at most, so a run starts at the grid on
+screen, as a page's does ([Runtime §1](runtime.md#1-process-modes)); a window placed
+later is followed as any resize. A GPU draws the cells from a mask of their glyphs
+(EGL with GLES 2 or desktop OpenGL); with none `glyph.Raster` does, the same pixels.
+It posts keys and the pointer as the events a terminal reports, each key's release
+too once a run asks (`terminal.HostKeys`, which the page and Android share): an X
+server without XKB's detectable autorepeat reports presses alone, and focus leaving
+ends every hold. `-scale n` is the window's pixels to a
+dp, of which the font's own cell is 24 tall, for a HiDPI screen on X11, which tells
+the window no scale; on Wayland and Windows it multiplies the screen's own. Ctrl with
+`=` or `+` zooms the cell in, with `-` out and with `0` back to the font's own, the
+keypad's keys too, and so does Ctrl and the wheel, as the page's: chords a terminal
+emulator and a browser keep for their own zoom, so no game key is bound to them. A
+step is the page's wheel notch within Android's range (`glyph.Zoom`, at `Window.Density`),
 never under the font's smallest cell, each size drawn for itself and none
 stretched; the grid follows as a resize, and the run keeps the cell in
-`[presentation] cell` and opens at it. The window's libraries (`libX11.so.6`,
-`libEGL.so.1`, and `libGLESv2.so.2` or, where that does not load, desktop
-OpenGL's `libOpenGL.so.0` or `libGL.so.1`) are opened with purego, so the binary
-builds with `CGO_ENABLED=0`; on FreeBSD purego needs its `fakecgo` built as std,
-which the Makefile's release targets pass (`GUI_GCFLAGS`). It runs on Wayland
-through XWayland. purego's `fakecgo` links the binary to the system libc, so a
-Linux client binary needs glibc and runs neither on musl nor under Termux;
-`vif_nogui` and `vif_headless` binaries stay static.
+`[presentation] cell` and opens at it. The window's libraries (`libEGL.so.1`, and
+`libGLESv2.so.2` or, where that does not load, desktop OpenGL's `libOpenGL.so.0` or
+`libGL.so.1`; on X11 `libX11.so.6`; on Wayland `libwayland-client.so.0`, 1.20 or
+later, `libxkbcommon.so.0`, `libwayland-egl.so.1` for a GPU, and
+`libwayland-cursor.so.0` where the compositor has no pointer shapes) are opened with
+purego, so the binary builds with `CGO_ENABLED=0`; on FreeBSD purego needs its
+`fakecgo` built as std, which the Makefile's release targets pass (`GUI_GCFLAGS`).
+purego's `fakecgo` links the binary to the system libc, so a Linux client binary
+needs glibc and runs neither on musl nor under Termux; `vif_nogui` and
+`vif_headless` binaries stay static.
+
+Under Linux and FreeBSD the window is a Wayland one where `WAYLAND_DISPLAY` names a
+compositor that has what it needs and its libraries load, and X11's elsewhere
+(`window.Open`, terminal's `doc/window.md`); vif asks for neither. A player names one
+in the variable `TERMINAL_WINDOW`, `x11` or `wayland`, and no other is tried then:
+`TERMINAL_WINDOW=x11 vif -g` plays through XWayland. A flag, a setting, a key and the
+zoom work the same on both. On Wayland:
+
+- The cells are the screen's own pixels at any scale, where XWayland's are stretched
+  by it and soft. A cell is as large as the stretched one, to a pixel, so a player who
+  passes no `-scale` has the size they had, and a zoom kept in `[presentation] cell`
+  opens the same size on either.
+- `-scale` multiplies the screen's scale. A player who passed `-scale 2` because their
+  desktop leaves X11 windows unscaled on a HiDPI screen drops it, or the font is
+  twice the size; one who zoomed in for that instead zooms back out, or Ctrl-0.
+- A window that comes to a screen of another scale keeps its size and its zoom, and
+  the grid follows as a resize; the setting stays as it was.
+- Where the compositor draws no title bar, as GNOME, the window draws its own above
+  the grid, none in full screen.
+- Out of sight, on another workspace or minimized, it is shown no frame: the game goes
+  on and drawing waits until it is back (`App.terminalTaking`), as in a hidden tab of
+  a terminal.
+- A finger or a pen on a touch screen does nothing yet, where XWayland has it press as
+  a mouse: `TERMINAL_WINDOW=x11` plays with one.
+- What an input method is composing shows at the window's top left, since vif places
+  no text cursor, where on X11 it shows in a window of the method's own.
 
 A native build has speakers of its own (`cmd/vif/speakers.go`), which a run that
 presents, in the terminal or the window, tries before the engine finds a player
@@ -894,9 +923,10 @@ The view's grid (`terminal/android`'s `View`, which `android/game` binds) is the
 cells its pixels hold at a cell 12 dp tall (`android.DefaultCell`: 16x32 pixels on
 a 420 dpi phone, aspect 0.5), which a pinch zooms when its fingers lift: from
 `parameter.CellLeast` to `CellMost` (4 to 40 dp, the page's range too) in
-`CellStep` steps, never under the font's smallest cell (5 dp on that phone), and the
-run keeps it in `vif.toml`'s `[presentation] cell` as it keeps `[play]`
-(`SettingsStore.SetCell`), so the next run opens at it. A Java render thread takes the
+`CellStep` steps, never under the font's smallest cell, which only a screen under
+2 pixels to a dp meets before `CellLeast`, and the run keeps it in `vif.toml`'s
+`[presentation] cell` as it keeps `[play]` (`SettingsStore.SetCell`), so the next run
+opens at it. A Java render thread takes the
 newest frame at each vsync as the cells changed since the one it holds
 (`terminal.Frames`), and while the activity is paused stops asking once it has
 painted the last one flushed (`GameView.away`). `CellDrawer.OnCanvas` paints a

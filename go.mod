@@ -8,13 +8,13 @@ require (
 	github.com/lixenwraith/audio v0.71.0
 	github.com/lixenwraith/auth v0.11.0
 	github.com/lixenwraith/color v0.3.0
-	github.com/lixenwraith/config v0.8.1
+	github.com/lixenwraith/config v0.10.1
 	github.com/lixenwraith/genetic v0.4.1
 	github.com/lixenwraith/log v0.6.0
 	github.com/lixenwraith/qr v0.3.1
-	github.com/lixenwraith/terminal v0.43.0
-	github.com/lixenwraith/terminal/window v0.43.0
-	github.com/lixenwraith/toml v0.13.0
+	github.com/lixenwraith/terminal v0.49.0
+	github.com/lixenwraith/terminal/window v0.49.0
+	github.com/lixenwraith/toml v0.17.0
 	github.com/lixenwraith/vmath v0.7.0
 	golang.org/x/sys v0.51.0
 )

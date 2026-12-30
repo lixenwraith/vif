@@ -66,9 +66,8 @@ whose flags, files and formats may change without notice.
 <!-- if steam -->
 Steam starts the game full screen, in a window of its own. What you type under
 Properties, Launch Options is added to its command line: `-fullscreen=false` opens
-a plain window, `-scale 2` doubles its font for a HiDPI screen, and `-s td` starts
-the tower defense map. Ctrl with `=` or `-`, or with the wheel, zooms, and Ctrl-0
-puts its font back.
+a plain window, `-scale 2` doubles its font, and `-s td` starts the tower defense
+map. Ctrl with `=` or `-`, or with the wheel, zooms, and Ctrl-0 puts its font back.
 
 `F1` (or `:help`) lists the keys, `Ctrl-G` or `F10` (or `:g`) opens the settings
 menu, and `:q` quits.
@@ -121,12 +120,18 @@ musl (Alpine) or under Termux, build the terminal alone from the source with
 
 <!-- end -->
 <!-- if client -->
-`./vif -g` opens a desktop window instead of playing in the terminal, on X11 or on
-Wayland through XWayland. It loads `libX11.so.6`, `libEGL.so.1` and
-`libGLESv2.so.2` when it opens, or desktop OpenGL (`libOpenGL.so.0`, else
-`libGL.so.1`) where GLES 2 is not installed, and `-scale 2` doubles its font for
-a HiDPI screen. Ctrl with `=` or `-`, or with the wheel, zooms it, and Ctrl-0
-puts its font back.
+`./vif -g` opens a desktop window instead of playing in the terminal: a Wayland
+window where a Wayland desktop runs, else an X11 one. `TERMINAL_WINDOW=x11` before
+it has the X11 window on a Wayland desktop too, through XWayland. When it opens it
+loads `libwayland-client.so.0` (1.20 or later) and `libxkbcommon.so.0` on Wayland,
+or `libX11.so.6` on X11 and where those are missing; and for a GPU to draw it
+`libEGL.so.1`, with `libwayland-egl.so.1` on Wayland, and `libGLESv2.so.2`, or
+desktop OpenGL (`libOpenGL.so.0`, else `libGL.so.1`) where GLES 2 is not installed.
+
+On Wayland the window has the screen's own scale. On X11 `-scale 2` doubles its font
+for a HiDPI screen; on Wayland it doubles what the scale already gave, so leave it
+out there. Ctrl with `=` or `-`, or with the wheel, zooms the window, and Ctrl-0 puts
+its font back.
 
 <!-- end -->
 <!-- if web -->
