@@ -172,7 +172,7 @@ columns) drops decay from the top edge or raises blossom from the bottom. Decay
 lowers the level of each Player-domain glyph it enters; a dark blue glyph becomes
 bright green, a dark green one bright red, and a dark red one flashes away; it also
 destroys nuggets. Blossom raises a glyph's level up to bright and is spent on a red
-glyph. A decay and a blossom that meet annihilate. Both respect
+glyph, which flashes away. A decay and a blossom that meet annihilate. Both respect
 `ProtectFromParticle`, die on walls that block particles and on bounds, and have no
 lifetime. In truecolor each leaves a trail that touches nothing ([Rendering
 §7](rendering.md#7-layer-inventory)). Every decay particle orbits the nearest Kraken

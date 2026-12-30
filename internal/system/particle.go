@@ -726,7 +726,7 @@ func (s *ParticleSystem) updateBehavior(behavior component.ParticleBehavior) {
 	case component.ParticleDust:
 		s.dustBuffers.Observe(bufDustImpulses, len(s.impulses))
 		s.applyDrainImpulses()
-	case component.ParticleDecay:
+	case component.ParticleDecay, component.ParticleBlossom:
 		if len(s.deathBuf) > 0 {
 			event.EmitDeath(s.world.Resources.Event.Queue, component.DeathFlash, s.deathBuf...)
 		}
@@ -1013,6 +1013,7 @@ func (s *ParticleSystem) processBlossomTargets(state *particleBehaviorState, par
 		destroy := s.applyBlossomToCharacter(state, target)
 		state.hitThisFrame[target] = true
 		if destroy {
+			s.deathBuf = append(s.deathBuf, target)
 			return true
 		}
 	}
