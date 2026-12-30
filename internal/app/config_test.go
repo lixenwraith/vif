@@ -746,7 +746,7 @@ func TestAPlayersChangeIsWrittenOnceTheStoreTakesIt(t *testing.T) {
 				}
 			}
 			if lead := "Settings not saved: " + file + ": "; len(said) != 2 || !strings.HasPrefix(said[0], lead) ||
-				strings.Count(said[0], file) != 1 || said[1] != lead+"play.hud: takes true or false" {
+				strings.Count(said[0], file) != 1 || said[1] != lead+"play.hud, line 2: takes true or false" {
 				t.Fatalf("said %q; want two lines, each naming the file once, then why", said)
 			}
 		}, "[play]\ncamera_edge = 25\nmax_fps = 24\ntakeover = true\n"},
