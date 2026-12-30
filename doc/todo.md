@@ -2721,21 +2721,14 @@ The options not taken, each with what would reopen it:
   later key's explanation with it; a copy keeps its old block until the player
   edits it.
 
-### Drop a settings file's keys in one read
+### Set many tables of an array in one read
 
 - Priority: P3
 - Status: backlog
-- Affected files: `lixenwraith/toml` (`Document.Delete`, `Document.Set`),
-  `lixenwraith/config` (the edit budget), `internal/input/keyconfig.go`
-  (`UpgradeKeymap`)
-- Each `Delete` reads the document again, so an upgrade dropping n keys costs n
-  reads. config charges each such read to its edit budget, so a `vif.toml` with
-  some 1,900 unknown keys in one table is read as it stands, never written back,
-  its start saying so; a keymap holding 3000 takes seconds to start. A `Delete` of
-  many keys in one edit makes it one read. No file vif writes comes near; one a
-  player pastes another program's settings into could. A `Set` over
-  tables written under headers costs the same, a read a statement it sets: 300
-  of 3,000 tables changed in one array took 2.7 s.
+- Affected files: `lixenwraith/toml` (`Document.Set`)
+- A `Set` over tables written under headers reads the document again for each
+  statement it sets: 300 of 3,000 tables changed in one array take 0.9 s. Nothing a
+  run writes comes near.
 
 ### Write a hard-linked settings file in place
 

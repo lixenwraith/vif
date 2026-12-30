@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/config"
+	"github.com/lixenwraith/config/flags"
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app"
 	"github.com/lixenwraith/vif/internal/bot"
@@ -735,7 +736,7 @@ var settingsFlags = map[string]string{"config-dir": "paths.root",
 // -g the window or the terminal and -cli the terminal, and the directory -l, -j or
 // -mw names. Binding goes first, as it replaces what the command line set.
 func flagSettings(c *config.Config) error {
-	if err := c.BindFlags(flag.CommandLine, settingsFlags); err != nil {
+	if err := c.BindFlags(flags.Of(flag.CommandLine), settingsFlags); err != nil {
 		return err
 	}
 	values := make(map[string]any)

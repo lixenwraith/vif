@@ -298,8 +298,8 @@ func TestSettingsTakeNumbersInRange(t *testing.T) {
 }
 
 // TestAPathsValueHoldsNoControlCharacter: a [paths] value holding a control character,
-// as a Windows path in a basic string reads "\temp" with a tab, fails at its key saying
-// how vif.toml writes a \, so an upgrade resets it rather than a run naming what no one
+// as a Windows path in a basic string reads "\temp" with a tab, fails at its key and line
+// saying how vif.toml writes a \, so an upgrade resets it rather than a run naming what no one
 // wrote; \\ and / are read.
 func TestAPathsValueHoldsNoControlCharacter(t *testing.T) {
 	for doc, ok := range map[string]bool{
@@ -310,7 +310,7 @@ func TestAPathsValueHoldsNoControlCharacter(t *testing.T) {
 	} {
 		key, _, _ := strings.Cut(doc, " ")
 		_, err := read("[paths]\n" + doc + "\n")
-		if (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "paths."+key+": ") ||
+		if (err == nil) != ok || err != nil && !strings.Contains(err.Error(), "paths."+key+", line 2: ") ||
 			err != nil && !strings.HasSuffix(err.Error(), `in vif.toml write \ as \\ or /`) {
 			t.Errorf("%s: %v", doc, err)
 		}

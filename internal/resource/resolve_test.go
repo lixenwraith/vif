@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/lixenwraith/config"
+	configflags "github.com/lixenwraith/config/flags"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/paths"
 )
@@ -285,7 +286,7 @@ func flags(args ...string) func(*config.Config) error {
 		if err := set.Parse(args); err != nil {
 			return err
 		}
-		return c.BindFlags(set, names)
+		return c.BindFlags(configflags.Of(set), names)
 	}
 }
 

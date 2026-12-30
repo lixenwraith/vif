@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/lixenwraith/config"
+	"github.com/lixenwraith/config/flags"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 )
@@ -314,7 +315,7 @@ func readVariables(set *flag.FlagSet) error {
 		err = settings.LoadEnv(variablePrefix)
 	}
 	if err == nil {
-		err = settings.BindFlags(set, nil)
+		err = settings.BindFlags(flags.Of(set), nil)
 	}
 	if err != nil {
 		return err
