@@ -98,8 +98,9 @@ const (
 	consoleLUTSize = 1 << (3 * consoleLUTBits)
 	// consoleClashDE is the CIELAB distance under which text cannot be told from its background
 	consoleClashDE = 10
-	// consoleUIContrast is the WCAG ratio UI text is held to; VGA's gray on black just passes
-	consoleUIContrast = 2.5
+	// consoleUIContrast is the WCAG ratio UI text is held to. VGA's gray on black is under it:
+	// its text mode with a font of 512 glyphs draws that gray as black
+	consoleUIContrast = 3
 )
 
 var (
