@@ -910,7 +910,10 @@ carried light takes three percents, 0 to 100, a variable's by `payload_vars`: `d
 of its brightness is gone, and at 100 it is out; `shrink` of its reach; and by
 `focus` it flows into a wedge ahead of a walking cursor, a quarter turn wide, that
 far from round to whole. Walls a light is to show as blocks are filled
-(`render_bg`). A maze
+(`render_bg`). `EventSightReached { entity, species, x, y }` answers as that light
+comes to fall on a data species, `SightCatch` of it, 0.15, as dimmed, on a cell of
+its body: once as it does, and again when it has left and come back. It is local,
+so a machine it moves seats one player ([Transitions](#transitions)). A maze
 request is answered by `EventMazeSpawned { cell_width, cell_height, room_x, room_y,
 far_x, far_y }`: its block, and the middle of its first room and of an open block
 among the farthest from it by the maze's way, which a state captures to stand a
@@ -1212,6 +1215,8 @@ bg = []
 fg256 = 214                         # The console pair, together or not at all (optional)
 bg256 = 52
 body = "craft"                      # What truecolor renders in place of the frames (optional)
+glow = true                         # Its frames are light of their own: they show in a dark sight (optional)
+bar = false                         # No health bar stands by it (optional)
 
 [prototype.physics]                 # How it flies; each key replaces its default (optional)
 speed = 12.0                        # Cruise, cells/s: Home brakes above it

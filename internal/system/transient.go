@@ -29,7 +29,8 @@ type TransientSystem struct {
 	statExplosionEvict *atomic.Int64
 
 	evictNext int
-	refusals  []string // why visions did not show, each told once a game
+	refusals  []string      // why visions did not show, each told once a game
+	lit       []core.Entity // the data species the carried light fell on at the last tick
 
 	toggle
 }
@@ -51,7 +52,7 @@ func (s *TransientSystem) Init() {
 	s.world.Resources.View.Reset()
 	s.world.Resources.Transient.Clear()
 	s.world.Resources.ForgetPictures()
-	s.refusals = s.refusals[:0]
+	s.refusals, s.lit = s.refusals[:0], s.lit[:0]
 	s.statGrayoutActive.Store(false)
 	s.statStrobeActive.Store(false)
 	s.statExplosionMerge.Store(0)
@@ -126,6 +127,8 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 			share := func(percent int) float64 { return float64(min(max(percent, 0), 100)) / 100 }
 			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Lit: p.Lit, Trail: p.Trail,
 				Dim: share(p.Dim), Shrink: share(p.Shrink), Focus: share(p.Focus)}
+			// Cast at once, so a held game shows its dark as it will play
+			s.carry(0)
 		}
 
 	case event.EventVisionRequest:
@@ -201,6 +204,7 @@ func (s *TransientSystem) Update() {
 	s.updateExplosions()
 	s.updateKrakenBurns()
 	s.updateDevourerRecedes()
+	s.carry(s.world.Resources.Time.DeltaTime)
 	if fade := &s.world.Resources.Transient.WallFadeIn; fade.Duration > 0 {
 		fade.Elapsed += s.world.Resources.Time.DeltaTime
 		if fade.Elapsed >= fade.Duration {
@@ -220,6 +224,42 @@ func (s *TransientSystem) Update() {
 		strobe.Active = false
 		s.statStrobeActive.Store(false)
 	}
+}
+
+// carry keeps the light the viewed cursor carries through a dark map, and tells of
+// each data species it comes to fall on, once as it does: SightCatch of it, dimmed
+// as the sight is, on a cell of the body
+func (s *TransientSystem) carry(dt time.Duration) {
+	view := s.world.Resources.View
+	if !view.Sight.Dark || view.Sight.Lit {
+		s.lit = s.lit[:0]
+		return
+	}
+	pos, seen := s.world.CursorCell(s.world.Resources.Player.Viewed())
+	view.Light.Carry(s.world, view.Sight, vmath.Point{X: pos.X, Y: pos.Y}, seen, dt)
+
+	was, bright := len(s.lit), 1-view.Sight.Dim
+	prototypes := s.world.Resources.Behaviors
+	s.world.Components.Behavior.Each(func(header core.Entity, b *component.BehaviorComponent) bool {
+		h, ok := s.world.Components.Header.GetComponent(header)
+		if !ok || int(b.Program) >= len(prototypes) {
+			return true
+		}
+		for _, member := range h.MemberEntries {
+			at, ok := s.world.Positions.GetPosition(member.Entity)
+			if l, _ := view.Light.On(at.X, at.Y); !ok || l*bright < parameter.SightCatch {
+				continue
+			}
+			if s.lit = append(s.lit, header); !slices.Contains(s.lit[:was], header) {
+				cell, _ := s.world.Positions.GetPosition(header)
+				s.world.PushLocal(event.EventSightReached, &event.SightReachedPayload{
+					Entity: header, Species: prototypes[b.Program].Species, X: cell.X, Y: cell.Y})
+			}
+			break
+		}
+		return true
+	})
+	s.lit = append(s.lit[:0], s.lit[was:]...)
 }
 
 func (s *TransientSystem) updateExplosions() {

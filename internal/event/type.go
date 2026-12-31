@@ -481,6 +481,8 @@ const (
 	EventStrobeRequest
 	// EventSightRequest (SightPayload) [local] sets how this instance shows the map: dark but where the light its cursor carries falls, lit whole by that light, and the trail that cursor walked
 	EventSightRequest
+	// EventSightReached (SightReachedPayload) [local] announces the light this instance's cursor carries through the dark coming to fall on a data species' body
+	EventSightReached
 	// EventVisionRequest (VisionRequestPayload) [local] shows an image in a circle about a cell, opening from its middle, standing and burning away
 	EventVisionRequest
 

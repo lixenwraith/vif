@@ -158,6 +158,7 @@ var payloadNew = [EventTypeCount]func() any{
 	EventGrayoutEnd:                      func() any { return new(CursorScopePayload) },
 	EventStrobeRequest:                   func() any { return new(StrobeRequestPayload) },
 	EventSightRequest:                    func() any { return new(SightPayload) },
+	EventSightReached:                    func() any { return new(SightReachedPayload) },
 	EventVisionRequest:                   func() any { return new(VisionRequestPayload) },
 	EventSpiritSpawnRequest:              func() any { return new(SpiritSpawnRequestPayload) },
 	EventLightningSpawnRequest:           func() any { return new(LightningSpawnRequestPayload) },
@@ -359,6 +360,7 @@ var payloadCodecs = [EventTypeCount]*structCodec{
 	EventGrayoutEnd:                      &codecCursorScopePayload,
 	EventStrobeRequest:                   &codecStrobeRequestPayload,
 	EventSightRequest:                    &codecSightPayload,
+	EventSightReached:                    &codecSightReachedPayload,
 	EventVisionRequest:                   &codecVisionRequestPayload,
 	EventSpiritSpawnRequest:              &codecSpiritSpawnRequestPayload,
 	EventLightningSpawnRequest:           &codecLightningSpawnRequestPayload,
@@ -1813,6 +1815,17 @@ var codecSightPayload = structCodec{size: unsafe.Sizeof(SightPayload{}), fields:
 	{off: unsafe.Offsetof(SightPayload{}.Dim), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SightPayload{}.Shrink), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SightPayload{}.Focus), kind: kindInt, size: unsafe.Sizeof(int(0))},
+}}
+
+func (p *SightReachedPayload) codec() (*structCodec, unsafe.Pointer) {
+	return &codecSightReachedPayload, unsafe.Pointer(p)
+}
+
+var codecSightReachedPayload = structCodec{size: unsafe.Sizeof(SightReachedPayload{}), fields: []field{
+	{off: unsafe.Offsetof(SightReachedPayload{}.Entity), kind: kindUint, size: unsafe.Sizeof(core.Entity(0))},
+	{off: unsafe.Offsetof(SightReachedPayload{}.Species), kind: kindUint, size: unsafe.Sizeof(component.SpeciesType(0))},
+	{off: unsafe.Offsetof(SightReachedPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(SightReachedPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
 }}
 
 func (p *VisionRequestPayload) codec() (*structCodec, unsafe.Pointer) {

@@ -68,6 +68,8 @@ type BehaviorPrototype struct {
 
 	Look    Look          // its frames, cell by cell
 	Pattern time.Duration // how long each frame shows
+	Glow    bool          // its body is light of its own, which a dark sight leaves as drawn
+	Barless bool          // no health bar stands by it
 }
 
 // AttackRow is what one attack family does to a data species: the damage its hit

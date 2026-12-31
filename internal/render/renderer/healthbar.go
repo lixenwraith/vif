@@ -103,6 +103,9 @@ func (r *HealthBarRenderer) Render(ctx render.RenderContext, buf *render.RenderB
 		// A data species fights as a code row, but its body and hit points are its own
 		if b, ok := r.gameCtx.World.Components.Behavior.GetComponent(entity); ok && int(b.Program) < len(r.gameCtx.World.Resources.Behaviors) {
 			p := &r.gameCtx.World.Resources.Behaviors[b.Program]
+			if p.Barless {
+				return true
+			}
 			spec.foot, spec.maxHP = p.Footprint, p.HitPoints
 			// A rendered body goes out ahead of its lifetime's end, its bar as that begins
 			if timer, ok := r.gameCtx.World.Components.Timer.GetPtr(entity); ok && p.Look.Body != 0 && !r.palette {

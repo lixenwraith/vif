@@ -11,12 +11,18 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter/visual"
 	"github.com/lixenwraith/vif/internal/render"
+	"github.com/lixenwraith/vmath"
 )
 
 // sightFrame draws a frame of a map full of x, an effect's * at (17, 5), under the
-// sight renderer, the cursor at (x, 5) at the moment at
+// sight renderer, the cursor and the light it carries at (x, 5) at the moment at
 func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Duration) *render.RenderBuffer {
-	config := game.World.Resources.Config
+	config, view := game.World.Resources.Config, game.World.Resources.View
+	var passed time.Duration
+	if now := engine.SimEpoch.Add(at).UnixNano(); r.last != 0 {
+		passed = time.Duration(now - r.last)
+	}
+	view.Light.Carry(game.World, view.Sight, vmath.Point{X: x, Y: 5}, true, passed)
 	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, config.MapWidth, config.MapHeight)
 	for y := range config.MapHeight {
 		for x := range config.MapWidth {
@@ -58,6 +64,42 @@ func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 	}
 	if own := buf.CellAt(17, 5); own.Rune != '*' || own.Fg != (color.RGB{G: 200}) || own.Bg != r.dark[sightTile(17, 5)] {
 		t.Errorf("an effect behind the wall shows as %+v, want its glyph as drawn on the dark", own)
+	}
+}
+
+// TestAGlowingBodyShowsInTheDark: out of the light's reach a body that glows stands
+// as drawn, a cell with a background whole and a bare glyph on the dark, where the
+// same body not glowing is hidden
+func TestAGlowingBodyShowsInTheDark(t *testing.T) {
+	for _, glow := range []bool{true, false} {
+		w, game := glyphWorld()
+		w.Resources.View.Sight.Dark = true
+		wall := w.CreateEntity(core.DomainShared)
+		w.Positions.SetPosition(wall, component.PositionComponent{X: 8, Y: 5})
+		w.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockAll})
+		teal, navy := color.RGB{G: 160, B: 160}, color.RGB{B: 80}
+		look, err := visual.CompileLook(2, 1, visual.LookArt{Bg: []color.RGB{navy}, Color: teal,
+			Frames: []visual.LookFrame{{Glyphs: []string{"ab"}}, {Glyphs: []string{"cd"}, Bg: []string{" 0"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wardenAt(w, component.BehaviorPrototype{Name: "warden", Footprint: vmath.Footprint{Width: 2, Height: 1, HeaderX: 1}, HitPoints: 40, Look: look, Glow: glow})
+		w.Components.Combat.SetComponent(w.Components.Behavior.Entities()[0], component.CombatComponent{CombatEntityType: component.CombatEntitySwarm, HitPoints: 40})
+
+		config := w.Resources.Config
+		ctx := render.RenderContext{GameTime: engine.SimEpoch, CursorX: 3, CursorY: 5, CursorValid: true, MapWidth: config.MapWidth,
+			MapHeight: config.MapHeight, ViewportWidth: config.MapWidth, ViewportHeight: config.MapHeight, CellAspect: 0.5}
+		buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, config.MapWidth, config.MapHeight)
+		w.Resources.View.Light.Carry(w, w.Resources.View.Sight, vmath.Point{X: 3, Y: 5}, true, 0)
+		NewBehaviorRenderer(game).Render(ctx, buf)
+		r := NewSightRenderer(game)
+		r.Render(ctx, buf)
+
+		bare, filled := buf.CellAt(10, 5), buf.CellAt(11, 5)
+		dark := r.dark[sightTile(10, 5)]
+		if shows := bare.Rune == 'c' && bare.Fg == teal && bare.Bg == dark && filled.Rune == 'd' && filled.Fg == teal && filled.Bg == navy; shows != glow {
+			t.Errorf("glowing %t, behind a wall its cells show %+v and %+v: want them as drawn, the bare glyph on the dark, only where it glows", glow, bare, filled)
+		}
 	}
 }
 

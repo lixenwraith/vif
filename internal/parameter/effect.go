@@ -151,3 +151,30 @@ const (
 	// FadeoutDuration is how long the fadeout effect lasts
 	FadeoutDuration = 400 * time.Millisecond
 )
+
+// Sight: the light a cursor carries through a dark map is gone SightReach cells out.
+// A move of up to SightStepReach cells along one axis between ticks is its walk
+// going on. A wall's lit side carries SightWallDepth of its light a cell further
+// into the block. The light has reached a body where SightCatch of it falls on one
+// of its cells: fainter, it shows on no ground.
+const (
+	SightReach     = 44
+	SightStepReach = 8
+	SightWallDepth = 0.75
+	SightCatch     = 0.15
+)
+
+// A focused light flows into the way its cursor walks: it keeps SightLeanPool of
+// its reach round the cursor and gains SightLeanAhead times it ahead, which holds
+// its area, whole within SightLeanFull of that way, a cosine, and eased back to the
+// pool by SightLeanSoft. The cursor walks for SightWalkHold after a step, and the
+// light follows its way, and settles back round it, by SightLeanEase.
+const (
+	SightLeanPool  = 0.35
+	SightLeanAhead = 1.68
+	SightLeanFull  = 0.707 // 45 degrees either side
+	SightLeanSoft  = 0.259 // 75 degrees
+	SightWalkHold  = 700 * time.Millisecond
+	SightLeanEase  = 250 * time.Millisecond
+	SightLeanStill = 0.01 // a lean this slight is none
+)

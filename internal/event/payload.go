@@ -252,6 +252,16 @@ type SightPayload struct {
 	Focus  int  `toml:"focus"`
 }
 
+// SightReachedPayload names a data species the carried light has come to fall on,
+// SightCatch of it on a cell of its body: its header, its species and the
+// header's cell
+type SightReachedPayload struct {
+	Entity  core.Entity           `toml:"entity"`
+	Species component.SpeciesType `toml:"species"`
+	X       int                   `toml:"x"`
+	Y       int                   `toml:"y"`
+}
+
 // VisionRequestPayload shows the image at Path in a circle about a cell. It opens
 // from the middle over InMs, stands HoldMs and burns away over OutMs; a time left
 // zero is skipped. It changes no simulation: a wave that kills is sent beside it.

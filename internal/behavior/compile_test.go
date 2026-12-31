@@ -164,11 +164,15 @@ func TestAPrototypeLooksAsItsFramesSay(t *testing.T) {
 	src := strings.Replace(warden, `{ glyphs = ["▀▄▄▀", "▄▀▀▄"] }`,
 		`{ glyphs = ["▀ ▄▀", "▄▀▀▄"], glyphs256 = ["# -#", "-## "], fg = ["0  0", "    "], bg = ["    ", "0  0"], attr = ["B  D", "    "] }`, 1)
 	src = strings.Replace(src, "pattern_ms = 500", "pattern_ms = 500\nbg = [{ r = 20, g = 10, b = 0 }]\nfg256 = 214\nbg256 = 52", 1)
-	set, err := Compile(testVocabulary(), map[string]map[string]any{"warden": parse(t, src)}, nil)
+	set, err := Compile(testVocabulary(), map[string]map[string]any{
+		"glowing": parse(t, strings.Replace(src, "pattern_ms = 500", "pattern_ms = 500\nglow = true\nbar = false", 1)), "warden": parse(t, src)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	look := set.Prototypes()[0].Look
+	if asked, plain := set.Prototypes()[0], set.Prototypes()[1]; !asked.Glow || !asked.Barless || plain.Glow || plain.Barless {
+		t.Fatalf("a prototype asking to glow with no bar glows %t barless %t, one asking neither %t and %t", asked.Glow, asked.Barless, plain.Glow, plain.Barless)
+	}
+	look := set.Prototypes()[1].Look
 	if len(look.Frames) != 2 || len(look.Frames[1]) != 8 {
 		t.Fatalf("%d frames, want two of eight cells", len(look.Frames))
 	}
