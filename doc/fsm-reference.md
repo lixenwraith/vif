@@ -38,7 +38,8 @@ coordinator's, sent under the same bounds, held in memory and saved in its
 │   ├── downloads/             # what sessions' hosts sent, as td-3f2a9c1b0e7d/
 │   └── base/                  # the shipped scenarios
 │       ├── armada/            # scenario.toml and stars.toml, its corpus
-│       ├── blank/, dummy/, magic/, recall/, shadows/  # scenario.toml alone
+│       ├── blank/, dummy/, magic/, recall/  # scenario.toml alone
+│       ├── shadows/           # scenario.toml and behavior/beholder.toml
 │       ├── cave/
 │       │   ├── scenario.toml
 │       │   ├── macros.toml
