@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"testing"
 
 	"github.com/lixenwraith/terminal"
@@ -12,9 +13,11 @@ import (
 )
 
 // TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext plays the shipped shadows
-// headless: the cursor stands in the dark far from the goal, the walk along the
-// maze's way reaches it, the maze lights with the walk's trail, and a key lays the
-// next maze in the dark.
+// headless: the cursor stands in the dark far from the goal with a light that holds
+// its energy at level 1 and that Enter switches, the walk along the maze's way
+// reaches the goal, the maze lights with the walk's trail, and a key lays the next
+// level's maze in the dark, where the light burns its energy down, goes out at
+// none and is lit again dim once some has come back.
 func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "shadows"}
@@ -29,14 +32,25 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	w := a.World()
 	var at, goal vmath.Point
 	var sight engine.SightState
+	var level, energy int64
 	read := func() (placed bool) {
 		w.RunSafe(func() {
 			pos, ok := w.LocalCursor()
 			at, placed = vmath.Point{X: pos.X, Y: pos.Y}, ok
 			goal = vmath.Point{X: int(w.Resources.Scenario.Var("goal_x")), Y: int(w.Resources.Scenario.Var("goal_y"))}
-			sight = w.Resources.View.Sight
+			sight, level = w.Resources.View.Sight, w.Resources.Scenario.Var("level")
+			if held, ok := w.Components.Energy.GetPtr(w.Resources.Player.Entity); ok {
+				energy = held.Current
+			}
 		})
 		return placed
+	}
+	enter := func() {
+		a.Inject(a.inputMachine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyEnter}))
+		a.Tick(1)
+		a.InputTick()
+		a.Tick(2)
+		read()
 	}
 	for range 100 {
 		if read() && sight.Dark {
@@ -46,6 +60,16 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	}
 	if !sight.Dark || at == goal || goal == (vmath.Point{}) {
 		t.Fatalf("the game stands with the cursor at %v, the goal at %v, sight %+v: want a dark maze to cross", at, goal, sight)
+	}
+	a.Tick(60)
+	if read(); level != 1 || energy != 100 || sight.Dim != 0 {
+		t.Fatalf("three seconds in, level %d holds %d energy under sight %+v: want level 1's light on and full", level, energy, sight)
+	}
+	if enter(); sight.Dim != 1 {
+		t.Fatalf("after Enter the sight is %+v, want the light out", sight)
+	}
+	if enter(); sight.Dim != 0 {
+		t.Fatalf("after Enter again the sight is %+v, want the light on", sight)
 	}
 
 	// The blocks' way to the goal, as the walk takes it
@@ -108,7 +132,24 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 		a.Tick(1)
 		read()
 	}
-	if !sight.Dark || at == goal {
-		t.Fatalf("after a key the cursor stands at %v by the goal %v, sight %+v: want a new dark maze", at, goal, sight)
+	if !sight.Dark || at == goal || level != 2 {
+		t.Fatalf("after a key level %d's cursor stands at %v by the goal %v, sight %+v: want level 2's dark maze", level, at, goal, sight)
+	}
+
+	// Level 2 burns 11 of the 10 that come in a tick: a point of energy in 100
+	a.Tick(300)
+	if read(); energy >= 100 || energy < 96 || sight.Dim != 0 {
+		t.Fatalf("300 ticks into level 2 the light holds %d energy under sight %+v: want about 3 burned, the light whole", energy, sight)
+	}
+	for i := 0; i < 11000 && sight.Dim != 1; i += 5 {
+		a.Tick(5)
+		read()
+	}
+	if sight.Dim != 1 || energy != 0 {
+		t.Fatalf("burned down, the light holds %d energy under sight %+v: want it out at none", energy, sight)
+	}
+	a.Tick(40)
+	if enter(); energy < 2 || energy > 6 || math.Abs(sight.Dim-(1-float64(energy)/20)) > 1e-9 {
+		t.Fatalf("lit again two seconds on, the light holds %d energy under sight %+v: want it on and dim by what it lacks of 20", energy, sight)
 	}
 }

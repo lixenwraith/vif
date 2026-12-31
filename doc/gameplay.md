@@ -866,7 +866,17 @@ and it is heard from the way to the goal (`sound`), left or right and muffled
 below, an octave higher by the time it arrives; there is no cooldown, and what
 auto-fire repeats sends none. Reaching the goal
 lights the maze and draws the walk from where it began, and any key lays the next
-maze.
+level's maze in the same game, a new game starting over at level 1.
+
+The light burns the cursor's energy. Two points a second come in, light on or off,
+and as much goes out at level 1 while it is on, a tenth of that more each level
+after: the first level's light holds at 100, and each later one runs down sooner.
+Under 20 energy the light dims, 5% a point, and at none it goes out; Enter
+switches it off, and on again with a point or more. From level 10 it draws in 5%
+a level, to half at level 20, and as far flows into a wedge ahead of the walk
+(`EventSightRequest`'s `shrink` and `focus`). The energy carries from one level to
+the next. The scenario keeps it in variables, a hundred to a point, and steps
+them every tick (`[states.Dark]`).
 
 `tutorial` runs with combat off: no weapon or particle system runs, so Enter, Space
 and auto-fire do nothing, and the glyph spawner is off until free practice. Each
