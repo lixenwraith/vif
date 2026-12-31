@@ -147,6 +147,11 @@ func TestConsoleGlyphsAreInEveryConsoleFont(t *testing.T) {
 	for _, text := range parameter.AudioText {
 		glyphs = append(glyphs, []rune(text)...)
 	}
+	for _, frame := range append(visual.WalkerRest256[:], visual.WalkerStride256[:]...) {
+		for _, row := range frame {
+			glyphs = append(glyphs, []rune(row)...)
+		}
+	}
 	var logo logoCells
 	for _, c := range logo.layout(parameter.AboutLogoRows*2, parameter.AboutLogoRows, vmath.RefAspect, visual.RgbOverlayBg, render.ConsoleFor(render.VGAPalette)) {
 		if c.Rune != 0 {

@@ -71,6 +71,8 @@ var (
 	RgbPingRed        = color.BlackRed
 	RgbPingBlue       = color.DeepNavy
 	RgbCursorNormal   = color.Orange
+	RgbWalkerHead     = color.RGB{R: 238, G: 200, B: 160} // a walker's head over the cursor's color, and its legs
+	RgbWalkerLegs     = color.RGB{R: 70, G: 105, B: 190}
 	RgbCursorInsert   = color.White
 
 	// RgbPeerCursorText is what a peer's cell character is drawn in. One color

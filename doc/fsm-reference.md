@@ -90,7 +90,7 @@ min_width = 50                      # Floor under the map's size (optional)
 min_height = 20
 fixed = "500x250"                   # Size the map holds throughout, for front-ends (optional)
 cursors = false                     # Players hold slots, no cursor on the map; "fixed" stands each where it spawned (optional)
-step = "5x3"                        # A cursor walks blocks this size, a press a block, nothing else moving it (optional)
+step = "5x3"                        # A cursor walks blocks this size, a press a block, nothing else moving it, and shows as a walker (optional)
 
 [navigation]
 field_refresh_ticks = 4             # Out of sight, read the field every 4 ticks (optional; 1)

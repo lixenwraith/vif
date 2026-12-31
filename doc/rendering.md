@@ -852,6 +852,17 @@ The local cursor and the inverted marker read the cell underneath through one
 `cellContent`, which picks the cell's top glyph as typing does, so what they show
 is what a keystroke would hit.
 
+On a map that steps its cursor (`[map] step`) the local cursor is a walker
+instead, a figure three cells each way about its cell: a head, a body in the color
+the cell would have taken and legs, six rows of six quadrant pixels in truecolor
+(`visual.WalkerRest`, `WalkerStride`) and three rows of glyphs on a console. It
+keeps no state but the renderer's: a move within `WalkerHold` keeps it striding, a
+stride a `WalkerStrideTime`, its two steps trading places to the left; stopped, it
+takes the stride it is in to its end, which is its standing frame. Standing, it
+shows a breath in for the first half of every `WalkerBreath`, only one that began
+at rest, and its chest's color swells and falls by `WalkerSwell` throughout, the
+walk included, so no frame jumps to the next.
+
 Peer shield and ember fields keep their owner's color and geometry. In truecolor
 they compose at `visual.PeerFieldBlend` (30%) of local intensity over the
 existing background, or where nothing drew the lens's black (below) or the theme;
