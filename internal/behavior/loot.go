@@ -26,15 +26,17 @@ type lootDoc struct {
 // kindDoc is one kind: its look and sound, and its reward, none, a weapon's charge,
 // delta heat or energy, or a boost lit, whose drop lives as a code boost's does
 type kindDoc struct {
-	Rune   string     `toml:"rune"`
-	Color  *color.RGB `toml:"color"`
-	Glow   *color.RGB `toml:"glow"`
-	Reward string     `toml:"reward"`
-	Weapon string     `toml:"weapon"`
-	Boost  string     `toml:"boost"`
-	Delta  int        `toml:"delta"`
-	Sound  string     `toml:"sound"`
-	Hidden bool       `toml:"hidden"`
+	Rune    string     `toml:"rune"`
+	Color   *color.RGB `toml:"color"`
+	Glow    *color.RGB `toml:"glow"`
+	Reward  string     `toml:"reward"`
+	Weapon  string     `toml:"weapon"`
+	Boost   string     `toml:"boost"`
+	Delta   int        `toml:"delta"`
+	Sound   string     `toml:"sound"`
+	Hidden  bool       `toml:"hidden"`
+	Twinkle bool       `toml:"twinkle"`
+	Speed   float64    `toml:"speed"`
 }
 
 // tableDoc is one table: whose kill rolls it, its tiers in roll order, and whether
@@ -146,9 +148,13 @@ func checkLootName(what, name string) error {
 
 // kind validates d and makes it the kind's plain data
 func (d *kindDoc) kind(name string) (component.LootKind, error) {
-	k := component.LootKind{LootSpec: component.LootSpec{Name: name, Delta: d.Delta}, Sound: d.Sound, Hidden: d.Hidden}
+	k := component.LootKind{LootSpec: component.LootSpec{Name: name, Delta: d.Delta},
+		Sound: d.Sound, Hidden: d.Hidden, Twinkle: d.Twinkle, Speed: d.Speed}
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	if d.Speed < 0 || d.Speed > parameter.LootSpeedMax {
+		fail("speed %v is not above 0 and at most %v times the usual", d.Speed, float64(parameter.LootSpeedMax))
+	}
 
 	r, size := utf8.DecodeRuneInString(d.Rune)
 	if size != len(d.Rune) || r == utf8.RuneError || !unicode.IsGraphic(r) || unicode.IsSpace(r) {

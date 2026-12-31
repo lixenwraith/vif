@@ -83,13 +83,16 @@ type LootLook struct {
 }
 
 // LootKind is a loot kind whole: what collecting it grants and how a drop of it
-// looks. A kind with a Sound sounds it from where a drop flies, and a Hidden one
-// is seen only as it is collected: a drop heard rather than seen.
+// looks. A kind with a Sound sounds it from the way to where a drop set out, a
+// Hidden one is seen only in its flashes, as it is collected and, a Twinkle one,
+// along its flight, and Speed is how many times as fast a drop of it flies.
 type LootKind struct {
 	LootSpec
-	Look   LootLook
-	Sound  string
-	Hidden bool
+	Look    LootLook
+	Sound   string
+	Hidden  bool
+	Twinkle bool
+	Speed   float64
 }
 
 // DropEntry is one loot kind a tier can roll
@@ -179,7 +182,8 @@ type LootComponent struct {
 	Sounded     time.Duration
 	Route, Left int
 
-	// Grid tracking
-	LastIntX int
-	LastIntY int
+	// Where it set out, which a sounding drop is heard from, and the way its last
+	// tick's flight went, which a twinkling drop blinks at a turn of
+	FromX, FromY int
+	WayX, WayY   int
 }

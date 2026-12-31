@@ -1,12 +1,20 @@
-description = "Shadows: walk a dark maze to its goal by the light you carry, or by ear: space, a right or a double click sends a sonar from the goal that comes to you along the way."
+description = "Shadows: walk a dark maze to its goal by the light you carry, which burns energy and Enter switches, or by the sonar space, a right or a double click sends from the goal along the way. Each maze found is a level, and the light burns faster."
 min_players = 1
 max_players = 1
 
 # The window cut to whole blocks, a walled maze over it; the goal mid-room, the
 # cursor far from it by the maze's way. The cursor carries a light that the walls
 # stop, throwing their shadows; the rest is dark. A sonar flies the way from the goal
-# to the cursor, heard where it is, higher as it nears. At the goal the maze lights,
-# with the walk drawn from where it began; any key then lays a new maze.
+# to the cursor, seen as sparks and heard from the goal's side, higher as it nears.
+# At the goal the maze lights, with the walk drawn from where it began; any key then
+# lays the next level's maze.
+#
+# The light burns the cursor's energy, kept here a hundred times over as fuel: 10
+# come in a tick, and 9 and the level go out while the light is on, so level 1 holds
+# and each level after burns a tenth more of what comes in. At none the light goes
+# out, and Enter switches it, on with any energy. Under 20 energy it dims, 5% a
+# point. From level 10 it draws in 5% a level, to half at 20, and flows as far into
+# a wedge ahead of the walk.
 
 [map]
 min_width = 55
@@ -14,15 +22,17 @@ min_height = 21
 step = "5x3"
 
 [systems]
-only_systems = ["cursor", "camera", "transient", "wall", "composite", "navigation", "loot", "flash", "timer", "death", "audio"]
+only_systems = ["cursor", "camera", "transient", "wall", "composite", "navigation", "loot", "flash", "timer", "death", "audio", "energy"]
 
-# Heard, not seen: its flash shows it arrive
+# Seen as sparks in the dark, and heard from the way to the goal
 [loot.sonar]
 rune = "•"
 color = { r = 120, g = 220, b = 255 }
 glow = { r = 40, g = 90, b = 160 }
 sound = "tone_a4"
 hidden = true
+twinkle = true
+speed = 3.0
 
 [loot.goal]
 rune = "♦"
@@ -38,6 +48,19 @@ initial = "Boot"
 [states.Boot]
 parent = "Root"
 on_enter = [
+    # A maze a level: the first starts with the light on and full
+    { action = "IncrementVar", payload = { name = "level" } },
+    { action = "SetVar", payload = { name = "fuel", value = 10000 }, guard = "VarCompare", guard_args = { var = "level", op = "eq", value = 1 } },
+    { action = "SetVar", payload = { name = "on", value = 1 }, guard = "VarCompare", guard_args = { var = "level", op = "eq", value = 1 } },
+    { action = "SetVar", payload = { name = "energy", value = 100 }, guard = "VarCompare", guard_args = { var = "level", op = "eq", value = 1 } },
+    { action = "CopyVar", payload = { name = "drain", source_var = "level" } },
+    { action = "IncrementVar", payload = { name = "drain", delta = 9 } },
+    { action = "SetVar", payload = { name = "shrink", source_var = "level", min = 10, max = 20 } },
+    { action = "DecrementVar", payload = { name = "shrink", delta = 10 } },
+    { action = "CopyVar", payload = { name = "focus", source_var = "shrink" } },
+    { action = "MultiplyVar", payload = { name = "shrink", delta = 5 } },
+    { action = "MultiplyVar", payload = { name = "focus", delta = 10 } },
+
     { action = "ConfigToVar", payload = { field = "viewport_width", name = "cols" } },
     { action = "ConfigToVar", payload = { field = "viewport_height", name = "rows" } },
     { action = "DivideVar", payload = { name = "cols", delta = 5 } },
@@ -55,11 +78,12 @@ on_enter = [
     { action = "MultiplyVar", payload = { name = "map_w", delta = 5 } },
     { action = "MultiplyVar", payload = { name = "map_h", delta = 3 } },
 
-    # room block x = 2 + draw * (cols - 4) / 1000, its middle cell 5x + 2; y alike
+    # room block x = 2 + draw * (cols - 4) / 1000, its middle cell 5x + 2; y alike,
+    # drawn anew a level
     { action = "SetVar", payload = { name = "draw", value = 0 } },
-    { action = "RandomVar", payload = { name = "room_x", min = 0, max = 999, index_var = "draw" } },
+    { action = "RandomVar", payload = { name = "room_x", min = 0, max = 999, seed_var = "level", index_var = "draw" } },
     { action = "SetVar", payload = { name = "draw", value = 1 } },
-    { action = "RandomVar", payload = { name = "room_y", min = 0, max = 999, index_var = "draw" } },
+    { action = "RandomVar", payload = { name = "room_y", min = 0, max = 999, seed_var = "level", index_var = "draw" } },
     { action = "CopyVar", payload = { name = "span", source_var = "cols" } },
     { action = "DecrementVar", payload = { name = "span", delta = 4 } },
     { action = "MultiplyVar", payload = { name = "room_x", source_var = "span" } },
@@ -86,7 +110,7 @@ transitions = [
 [states.Spawn]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventCursorSpawnRequest", payload = { x = 0, y = 0 }, payload_vars = { x = "start_x", y = "start_y" } },
+    { action = "EmitEvent", event = "EventCursorSpawnRequest", payload = { x = 0, y = 0, energy = 0 }, payload_vars = { x = "start_x", y = "start_y", energy = "energy" } },
 ]
 transitions = [
     { trigger = "EventCursorSpawned", target = "Shadows" },
@@ -99,14 +123,51 @@ transitions = [
     { trigger = "Tick", target = "Spawn", guard = "StateTimeExceeds", guard_args = { ms = 100 } },
 ]
 
-# The dark holds while the maze is walked; a capture installed mid-walk keeps it
+# The dark holds while the maze is walked, and Enter is the light's switch; a capture
+# installed mid-walk keeps both
 [states.Dark]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventSightRequest", payload = { dark = true }, reconcile = true },
+    { action = "EmitEvent", event = "EventSightRequest", payload = { dark = true, dim = 0, shrink = 0, focus = 0 }, payload_vars = { dim = "dim", shrink = "shrink", focus = "focus" }, reconcile = true },
+    { action = "EmitEvent", event = "EventKeyCaptureRequest", payload = { keys = "\r" }, reconcile = true },
 ]
 on_exit = [
     { action = "EmitEvent", event = "EventSightRequest", payload = { dark = false }, reconcile = true },
+    { action = "EmitEvent", event = "EventKeyCaptureRequest", reconcile = true },
+]
+transitions = [
+    { trigger = "EventInputPressed", internal = true, guard = "And", guard_args = { guards = [
+        { name = "PayloadStringEquals", args = { field = "key", value = "\r" } },
+        { name = "VarCompare", args = { var = "on", op = "eq", value = 1 } },
+    ] }, actions = [{ action = "SetVar", payload = { name = "on", value = 0 } }] },
+    { trigger = "EventInputPressed", internal = true, guard = "And", guard_args = { guards = [
+        { name = "PayloadStringEquals", args = { field = "key", value = "\r" } },
+        { name = "VarCompare", args = { var = "fuel", op = "gte", value = 100 } },
+    ] }, actions = [{ action = "SetVar", payload = { name = "on", value = 1 } }] },
+
+    # A tick of the light: what it burns, out and empty under a point of energy,
+    # what comes in; then the energy and the dimming that shows, sent as either changes
+    { trigger = "Tick", internal = true, actions = [
+        { action = "DecrementVar", payload = { name = "fuel", source_var = "drain", min = 0 }, guard = "VarCompare", guard_args = { var = "on", op = "eq", value = 1 } },
+        { action = "SetVar", payload = { name = "fuel", value = 0 }, guard = "And", guard_args = { guards = [
+            { name = "VarCompare", args = { var = "on", op = "eq", value = 1 } },
+            { name = "VarCompare", args = { var = "fuel", op = "lt", value = 100 } },
+        ] } },
+        { action = "SetVar", payload = { name = "on", value = 0 }, guard = "VarCompare", guard_args = { var = "fuel", op = "lt", value = 100 } },
+        { action = "IncrementVar", payload = { name = "fuel", delta = 10, max = 10000 } },
+        { action = "CopyVar", payload = { name = "energy", source_var = "fuel" } },
+        { action = "DivideVar", payload = { name = "energy", delta = 100 } },
+        { action = "SetVar", payload = { name = "dim", value = 20 } },
+        { action = "DecrementVar", payload = { name = "dim", source_var = "energy", min = 0 } },
+        { action = "MultiplyVar", payload = { name = "dim", delta = 5 } },
+        { action = "SetVar", payload = { name = "dim", value = 100 }, guard = "VarCompare", guard_args = { var = "on", op = "eq", value = 0 } },
+        { action = "CopyVar", payload = { name = "look", source_var = "on" } },
+        { action = "MultiplyVar", payload = { name = "look", delta = 1000 } },
+        { action = "IncrementVar", payload = { name = "look", source_var = "energy" } },
+        { action = "EmitEvent", event = "EventCursorArmRequest", payload = { heat = 0, energy = 0 }, payload_vars = { energy = "energy" }, guard = "VarCompareVar", guard_args = { var_a = "look", op = "neq", var_b = "shown" } },
+        { action = "EmitEvent", event = "EventSightRequest", payload = { dark = true, dim = 0, shrink = 0, focus = 0 }, payload_vars = { dim = "dim", shrink = "shrink", focus = "focus" }, guard = "VarCompareVar", guard_args = { var_a = "look", op = "neq", var_b = "shown" } },
+        { action = "CopyVar", payload = { name = "shown", source_var = "look" } },
+    ] },
 ]
 
 # Every press of special fire sends a sonar from the goal, with no cooldown; what
@@ -115,7 +176,7 @@ on_exit = [
 parent = "Dark"
 on_enter = [
     { action = "EmitEvent", event = "EventLootSpawnRequest", payload = { type = "goal", x = 0, y = 0, still = true }, payload_vars = { x = "goal_x", y = "goal_y" } },
-    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Find the way in the dark: space, a right or a double click sends a sonar" } },
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Level {}: find the goal. Enter switches your light, space sends a sonar" }, payload_vars = { message = "level" } },
 ]
 transitions = [
     { trigger = "EventFireSpecialRequest", internal = true, guard = "PayloadBoolEquals", guard_args = { field = "repeat", value = false }, actions = [
@@ -131,11 +192,14 @@ transitions = [
 # Printable keys are captured, so a letter or space is a press; an arrow walks.
 [states.Found]
 parent = "Root"
+on_exit = [
+    { action = "EmitEvent", event = "EventKeyCaptureRequest" },
+]
 on_enter = [
     { action = "EmitEvent", event = "EventSightRequest", payload = { lit = true, trail = true } },
     { action = "EmitEvent", event = "EventSoundRequest", payload = { sound = "chime" } },
     { action = "EmitEvent", event = "EventKeyCaptureRequest", payload = { keys = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \r" } },
-    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Found the goal: any key for a new maze" } },
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Level {} found: any key for the next maze" }, payload_vars = { message = "level" } },
 ]
 transitions = [
     { trigger = "EventInputPressed", target = "Next", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
@@ -146,8 +210,13 @@ transitions = [
     { trigger = "EventCursorMoved", target = "Next", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
 ]
 
+# The next level's maze is laid in the same game, which keeps the level and the
+# light's energy; its cursor is spawned anew at that maze's start
 [states.Next]
 parent = "Root"
 on_enter = [
-    { action = "EmitEvent", event = "EventGameResetRequest" },
+    { action = "EmitEvent", event = "EventCursorDespawnRequest", payload = { all = true } },
+]
+transitions = [
+    { trigger = "Tick", target = "Boot" },
 ]

@@ -338,15 +338,24 @@ which concrete renderer produced them:
   under it is stone in two tiles, the brighter the nearer and near black past the
   light; a wall it falls on stands as a block, brightest along the lit side and
   dimmer a cell at a time into its top, and what any layer drew fades into the
-  ground as the light goes (`RenderBuffer.Light`). The light's cells are kept while
-  the cursor and the walls stand. `lit` lays one even light over the whole map, and
+  ground as the light goes (`RenderBuffer.Light`). An effect's glyph
+  (`MaskTransient`), a flash among them, is light of its own and stands as drawn,
+  in the dark too. A cell the light leaves, as it moves on, dims or goes out, fades
+  from full light over `SightFade`, 0.6 s. A request can dim the light (`dim`), draw
+  its reach in (`shrink`) and focus it (`focus`): focused, it flows ahead of a
+  walking cursor, keeping `SightLeanPool` of its reach round the cursor and
+  reaching `SightLeanAhead` times it within 45 degrees of the walk's way, which
+  holds its area, and follows a turn and settles back round a cursor that stands
+  by `SightLeanEase`. The light's cells are kept while the cursor, the walls and
+  its shape stand. `lit` lays one even light over the whole map, and
   with `trail` the cells the cursor walked since it last jumped are drawn, the first
   marked as where the walk began. It reads the cursor's own cell from frame to
   frame, so a replay and a spectator see it as its player did. A console, which
   blends nothing, shows what the light reaches as it was drawn and nothing else
   (`RenderBuffer.Shade`), and a map lit whole as any other. Its backgrounds stay
   exact: rounded (`SetCoarseBg`) a step of the walk sent 18 KB for 38 at 120x40
-  under tmux, and the stone went gray.
+  under tmux, and the stone went gray. The fade sends 50 KB a step there for 37
+  without it, and a focused light drawn in by half 40.
 
 An RGB write, blend or mutation over a 256-color index first resolves the index
 to its color, so no arithmetic ever runs on an index.

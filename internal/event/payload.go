@@ -38,15 +38,17 @@ type ScreenResizePayload struct {
 
 // SoundRequestPayload names the sound to play, which AudioSystem resolves where ID is zero;
 // an ID is one process's own, and only a journal of an earlier build holds one. A placed
-// sound sounds from its cell as the cursor this instance drives hears it,
-// and any sound Pitch semitones off its own.
+// sound sounds from its cell as the cursor this instance drives hears it, by its
+// Bearing from the way to that cell alone, however far, and any sound Pitch
+// semitones off its own.
 type SoundRequestPayload struct {
-	ID     model.SoundID `toml:"sound_id"`
-	Name   string        `toml:"sound"`
-	X      int           `toml:"x"`
-	Y      int           `toml:"y"`
-	Placed bool          `toml:"placed"`
-	Pitch  float64       `toml:"pitch"`
+	ID      model.SoundID `toml:"sound_id"`
+	Name    string        `toml:"sound"`
+	X       int           `toml:"x"`
+	Y       int           `toml:"y"`
+	Placed  bool          `toml:"placed"`
+	Bearing bool          `toml:"bearing"`
+	Pitch   float64       `toml:"pitch"`
 }
 
 // DroneRequestPayload holds the sound of a name in one of the drone slots at Level
@@ -238,11 +240,16 @@ type CursorCrushedPayload struct {
 
 // SightPayload is how a map shows: Dark leaves of it what the light the cursor this
 // instance drives carries falls on, Lit lays that light over it whole, and Trail
-// draws the cells the cursor walked
+// draws the cells the cursor walked. The carried light, in percent: Dim of its
+// brightness is gone, out at 100, Shrink of its reach, and it flows Focus of the
+// way into a wedge ahead of a walking cursor.
 type SightPayload struct {
-	Dark  bool `toml:"dark"`
-	Lit   bool `toml:"lit"`
-	Trail bool `toml:"trail"`
+	Dark   bool `toml:"dark"`
+	Lit    bool `toml:"lit"`
+	Trail  bool `toml:"trail"`
+	Dim    int  `toml:"dim"`
+	Shrink int  `toml:"shrink"`
+	Focus  int  `toml:"focus"`
 }
 
 // VisionRequestPayload shows the image at Path in a circle about a cell. It opens

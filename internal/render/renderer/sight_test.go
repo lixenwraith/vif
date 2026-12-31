@@ -13,8 +13,8 @@ import (
 	"github.com/lixenwraith/vif/internal/render"
 )
 
-// sightFrame draws a frame of a map full of x under the sight renderer, the cursor
-// at (x, 5) at the moment at
+// sightFrame draws a frame of a map full of x, an effect's * at (17, 5), under the
+// sight renderer, the cursor at (x, 5) at the moment at
 func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Duration) *render.RenderBuffer {
 	config := game.World.Resources.Config
 	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, config.MapWidth, config.MapHeight)
@@ -23,6 +23,8 @@ func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Durat
 			buf.SetFgOnly(x, y, 'x', color.RGB{R: 200}, terminal.AttrNone)
 		}
 	}
+	buf.SetWriteMask(visual.MaskTransient)
+	buf.SetFgOnly(17, 5, '*', color.RGB{G: 200}, terminal.AttrNone)
 	r.Render(render.RenderContext{GameTime: engine.SimEpoch.Add(at), CursorX: x, CursorY: 5, CursorValid: true,
 		MapWidth: config.MapWidth, MapHeight: config.MapHeight, ViewportWidth: config.MapWidth,
 		ViewportHeight: config.MapHeight, CellAspect: 0.5}, buf)
@@ -31,7 +33,8 @@ func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Durat
 
 // TestADarkMapShowsWhatTheCursorsLightFallsOn: on a dark map a cell shows where the
 // light the cursor carries falls, all round it, over ground the dimmer the further
-// out; a wall in the way is lit, and the cell past it and one out of reach are dark.
+// out; a wall in the way is lit, and the cell past it and one out of reach are dark,
+// where an effect still shows as drawn.
 func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 	w, game := glyphWorld()
 	w.Resources.View.Sight.Dark = true
@@ -49,9 +52,79 @@ func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 			t.Errorf("with the cursor at (10, 5), (%d, %d) shows %t, want %t", c.x, c.y, shows, c.lit)
 		}
 	}
-	near, far, hid := buf.CellAt(11, 5).Bg, buf.CellAt(10, 15).Bg, buf.CellAt(16, 5).Bg
-	if color.Luma(near) <= color.Luma(far) || color.Luma(far) <= color.Luma(hid) || hid != r.dark[sightTile(16, 5)] {
-		t.Errorf("the ground shows %v by the cursor, %v far from it and %v behind the wall: want it dimmer each, the last the dark's", near, far, hid)
+	near, out, hid := buf.CellAt(11, 5).Bg, buf.CellAt(10, 15).Bg, buf.CellAt(16, 5).Bg
+	if color.Luma(near) <= color.Luma(out) || color.Luma(out) <= color.Luma(hid) || hid != r.dark[sightTile(16, 5)] {
+		t.Errorf("the ground shows %v by the cursor, %v far from it and %v behind the wall: want it dimmer each, the last the dark's", near, out, hid)
+	}
+	if own := buf.CellAt(17, 5); own.Rune != '*' || own.Fg != (color.RGB{G: 200}) || own.Bg != r.dark[sightTile(17, 5)] {
+		t.Errorf("an effect behind the wall shows as %+v, want its glyph as drawn on the dark", own)
+	}
+}
+
+// TestALightFadesFromACellItLeaves: a light put out leaves what it showed fading,
+// dimmer a moment on and dark once SightFade has run, and a dimmed light shows its
+// ground dimmer than a whole one.
+func TestALightFadesFromACellItLeaves(t *testing.T) {
+	w, game := glyphWorld()
+	sight := &w.Resources.View.Sight
+	sight.Dark = true
+	r := NewSightRenderer(game)
+	whole := color.Luma(sightFrame(game, r, 10, 0).CellAt(11, 5).Bg)
+	sight.Dim = 0.5
+	dimmed := color.Luma(sightFrame(game, r, 10, 50*time.Millisecond).CellAt(11, 5).Bg)
+	sight.Dim = 1
+	fading := color.Luma(sightFrame(game, r, 10, 150*time.Millisecond).CellAt(11, 5).Bg)
+	out := sightFrame(game, r, 10, 150*time.Millisecond+visual.SightFade)
+	dark := color.Luma(r.dark[sightTile(11, 5)])
+	if dimmed >= whole || fading >= dimmed || fading <= dark {
+		t.Errorf("the ground by the cursor shows %v whole, %v dimmed by half and %v a moment after the light went out, over a dark of %v: want it dimmer each, the last still lit",
+			whole, dimmed, fading, dark)
+	}
+	if out.CellAt(11, 5).Rune == 'x' || out.CellAt(11, 5).Bg != r.dark[sightTile(11, 5)] {
+		t.Errorf("once its fade has run, a light put out shows %+v by the cursor, want the dark", out.CellAt(11, 5))
+	}
+}
+
+// TestALightDrawsInAndFlowsAheadOfTheWalk: a shrunk light reaches less far; focused,
+// it flows ahead of a walking cursor, past its standing reach, leaving a pool round
+// it, and back round the cursor once it stands.
+func TestALightDrawsInAndFlowsAheadOfTheWalk(t *testing.T) {
+	w, game := glyphWorld()
+	sight := &w.Resources.View.Sight
+	sight.Dark = true
+	r := NewSightRenderer(game)
+	shows := func(buf *render.RenderBuffer, x, y int) bool { return buf.CellAt(x, y).Rune == 'x' }
+
+	// 26 cells ahead of where the walk will stand, and 8 rows below it, as far
+	// again on the screen as 16 cells
+	if buf := sightFrame(game, r, 3, 0); !shows(buf, 29, 5) {
+		t.Fatal("a whole light shows nothing 26 cells off")
+	}
+	sight.Shrink, sight.Focus = 0.5, 1
+	at := 50 * time.Millisecond
+	if buf := sightFrame(game, r, 3, at+visual.SightFade); shows(buf, 29, 5) || !shows(buf, 3, 13) {
+		t.Fatalf("a light drawn in by half shows 26 cells off %t and 8 rows below %t, want only the nearer",
+			shows(buf, 29, 5), shows(buf, 3, 13))
+	}
+	at += visual.SightFade
+	var buf *render.RenderBuffer
+	for x := 4; x <= 9; x++ {
+		for range 2 {
+			at += 50 * time.Millisecond
+			buf = sightFrame(game, r, x, at)
+		}
+	}
+	if !shows(buf, 35, 5) || shows(buf, 9, 13) || !shows(buf, 9, 7) {
+		t.Errorf("walking, the light shows 26 cells ahead %t, 8 rows to the side %t and 2 rows to the side %t: want it ahead and round the cursor alone",
+			shows(buf, 35, 5), shows(buf, 9, 13), shows(buf, 9, 7))
+	}
+	for range 60 {
+		at += 50 * time.Millisecond
+		buf = sightFrame(game, r, 9, at)
+	}
+	if shows(buf, 35, 5) || !shows(buf, 9, 13) {
+		t.Errorf("standing again, the light shows 26 cells ahead %t and 8 rows to the side %t: want it back round the cursor",
+			shows(buf, 35, 5), shows(buf, 9, 13))
 	}
 }
 

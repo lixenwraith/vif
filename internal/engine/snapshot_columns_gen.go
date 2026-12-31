@@ -1170,16 +1170,22 @@ func encodeColumnsLoot(dst []byte, rows []StoreEntry[component.LootComponent]) [
 		dst = appendInt(dst, rows[i].Value.Left)
 	}
 	for i := range rows {
-		dst = appendInt(dst, rows[i].Value.LastIntX)
+		dst = appendInt(dst, rows[i].Value.FromX)
 	}
 	for i := range rows {
-		dst = appendInt(dst, rows[i].Value.LastIntY)
+		dst = appendInt(dst, rows[i].Value.FromY)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.WayX)
+	}
+	for i := range rows {
+		dst = appendInt(dst, rows[i].Value.WayY)
 	}
 	return dst
 }
 
 func decodeColumnsLoot(r *columnReader) []StoreEntry[component.LootComponent] {
-	n := r.rowsOf(34)
+	n := r.rowsOf(36)
 	if n == 0 {
 		return nil
 	}
@@ -1237,10 +1243,16 @@ func decodeColumnsLoot(r *columnReader) []StoreEntry[component.LootComponent] {
 		readInt(&rows[i].Value.Left, r)
 	}
 	for i := range rows {
-		readInt(&rows[i].Value.LastIntX, r)
+		readInt(&rows[i].Value.FromX, r)
 	}
 	for i := range rows {
-		readInt(&rows[i].Value.LastIntY, r)
+		readInt(&rows[i].Value.FromY, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.WayX, r)
+	}
+	for i := range rows {
+		readInt(&rows[i].Value.WayY, r)
 	}
 	return rows
 }

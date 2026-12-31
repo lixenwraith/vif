@@ -102,3 +102,16 @@ func TestAVisionStandsForItsTimesAndARefusedImageIsToldOnce(t *testing.T) {
 		t.Fatalf("a new game tells %d messages of a missing image and opens %d files, want both once", told, files.opens-opens)
 	}
 }
+
+// TestASightRequestIsHowTheMapShows: a request sets the sight whole, its light's
+// dimming, drawing in and focus as shares, each percent held within 0 to 100
+func TestASightRequestIsHowTheMapShows(t *testing.T) {
+	w, _, _ := testCursorWorld(t)
+	transient := ready(NewTransientSystem(w)).(*TransientSystem)
+	w.Resources.View.Sight = engine.SightState{Lit: true, Trail: true}
+	transient.HandleEvent(event.GameEvent{Type: event.EventSightRequest,
+		Payload: &event.SightPayload{Dark: true, Dim: 150, Shrink: 25, Focus: -5}})
+	if got, want := w.Resources.View.Sight, (engine.SightState{Dark: true, Dim: 1, Shrink: 0.25}); got != want {
+		t.Fatalf("the sight is %+v, want %+v", got, want)
+	}
+}

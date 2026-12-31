@@ -59,13 +59,22 @@ const (
 // Collection radius (Chebyshev)
 const LootCollectRadius = 2
 
-// A sounding drop sounds where it is every LootSoundPeriod of its flight, pitched
-// up as it covers its owner's route, by LootSoundRise semitones at its end; the
-// period clears the mixer's rapid-fire cooldown, which would quieten a ping
+// A sounding drop sounds every LootSoundPeriod of its flight, pitched up as it
+// covers its owner's route, by LootSoundRise semitones at its end; the period
+// clears the mixer's rapid-fire cooldown, which would quieten a ping. A twinkling
+// drop's flight shows as LootTwinkleRune, a flash a tick.
 const (
 	LootSoundPeriod = 300 * time.Millisecond
-	LootSoundRise   = 5.0
+	LootSoundRise   = 12.0
+	LootTwinkleRune = '·'
 )
+
+// LootSpeedMax is the most times the usual a kind may have its drops fly
+const LootSpeedMax = 4
+
+// LootWayClear is how many times as far to one side as to the other a tick of a
+// twinkling drop's flight goes for that side to be its way
+const LootWayClear = 2.0
 
 // Shield (shared across all loot types)
 const (

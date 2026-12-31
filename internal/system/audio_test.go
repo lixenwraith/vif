@@ -284,6 +284,18 @@ func TestAPlacedSoundIsHeardFromTheCursor(t *testing.T) {
 	if leftBelow.Gain >= near.Gain || near.Pitch != 3 {
 		t.Errorf("far gain %.1f against near %.1f, pitch %.1f: want the far quieter and the pitch kept", leftBelow.Gain, near.Gain, near.Pitch)
 	}
+
+	// By its bearing a sound is heard from the way to its cell alone, however far
+	toward := func(dx, dy int) audio.Placement {
+		return s.placement(&event.SoundRequestPayload{X: cursor.X + dx, Y: cursor.Y + dy, Placed: true, Bearing: true, Pitch: 3})
+	}
+	right, farRight, below, above := toward(3, 0), toward(300, 0), toward(0, 200), toward(0, -200)
+	if right.Pan != 1 || farRight != right || toward(-40, 0).Pan != -1 || toward(40, -40).Pan <= 0 || toward(40, -40).Pan >= 1 {
+		t.Errorf("placements %+v near and %+v far to the right: want both whole to the right at one level, and a sound up and to the right between", right, farRight)
+	}
+	if below.Pan != 0 || below.Cutoff != parameter.PlacedDeepCutoff || above.Cutoff != 0 || below.Gain != 0 || below.Pitch != 3 {
+		t.Errorf("placements %+v straight below and %+v above: want the one below in the middle and muffled whole, neither quieter, the pitch kept", below, above)
+	}
 }
 
 // TestASoundAskedForByNameIsPlayed: what Go and a scenario ask for by a sound's name plays

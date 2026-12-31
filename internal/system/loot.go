@@ -65,9 +65,10 @@ type LootSystem struct {
 	// costs weight every owner route at the cell aspect
 	costs navigation.Costs
 
-	// The session's kinds, the code's then the scenario's, and each species' table,
-	// a scenario's where it declares one (Resources.Loot)
+	// The session's kinds, the code's then the scenario's, each one's homing, and
+	// each species' table, a scenario's where it declares one (Resources.Loot)
 	kinds  []component.LootKind
+	homing []physics.HomingProfile
 	tables [component.SpeciesMax]speciesTable
 
 	// Pity tracking per drop table and roster slot, kept until the game starts over
@@ -128,6 +129,16 @@ func (s *LootSystem) resolve() {
 		s.kinds = append(s.kinds, component.LootKind{LootSpec: component.LootSpecs[t], Look: visual.LootVisuals[t]})
 	}
 	s.kinds = append(s.kinds, declared.Kinds...)
+	// A kind's Speed is how many times as fast its drops fly a route of turns, where
+	// the acceleration a turn takes sets the pace and grows with the speed squared
+	s.homing = s.homing[:0]
+	for i := range s.kinds {
+		homing := profile.LootHoming
+		if speed := s.kinds[i].Speed; speed > 0 {
+			homing.BaseSpeed, homing.HomingAccel = homing.BaseSpeed*speed, homing.HomingAccel*speed*speed
+		}
+		s.homing = append(s.homing, homing)
+	}
 	s.tables = [component.SpeciesMax]speciesTable{}
 	for sp := component.SpeciesNone + 1; sp < component.SpeciesCount; sp++ {
 		table, _ := profile.DropTableNamed(declared, component.SpeciesNames[sp])
@@ -271,7 +282,11 @@ func (s *LootSystem) Update() {
 			// which leaves a drop circling its own cursor until something else moves it.
 			turnSeverity := physics.TurnSeverity(&kineticComp.Kinetic, targetX, targetY,
 				parameter.NavCorneringBase, 1.0)
-			physics.ApplyHoming(&kineticComp.Kinetic, targetX, targetY, &profile.LootHoming, dtSec)
+			homing := &profile.LootHoming
+			if int(lootComp.Type) < len(s.homing) {
+				homing = &s.homing[lootComp.Type]
+			}
+			physics.ApplyHoming(&kineticComp.Kinetic, targetX, targetY, homing, dtSec)
 			if turnSeverity > 0 {
 				physics.ApplyLinearDrag(&kineticComp.Kinetic,
 					turnSeverity*parameter.NavCorneringBrake, dtSec)
@@ -302,6 +317,9 @@ func (s *LootSystem) Update() {
 
 		if newGridX != curX || newGridY != curY {
 			s.world.Positions.SetPosition(lootEntity, component.PositionComponent{X: newGridX, Y: newGridY})
+			if int(lootComp.Type) < len(s.kinds) && s.kinds[lootComp.Type].Twinkle {
+				s.twinkle(lootComp, curX, curY, newGridX, newGridY)
+			}
 		}
 		if int(lootComp.Type) < len(s.kinds) && s.kinds[lootComp.Type].Sound != "" {
 			s.sound(lootComp, s.kinds[lootComp.Type].Sound, newGridX, newGridY)
@@ -359,9 +377,29 @@ func (s *LootSystem) homingTarget(
 	return kineticComp.PreciseX + flowX*lookahead, kineticComp.PreciseY + flowY*lookahead, true
 }
 
-// sound sounds a drop from where it flies once a LootSoundPeriod, the first as it
-// sets out, pitched up by the share of its owner's route it has covered: the way
-// that route goes is heard, and how far along it the drop has come
+// twinkle shows a tick of a drop's flight in flashes: a spark where it has come,
+// and its rune where it was when its way turned. A way is the side the screen
+// shows it fly to, and holds through a tick that flies to no side clearly.
+func (s *LootSystem) twinkle(drop *component.LootComponent, fromX, fromY, x, y int) {
+	across := float64(vmath.IntAbs(x-fromX)) * float64(s.world.Resources.Config.CellAspect)
+	down := float64(vmath.IntAbs(y - fromY))
+	wayX, wayY := drop.WayX, drop.WayY
+	switch {
+	case across >= parameter.LootWayClear*down:
+		wayX, wayY = cmp.Compare(x, fromX), 0
+	case down >= parameter.LootWayClear*across:
+		wayX, wayY = 0, cmp.Compare(y, fromY)
+	}
+	if (drop.WayX != 0 || drop.WayY != 0) && (drop.WayX != wayX || drop.WayY != wayY) {
+		s.world.PushLocal(event.EventFlashSpawnOneRequest, &event.FlashRequestPayload{X: fromX, Y: fromY, Char: drop.Look.Rune})
+	}
+	drop.WayX, drop.WayY = wayX, wayY
+	s.world.PushLocal(event.EventFlashSpawnOneRequest, &event.FlashRequestPayload{X: x, Y: y, Char: parameter.LootTwinkleRune})
+}
+
+// sound sounds a drop once a LootSoundPeriod of its flight, the first as it sets
+// out, from the way to where it set out and pitched up by the share of its owner's
+// route it has covered: where it came from is heard, and how far it has come
 func (s *LootSystem) sound(drop *component.LootComponent, name string, x, y int) {
 	if drop.Route > 0 {
 		if drop.Sounded += s.world.Resources.Time.DeltaTime; drop.Sounded < parameter.LootSoundPeriod {
@@ -376,7 +414,9 @@ func (s *LootSystem) sound(drop *component.LootComponent, name string, x, y int)
 			}
 		}
 	}
-	s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{Name: name, X: x, Y: y, Placed: true, Pitch: drop.Rise()})
+	s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
+		Name: name, X: drop.FromX, Y: drop.FromY, Placed: true, Bearing: true, Pitch: drop.Rise(),
+	})
 }
 
 // --- Drop Resolution ---
@@ -495,7 +535,7 @@ func (s *LootSystem) spawnLootWithBurst(lootType component.LootType, x, y, burst
 		velY = dirY * parameter.LootBurstSpeed
 	}
 
-	drop.Type, drop.Look, drop.Owner, drop.LastIntX, drop.LastIntY = lootType, s.kinds[lootType].Look, owner, x, y
+	drop.Type, drop.Look, drop.Owner, drop.FromX, drop.FromY = lootType, s.kinds[lootType].Look, owner, x, y
 	s.world.Components.Loot.SetComponent(entity, drop)
 
 	s.world.Components.Kinetic.SetComponent(entity, component.KineticComponent{
@@ -711,12 +751,25 @@ func (s *LootSystem) collectLoot(cursor, entity core.Entity, lootComp *component
 
 	pos, placed := s.world.Positions.GetPosition(entity)
 	if placed {
+		// A twinkling drop's last flash stands on its cursor's row or column, the one
+		// it came in by, and beside the cursor, which would hide it
+		flash := pos
+		if at, ok := s.world.Positions.GetPosition(cursor); ok && s.kinds[lootType].Twinkle {
+			if vmath.IntAbs(pos.X-at.X) >= vmath.IntAbs(pos.Y-at.Y) {
+				flash.Y = at.Y
+			} else {
+				flash.X = at.X
+			}
+			if flash.X == at.X && flash.Y == at.Y {
+				flash.X, flash.Y = at.X-lootComp.WayX, at.Y-lootComp.WayY
+			}
+		}
 		s.world.PushLocal(event.EventFlashSpawnOneRequest, &event.FlashRequestPayload{
-			X: pos.X, Y: pos.Y, Char: s.kinds[lootType].Look.Rune,
+			X: flash.X, Y: flash.Y, Char: s.kinds[lootType].Look.Rune,
 		})
 		if sound := s.kinds[lootType].Sound; sound != "" {
 			s.world.PushLocal(event.EventSoundRequest, &event.SoundRequestPayload{
-				Name: sound, X: pos.X, Y: pos.Y, Placed: true, Pitch: parameter.LootSoundRise,
+				Name: sound, X: lootComp.FromX, Y: lootComp.FromY, Placed: true, Bearing: true, Pitch: parameter.LootSoundRise,
 			})
 		}
 	}

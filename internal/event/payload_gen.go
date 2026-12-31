@@ -447,6 +447,7 @@ var codecSoundRequestPayload = structCodec{size: unsafe.Sizeof(SoundRequestPaylo
 	{off: unsafe.Offsetof(SoundRequestPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Placed), kind: kindBool},
+	{off: unsafe.Offsetof(SoundRequestPayload{}.Bearing), kind: kindBool},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Pitch), kind: kindFloat},
 }}
 
@@ -1809,6 +1810,9 @@ var codecSightPayload = structCodec{size: unsafe.Sizeof(SightPayload{}), fields:
 	{off: unsafe.Offsetof(SightPayload{}.Dark), kind: kindBool},
 	{off: unsafe.Offsetof(SightPayload{}.Lit), kind: kindBool},
 	{off: unsafe.Offsetof(SightPayload{}.Trail), kind: kindBool},
+	{off: unsafe.Offsetof(SightPayload{}.Dim), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(SightPayload{}.Shrink), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(SightPayload{}.Focus), kind: kindInt, size: unsafe.Sizeof(int(0))},
 }}
 
 func (p *VisionRequestPayload) codec() (*structCodec, unsafe.Pointer) {
