@@ -331,15 +331,22 @@ which concrete renderer produced them:
   a boost's air, which touches cells across the map, lies on the strobe's light while
   one runs (`BoostRenderer.ground`); a console shows it in one step, in its nearest
   background, while the envelope is past half its peak;
-- sight, before them all, keeps of a dark map's cells only what the local
-  cursor's light just fell on (`EventSightRequest { dark }`): each step throws a
-  right angle of light on the screen toward its way, its sides diagonal to the
-  screen's edges whatever the cell's aspect, which walls stop
-  (`vmath.ShadowCast`, symmetric shadowcasting), and a lit cell fades back to
-  nothing painted over `SightFade` (`RenderBuffer.Shade`). It reads the light off
-  the cursor's own cell from frame to frame, so a replay and a spectator see it as
-  its player did, and with `trail` it draws the cells the cursor walked since it
-  last jumped, its first marked as where the walk began.
+- sight, before them all, shows a dark map by the light the local cursor carries
+  (`EventSightRequest { dark }`): round on the screen whatever the cell's aspect,
+  gone `SightReach` cells out, and stopped by walls, which throw their shadows
+  (`vmath.ShadowCast`, symmetric shadowcasting, a quarter each way). The ground
+  under it is stone in two tiles, the brighter the nearer and near black past the
+  light; a wall it falls on stands as a block, brightest along the lit side and
+  dimmer a cell at a time into its top, and what any layer drew fades into the
+  ground as the light goes (`RenderBuffer.Light`). The light's cells are kept while
+  the cursor and the walls stand. `lit` lays one even light over the whole map, and
+  with `trail` the cells the cursor walked since it last jumped are drawn, the first
+  marked as where the walk began. It reads the cursor's own cell from frame to
+  frame, so a replay and a spectator see it as its player did. A console, which
+  blends nothing, shows what the light reaches as it was drawn and nothing else
+  (`RenderBuffer.Shade`), and a map lit whole as any other. Its backgrounds stay
+  exact: rounded (`SetCoarseBg`) a step of the walk sent 18 KB for 38 at 120x40
+  under tmux, and the stone went gray.
 
 An RGB write, blend or mutation over a 256-color index first resolves the index
 to its color, so no arithmetic ever runs on an index.

@@ -32,10 +32,11 @@ type ViewResource struct {
 	Sight      SightState
 }
 
-// SightState is how the map shows: Dark leaves only what the moving cursor's light
-// falls on, a moment each, and Trail draws the cells the cursor walked
+// SightState is how the map shows: Dark leaves only what the light the cursor
+// carries falls on, Lit lays that light over it whole, and Trail draws the cells
+// the cursor walked
 type SightState struct {
-	Dark, Trail bool
+	Dark, Lit, Trail bool
 }
 
 // ButtonEchoState is this instance's latest own press of a button, lit at production;

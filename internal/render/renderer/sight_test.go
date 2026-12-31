@@ -29,32 +29,29 @@ func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Durat
 	return buf
 }
 
-// TestADarkMapShowsWhatAStepsLightFellOn: on a dark map a cell shows once the light
-// of a step falls on it, ahead of the cursor and not behind it, a wall in the way
-// lit and the cell past it not, and it goes back into the dark as the light fades.
-func TestADarkMapShowsWhatAStepsLightFellOn(t *testing.T) {
+// TestADarkMapShowsWhatTheCursorsLightFallsOn: on a dark map a cell shows where the
+// light the cursor carries falls, all round it, over ground the dimmer the further
+// out; a wall in the way is lit, and the cell past it and one out of reach are dark.
+func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 	w, game := glyphWorld()
 	w.Resources.View.Sight.Dark = true
 	wall := w.CreateEntity(core.DomainShared)
 	w.Positions.SetPosition(wall, component.PositionComponent{X: 14, Y: 5})
 	w.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockAll})
 	r := NewSightRenderer(game)
-	shows := func(buf *render.RenderBuffer, x, y int) bool { return buf.CellAt(x, y).Rune == 'x' }
 
-	if buf := sightFrame(game, r, 10, 0); shows(buf, 13, 5) {
-		t.Fatal("a cursor that has not stepped lit the dark")
-	}
-	buf := sightFrame(game, r, 11, 30*time.Millisecond)
+	buf := sightFrame(game, r, 10, 0)
 	for _, c := range []struct {
 		x, y int
 		lit  bool
-	}{{13, 5, true}, {13, 4, true}, {14, 5, true}, {16, 5, false}, {9, 5, false}, {13, 9, false}} {
-		if shows(buf, c.x, c.y) != c.lit {
-			t.Errorf("after a step right from (10, 5), (%d, %d) shows %t, want %t", c.x, c.y, !c.lit, c.lit)
+	}{{13, 5, true}, {7, 5, true}, {10, 9, true}, {14, 5, true}, {16, 5, false}, {39, 23, false}} {
+		if shows := buf.CellAt(c.x, c.y).Rune == 'x'; shows != c.lit {
+			t.Errorf("with the cursor at (10, 5), (%d, %d) shows %t, want %t", c.x, c.y, shows, c.lit)
 		}
 	}
-	if buf := sightFrame(game, r, 11, 30*time.Millisecond+visual.SightFade); shows(buf, 13, 5) {
-		t.Error("a cell the light left stayed lit past the fade")
+	near, far, hid := buf.CellAt(11, 5).Bg, buf.CellAt(10, 15).Bg, buf.CellAt(16, 5).Bg
+	if color.Luma(near) <= color.Luma(far) || color.Luma(far) <= color.Luma(hid) || hid != r.dark[sightTile(16, 5)] {
+		t.Errorf("the ground shows %v by the cursor, %v far from it and %v behind the wall: want it dimmer each, the last the dark's", near, far, hid)
 	}
 }
 

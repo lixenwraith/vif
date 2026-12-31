@@ -123,7 +123,7 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 
 	case event.EventSightRequest:
 		if p, ok := ev.Payload.(*event.SightPayload); ok {
-			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Trail: p.Trail}
+			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Lit: p.Lit, Trail: p.Trail}
 		}
 
 	case event.EventVisionRequest:

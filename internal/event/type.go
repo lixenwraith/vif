@@ -479,7 +479,7 @@ const (
 	EventGrayoutEnd
 	// EventStrobeRequest (StrobeRequestPayload) [local] triggers screen flash effect
 	EventStrobeRequest
-	// EventSightRequest (SightPayload) [local] sets how this instance shows the map: dark but where its moving cursor's light falls, and the trail that cursor walked
+	// EventSightRequest (SightPayload) [local] sets how this instance shows the map: dark but where the light its cursor carries falls, lit whole by that light, and the trail that cursor walked
 	EventSightRequest
 	// EventVisionRequest (VisionRequestPayload) [local] shows an image in a circle about a cell, opening from its middle, standing and burning away
 	EventVisionRequest

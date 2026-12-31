@@ -22,21 +22,43 @@ const (
 	GrayoutMask     = MaskGlyph
 )
 
-// Sight: the moving cursor's light holds SightLightHold past its last step, longer
-// than a block's slowest cell takes, and what it fell on fades over SightFade. A
-// move of up to SightStepReach cells along one axis between frames is the walk
-// going on. A trail draws its cells as SightTrailRune and its first, where the walk
-// began, as SightStartRune.
+// Sight: the light a cursor carries is gone SightReach cells out, and SightLit is
+// the light a map lit whole lies under. A move of up to SightStepReach cells along
+// one axis between frames is the walk going on. A trail draws its cells as
+// SightTrailRune and its first, where the walk began, as SightStartRune.
 const (
-	SightLightHold = 80 * time.Millisecond
+	SightReach     = 44
+	SightLit       = 0.8
 	SightStepReach = 8
-	SightFade      = 600 * time.Millisecond
 	SightTrailRune = '·'
 	SightStartRune = '■'
 )
 
+// The ground under the light is RgbSightFloor, SightAmbient of it in the dark, leaning
+// SightDusk of the way to RgbSightDark there, in tiles of SightTileW by SightTileH
+// cells, every other one SightTileDim as bright
+const (
+	SightAmbient = 0.13
+	SightDusk    = 0.5
+	SightTileW   = 4
+	SightTileH   = 2
+	SightTileDim = 0.88
+)
+
+// A wall under the light shows SightWallBase of its color and SightWallTop more at
+// the light's whole, SightWallRim more again on the side the light falls on, which
+// carries SightWallDepth of itself a cell further into the block
+const (
+	SightWallBase  = 0.3
+	SightWallTop   = 0.75
+	SightWallRim   = 0.5
+	SightWallDepth = 0.75
+)
+
 var (
-	RgbSightTrail = color.RGB{R: 70, G: 110, B: 160}
+	RgbSightFloor = color.RGB{R: 150, G: 140, B: 120}
+	RgbSightDark  = color.RGB{R: 14, G: 20, B: 44}
+	RgbSightTrail = color.RGB{R: 255, G: 226, B: 168}
 	RgbSightStart = color.RGB{R: 255, G: 190, B: 60}
 )
 

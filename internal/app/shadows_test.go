@@ -97,7 +97,7 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 		prev = b
 	}
 	a.Tick(2)
-	if read(); sight.Dark || !sight.Trail || !a.Context().KeyCapture.Has('x') {
+	if read(); sight.Dark || !sight.Lit || !sight.Trail || !a.Context().KeyCapture.Has('x') {
 		t.Fatalf("at the goal the sight is %+v and x captured %t: want the maze lit with the trail, keys taken",
 			sight, a.Context().KeyCapture.Has('x'))
 	}
