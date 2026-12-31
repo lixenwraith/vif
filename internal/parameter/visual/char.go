@@ -55,12 +55,13 @@ var (
 
 // A walker's stride takes WalkerStride, which a cursor that moved within WalkerHold
 // keeps taking and one that stopped finishes; at rest it draws a breath every
-// WalkerBreath, WalkerSwell brighter at its top
+// WalkerBreath, WalkerSwell brighter at its top, reached in WalkerSwellSteps
 const (
 	WalkerStrideTime = 300 * time.Millisecond
 	WalkerHold       = 120 * time.Millisecond
 	WalkerBreath     = 3200 * time.Millisecond
 	WalkerSwell      = 0.15
+	WalkerSwellSteps = 4.0
 )
 
 // DensityChars are shade glyphs ordered from lowest to highest density

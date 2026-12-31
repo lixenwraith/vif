@@ -861,7 +861,9 @@ stride a `WalkerStrideTime`, its two steps trading places to the left; stopped, 
 takes the stride it is in to its end, which is its standing frame. Standing, it
 shows a breath in for the first half of every `WalkerBreath`, only one that began
 at rest, and its chest's color swells and falls by `WalkerSwell` throughout, the
-walk included, so no frame jumps to the next.
+walk included, so no frame jumps to the next; the swell moves in `WalkerSwellSteps`
+steps each way, under 2% apiece, so a standing figure adds 0.5 KB a second to what
+the game sends, where a change every frame added 2 (120x40 under tmux).
 
 Peer shield and ember fields keep their owner's color and geometry. In truecolor
 they compose at `visual.PeerFieldBlend` (30%) of local intensity over the

@@ -130,8 +130,9 @@ func (w *walker) draw(ctx *render.RenderContext, buf *render.RenderBuffer, body 
 	} else if begun := now - now%breath; w.rested <= begun && now-begun < breath/2 {
 		frame = &w.rest[1]
 	}
-	// The chest swells with the breath whether it stands or walks
-	swell := math.Sin(2 * math.Pi * float64(now%breath) / float64(breath))
+	// The chest swells with the breath whether it stands or walks, in steps too
+	// small to see, so a standing figure sends a few cells a second and not a frame
+	swell := math.Round(visual.WalkerSwellSteps*math.Sin(2*math.Pi*float64(now%breath)/float64(breath))) / visual.WalkerSwellSteps
 	colors := [3]color.RGB{visual.RgbWalkerHead, color.Scale(body, 1-visual.WalkerSwell*(1-swell)/2), visual.RgbWalkerLegs}
 	for i, glyph := range frame {
 		if glyph == ' ' {
