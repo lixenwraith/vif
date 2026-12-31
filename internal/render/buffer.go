@@ -574,6 +574,32 @@ func (b *RenderBuffer) Shade(x, y int, keep float64, base color.RGB) {
 	}
 }
 
+// Light shows a cell under light: gain scales its colors, keep of them stands over
+// ground and the rest is ground, which a cell nothing painted takes whole. A cell
+// left with ground alone is the write mask's, as one no layer tagged is.
+func (b *RenderBuffer) Light(x, y int, ground color.RGB, keep, gain float64) {
+	if !b.inBounds(x, y) {
+		return
+	}
+	i := y*b.width + x
+	cell := &b.cells[i]
+	switch {
+	case keep <= 0:
+		*cell, b.masks[i] = terminal.Cell{Bg: ground}, b.currentMask
+	case b.touched[i]:
+		b.resolvePalette(cell, true, true)
+		cell.Fg = color.Lerp(ground, color.Scale(cell.Fg, gain), keep)
+		cell.Bg = color.Lerp(ground, color.Scale(cell.Bg, gain), keep)
+	default:
+		b.resolvePalette(cell, true, false)
+		cell.Fg, cell.Bg = color.Lerp(ground, color.Scale(cell.Fg, gain), keep), ground
+	}
+	if b.masks[i] == visual.MaskNone {
+		b.masks[i] = b.currentMask
+	}
+	b.touched[i], b.coarse[i] = true, b.coarseBg
+}
+
 // === OUTPUT ===
 
 // finalize gives every cell nothing painted its region's background: the theme

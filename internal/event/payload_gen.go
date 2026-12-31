@@ -1807,6 +1807,7 @@ func (p *SightPayload) codec() (*structCodec, unsafe.Pointer) {
 
 var codecSightPayload = structCodec{size: unsafe.Sizeof(SightPayload{}), fields: []field{
 	{off: unsafe.Offsetof(SightPayload{}.Dark), kind: kindBool},
+	{off: unsafe.Offsetof(SightPayload{}.Lit), kind: kindBool},
 	{off: unsafe.Offsetof(SightPayload{}.Trail), kind: kindBool},
 }}
 

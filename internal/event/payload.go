@@ -236,10 +236,12 @@ type CursorCrushedPayload struct {
 	Entity core.Entity `toml:"entity"`
 }
 
-// SightPayload is how a map shows: Dark hides every cell the light of the cursor
-// this instance drives has not just fallen on, and Trail draws the cells it walked
+// SightPayload is how a map shows: Dark leaves of it what the light the cursor this
+// instance drives carries falls on, Lit lays that light over it whole, and Trail
+// draws the cells the cursor walked
 type SightPayload struct {
 	Dark  bool `toml:"dark"`
+	Lit   bool `toml:"lit"`
 	Trail bool `toml:"trail"`
 }
 
