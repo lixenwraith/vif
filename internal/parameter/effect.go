@@ -156,12 +156,12 @@ const (
 // A move of up to SightStepReach cells along one axis between ticks is its walk
 // going on. A wall's lit side carries SightWallDepth of its light a cell further
 // into the block. The light has reached a body where SightCatch of it falls on one
-// of its cells: fainter, it shows on no ground.
+// of its cells: fainter, it shows on no wall beside it.
 const (
 	SightReach     = 44
 	SightStepReach = 8
 	SightWallDepth = 0.75
-	SightCatch     = 0.15
+	SightCatch     = 0.1
 )
 
 // A focused light flows into the way its cursor walks: it keeps SightLeanPool of

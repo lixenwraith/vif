@@ -911,7 +911,7 @@ of its brightness is gone, and at 100 it is out; `shrink` of its reach; and by
 `focus` it flows into a wedge ahead of a walking cursor, a quarter turn wide, that
 far from round to whole. Walls a light is to show as blocks are filled
 (`render_bg`). `EventSightReached { entity, species, x, y }` answers as that light
-comes to fall on a data species, `SightCatch` of it, 0.15, as dimmed, on a cell of
+comes to fall on a data species, `SightCatch` of it, a tenth, as dimmed, on a cell of
 its body: once as it does, and again when it has left and come back. It is local,
 so a machine it moves seats one player ([Transitions](#transitions)). A maze
 request is answered by `EventMazeSpawned { cell_width, cell_height, room_x, room_y,

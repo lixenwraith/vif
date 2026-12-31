@@ -180,8 +180,8 @@ func TestTheCarriedLightTellsOfASpeciesItComesToFallOn(t *testing.T) {
 	if sight(100); told() != 0 {
 		t.Fatal("a light put out told of the species")
 	}
-	// Dimmed by 80%, the 0.66 of the light that reaches 15 cells off is under SightCatch
-	if sight(80); told() != 0 {
+	// Dimmed by 90%, the 0.66 of the light that reaches 15 cells off is under SightCatch
+	if sight(90); told() != 0 {
 		t.Fatal("a light dimmed past the catch told of the species")
 	}
 	if sight(50); told() != 1 {
