@@ -882,8 +882,8 @@ them every tick (`[states.Dark]`).
 A beholder walks the later half of every ten levels, 6 to 10, 16 to 20 and so on:
 a data species a block in size (`behavior/beholder.toml`), an eye that glances
 about and blinks, raised on the goal as the level begins. It roams the maze for no
-cursor (`Roam`), a quarter of the cursor's pace, and glows, so it shows wherever
-it is in the dark. The cursor's light must not find it: where a tenth of the
+cursor (`Roam`), nine cells a second where a held key walks the cursor 33 along a
+row and 20 along a column, and glows, so it shows wherever it is in the dark. The cursor's light must not find it: where a tenth of the
 light, as dimmed, falls on a cell of its body (`EventSightReached`), the cursor is
 gone, the dark flashes red about the beholder, and a key starts the game over at
 level 1. A light switched off finds nothing, and neither does one a wall stops,
