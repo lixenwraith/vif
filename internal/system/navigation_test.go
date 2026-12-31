@@ -340,6 +340,47 @@ func TestAFleeingBodyIsReadAWayFromTheCursors(t *testing.T) {
 	}
 }
 
+// A body asking to roam is read a way to a far cell, whatever side of it a cursor
+// stands on: a goal in the far half of what its search reaches, kept while it
+// asks until it is there, then drawn anew, and dropped the tick it stops asking
+func TestARoamingBodyIsReadAWayToAFarCell(t *testing.T) {
+	world := engine.NewWorld()
+	engine.NewGameContextWithClock(world, 80, 30, engine.NewManualClock())
+	ready(NewCursorSystem(world)).(*CursorSystem).HandleEvent(event.GameEvent{Type: event.EventCursorSpawnRequest,
+		Payload: &event.CursorSpawnRequestPayload{X: 70, Y: 15, Control: uint8(component.ControlLocal)}})
+	world.Resources.Event.Queue.Consume()
+	foot := vmath.Footprint{Width: 4, Height: 2}
+	body := newBody(world, 5, 15, 4, 2)
+	world.Components.Navigation.SetComponent(body, component.NavigationComponent{Footprint: foot, Roam: true})
+	nav := ready(NewNavigationSystem(world)).(*NavigationSystem)
+	nav.Update()
+
+	n, _ := world.Components.Navigation.GetPtr(body)
+	goal := vmath.Point{X: n.FleeGoalX, Y: n.FleeGoalY}
+	best, _, _ := nav.fleeing.Best()
+	if _, way, ok := nav.fleeing.Score(goal); n.Roam || n.FleeUntil == 0 || !ok || int64(way) < best-parameter.NavRoamBand {
+		t.Fatalf("the ask stands %v, the goal %v read until %d lies %d off, the farthest %d", n.Roam, goal, n.FleeUntil, way, best)
+	}
+	n.Roam = true
+	nav.Update()
+	if n.FleeGoalX != goal.X || n.FleeGoalY != goal.Y {
+		t.Fatalf("asking again moved the goal from %v to (%d,%d)", goal, n.FleeGoalX, n.FleeGoalY)
+	}
+
+	// Carried to its goal, it draws the next
+	k, _ := world.Components.Kinetic.GetPtr(body)
+	k.PreciseX, k.PreciseY = goal.Center()
+	n.Roam = true
+	nav.Update()
+	if next := (vmath.Point{X: n.FleeGoalX, Y: n.FleeGoalY}); next == goal {
+		t.Fatalf("a body on its goal %v kept it", goal)
+	}
+	nav.Update()
+	if n.FleeUntil != 0 {
+		t.Fatal("a body no longer asking kept its goal")
+	}
+}
+
 // A fleeing body's search settles no cell a pylon pushes its header out of, so no
 // way it is read runs through one, however open the cells round it
 func TestAFleeingBodysWayKeepsOutOfThePylons(t *testing.T) {

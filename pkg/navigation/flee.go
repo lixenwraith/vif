@@ -9,11 +9,13 @@ import (
 // FleeTerms weigh a Flee search: Reach is the farthest weighted distance it
 // settles, Weight how many thousandths of a unit of the way one unit of the
 // threats' distance is worth, and Unreached the threats' distance a cell their
-// field does not reach counts at.
+// field does not reach counts at. Far scores a cell by its way alone, the longer
+// the better: a roam's search, which no threat weighs.
 type FleeTerms struct {
 	Reach     int32
 	Weight    int32
 	Unreached int32
+	Far       bool
 }
 
 // Flee is where a body running from threats may head: a search out from its cell
@@ -80,7 +82,9 @@ func (f *Flee) Search(g *SearchGrid, c *Costs, x, y int, threat *FlowField, shut
 		if known && threat.VisitedGen[idx] == threat.CurrentGen && threat.Distances[idx] < CostUnreachable {
 			away = threat.Distances[idx]
 		}
-		f.score[idx] = int64(away)*int64(t.Weight)/1000 - int64(d)
+		if f.score[idx] = int64(away)*int64(t.Weight)/1000 - int64(d); t.Far {
+			f.score[idx] = int64(d)
+		}
 		if f.best < 0 || f.score[idx] > f.score[f.best] {
 			f.best = idx
 		}

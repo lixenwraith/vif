@@ -754,6 +754,46 @@ func (c *behaviorCtx) orbit(x, y int, radius, speed float64, clockwise bool) {
 	k.VelY = aspect.FromCircular(ty*speed + uy*radial)
 }
 
+// paceOf is a Flee's or a Roam's pace, 1 where its verb names none
+func paceOf(pace float64) (float64, error) {
+	switch {
+	case pace == 0:
+		return 1, nil
+	case !(pace > 0) || pace > component.SpeedMax:
+		return 0, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed, %v at most", pace, float64(component.SpeedMax))
+	}
+	return pace, nil
+}
+
+// wander asks navigation for a way, from the cursors or to anywhere far off, and
+// steers the body at the point it set on the last one: asked every tick, so
+// navigation answers the next and keeps the goal. Until it has, a fleeing body
+// runs straight from its target and a roaming one stands.
+func (c *behaviorCtx) wander(pace float64, flee bool) {
+	nav, ok := c.sys.world.Components.Navigation.GetPtr(c.entity)
+	if !ok {
+		return
+	}
+	nav.Flee, nav.Roam = flee, !flee
+	// A knocked-back body flies before it steers again, as under Home
+	if c.combat.RemainingKineticImmunity > 0 {
+		return
+	}
+	x, y, ok := nav.FleeX, nav.FleeY, nav.FleeUntil != 0
+	if !ok && flee {
+		x, y, ok = c.away(nav.FlowLookahead)
+	}
+	if !ok {
+		return
+	}
+	k := &c.kinetic.Kinetic
+	turn := physics.TurnSeverity(k, x, y, parameter.NavCorneringBase, 1.0)
+	physics.ApplyHomingScaled(k, x, y, &c.proto.Homing, pace, c.dtSec, true)
+	if turn > 0 {
+		physics.ApplyLinearDrag(k, turn*parameter.NavCorneringBrake, c.dtSec)
+	}
+}
+
 // away is the point reach cells from the body straight away from its target, rows
 // read by the cell aspect, which a fleeing body steers at until navigation has read
 // it a way; false with no target, or the body on it
@@ -899,6 +939,9 @@ type (
 		Rate float64 `toml:"rate"`
 	}
 	fleeArgs struct {
+		Pace float64 `toml:"pace"`
+	}
+	roamArgs struct {
 		Pace float64 `toml:"pace"`
 	}
 	waypointArgs struct {
@@ -1307,38 +1350,12 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 		}, nil
 	})
 	v.Sustained("Flee", func(a *fleeArgs) (func(*behaviorCtx), error) {
-		pace := a.Pace
-		switch {
-		case pace == 0:
-			pace = 1
-		case !(pace > 0) || pace > component.SpeedMax:
-			return nil, fmt.Errorf("pace %v is not a positive multiple of the prototype's speed, %v at most", a.Pace, float64(component.SpeedMax))
-		}
-		return func(c *behaviorCtx) {
-			nav, ok := c.sys.world.Components.Navigation.GetPtr(c.entity)
-			if !ok {
-				return
-			}
-			// Asked every tick, so navigation answers the next and keeps the goal
-			nav.Flee = true
-			// A knocked-back body flies before it steers again, as under Home
-			if c.combat.RemainingKineticImmunity > 0 {
-				return
-			}
-			x, y, ok := nav.FleeX, nav.FleeY, nav.FleeUntil != 0
-			if !ok {
-				x, y, ok = c.away(nav.FlowLookahead)
-			}
-			if !ok {
-				return
-			}
-			k := &c.kinetic.Kinetic
-			turn := physics.TurnSeverity(k, x, y, parameter.NavCorneringBase, 1.0)
-			physics.ApplyHomingScaled(k, x, y, &c.proto.Homing, pace, c.dtSec, true)
-			if turn > 0 {
-				physics.ApplyLinearDrag(k, turn*parameter.NavCorneringBrake, c.dtSec)
-			}
-		}, nil
+		pace, err := paceOf(a.Pace)
+		return func(c *behaviorCtx) { c.wander(pace, true) }, err
+	})
+	v.Sustained("Roam", func(a *roamArgs) (func(*behaviorCtx), error) {
+		pace, err := paceOf(a.Pace)
+		return func(c *behaviorCtx) { c.wander(pace, false) }, err
 	})
 	v.Sustained("Drag", func(a *dragArgs) (func(*behaviorCtx), error) {
 		if a.Rate < 0 {

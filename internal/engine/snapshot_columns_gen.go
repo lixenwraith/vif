@@ -2051,6 +2051,9 @@ func encodeColumnsNavigation(dst []byte, rows []StoreEntry[component.NavigationC
 		dst = appendBool(dst, rows[i].Value.Flee)
 	}
 	for i := range rows {
+		dst = appendBool(dst, rows[i].Value.Roam)
+	}
+	for i := range rows {
 		dst = appendInt(dst, rows[i].Value.FleeGoalX)
 	}
 	for i := range rows {
@@ -2069,7 +2072,7 @@ func encodeColumnsNavigation(dst []byte, rows []StoreEntry[component.NavigationC
 }
 
 func decodeColumnsNavigation(r *columnReader) []StoreEntry[component.NavigationComponent] {
-	n := r.rowsOf(55)
+	n := r.rowsOf(56)
 	if n == 0 {
 		return nil
 	}
@@ -2116,6 +2119,9 @@ func decodeColumnsNavigation(r *columnReader) []StoreEntry[component.NavigationC
 	}
 	for i := range rows {
 		readBool(&rows[i].Value.Flee, r)
+	}
+	for i := range rows {
+		readBool(&rows[i].Value.Roam, r)
 	}
 	for i := range rows {
 		readInt(&rows[i].Value.FleeGoalX, r)

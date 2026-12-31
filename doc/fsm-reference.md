@@ -1372,7 +1372,10 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
   cell drawn among the best, drawing again on arrival, when the cursors close on
   it or after a second or two; `pace`, 1 when left out and 100,000 at most,
   multiplies the prototype's speed and acceleration; until navigation has read it a way, it runs
-  straight from the nearest cursor), `Drag { rate }` (linear drag per second) and
+  straight from the nearest cursor), `Roam { pace }` (walks the map for no cursor: the
+  same search scores each cell by its way alone, and the body heads for a cell drawn
+  among the far half of what it reaches, keeping it until it is there; `pace` as
+  `Flee`'s), `Drag { rate }` (linear drag per second) and
   `Freeze` (no move this tick).
 - Flags: `Enraged` (combat's enrage: no knockback, the enraged color),
   `Shielded` (no damage, no stun), `ChargeLine` (the charge line: two pulses from

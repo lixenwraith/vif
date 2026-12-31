@@ -572,7 +572,7 @@ func (s *NavigationSystem) Update() {
 	// computed for it.
 	for _, entity := range entities {
 		navComp, ok := navigations.GetPtr(entity)
-		if !ok || navComp.HasDirectPath || !fresh || navComp.Flee {
+		if !ok || navComp.HasDirectPath || !fresh || navComp.Flee || navComp.Roam {
 			continue
 		}
 
@@ -741,12 +741,15 @@ func (s *NavigationSystem) flow(g *targetGroupNav, tier int) *navigation.FlowFie
 	return c
 }
 
-// fleeTerms weigh every fleeing body's search
-var fleeTerms = navigation.FleeTerms{
-	Reach:     parameter.NavFleeReach,
-	Weight:    parameter.NavFleeWeight,
-	Unreached: parameter.NavFleeUnreached,
-}
+// fleeTerms weigh every fleeing body's search, and roamTerms every roaming one's
+var (
+	fleeTerms = navigation.FleeTerms{
+		Reach:     parameter.NavFleeReach,
+		Weight:    parameter.NavFleeWeight,
+		Unreached: parameter.NavFleeUnreached,
+	}
+	roamTerms = navigation.FleeTerms{Reach: parameter.NavRoamReach, Far: true}
+)
 
 // pylonCells lists the header cells every pylon pushes a body out of: the walls
 // alone are the tiers', so a way through a pylon would be pushed back off forever
@@ -775,7 +778,9 @@ func (s *NavigationSystem) pylonCells() []vmath.Point {
 // drops the goal of one that stopped. On a tick a reader reads, a search out from each
 // body, scored by the cursors' field and kept out of the pylons, keeps its goal or,
 // once that is reached, lost or closed on or its dwell runs out, draws another, and
-// sets the point the body steers at until the next.
+// sets the point the body steers at until the next. A roaming navigator is answered
+// alike by a search no cursor weighs: its goal is drawn among the far cells it
+// reaches and kept until it is there.
 func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
 	var threat *navigation.FlowField
 	var shut []vmath.Point
@@ -786,11 +791,12 @@ func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
 		if !ok {
 			continue
 		}
-		if !nav.Flee {
+		if !nav.Flee && !nav.Roam {
 			nav.FleeUntil = 0
 			continue
 		}
-		nav.Flee = false
+		roam := !nav.Flee
+		nav.Flee, nav.Roam = false, false
 		kinetic, ok := s.world.Components.Kinetic.GetPtr(entity)
 		if !ok || !fresh {
 			continue
@@ -806,16 +812,23 @@ func (s *NavigationSystem) flee(entities []core.Entity, fresh bool) {
 		}
 		at := vmath.PointAt(kinetic.PreciseX, kinetic.PreciseY)
 		tier := s.keepTier(bodyOf(nav))
-		if !s.fleeing.Search(&s.tiers[tier].grid, &s.costs, at.X, at.Y, threat, shut, fleeTerms) {
+		from, terms := threat, fleeTerms
+		if roam {
+			from, terms = nil, roamTerms
+		}
+		if !s.fleeing.Search(&s.tiers[tier].grid, &s.costs, at.X, at.Y, from, shut, terms) {
 			nav.FleeUntil = 0
 			continue
 		}
 		goal := vmath.Point{X: nav.FleeGoalX, Y: nav.FleeGoalY}
 		score, way, kept := s.fleeing.Score(goal)
 		best, _, _ := s.fleeing.Best()
-		if nav.FleeUntil == 0 || tick >= nav.FleeUntil || !kept || way <= parameter.NavFleeArrive ||
-			score < best-parameter.NavFleeSwitch {
-			draw := vmath.MixChain(root, tick, uint64(entity))
+		draw := vmath.MixChain(root, tick, uint64(entity))
+		switch again := nav.FleeUntil == 0 || tick >= nav.FleeUntil || !kept || way <= parameter.NavFleeArrive; {
+		case roam && again:
+			goal, _ = s.fleeing.Pick(parameter.NavRoamBand, draw)
+			nav.FleeGoalX, nav.FleeGoalY, nav.FleeUntil = goal.X, goal.Y, tick+parameter.NavRoamDwell
+		case !roam && (again || score < best-parameter.NavFleeSwitch):
 			goal, _ = s.fleeing.Pick(parameter.NavFleeBand, draw)
 			nav.FleeGoalX, nav.FleeGoalY = goal.X, goal.Y
 			nav.FleeUntil = tick + parameter.NavFleeDwellMin + vmath.Mix64(draw)%(parameter.NavFleeDwellMax-parameter.NavFleeDwellMin+1)

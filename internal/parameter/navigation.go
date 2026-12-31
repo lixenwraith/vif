@@ -76,4 +76,14 @@ const (
 	// turning every second or two is what reads as erratic
 	NavFleeDwellMin = 16
 	NavFleeDwellMax = 40
+
+	// NavRoamReach is how far a roaming body's search looks for a cell to head for,
+	// and NavRoamBand how far short of the farthest it finds one may lie and still
+	// be drawn: the far half, so a roam strides across a map and not about a spot
+	NavRoamReach = 1000
+	NavRoamBand  = NavRoamReach / 2
+
+	// NavRoamDwell is the ticks a roaming body keeps a goal it has not reached
+	// before it draws another
+	NavRoamDwell = 600
 )
