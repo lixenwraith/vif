@@ -413,8 +413,9 @@ index keeps its hue family by the rules FreeBSD's teken documents, and RGB takes
 the nearest entry in CIELAB, except that the theme background is the console's
 black. Stone art sends every color but a moss or crystal glyph's as the gray of
 its luma (`pattern.Art256`), since those rules put a muted brown in the red
-family. Text that would vanish into its background, or UI text under a 2.5
-contrast ratio, takes the nearest entry that shows. Styles are resolved rather
+family. Text that would vanish into its background, or UI text under a contrast
+ratio of 3, takes the nearest entry that shows: gray on black is under it, which
+VGA's text mode draws as black with a font of 512 glyphs. Styles are resolved rather
 than sent, because the Linux console recolors dim, italic and underlined text
 and FreeBSD brightens bold.
 

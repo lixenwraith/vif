@@ -82,7 +82,7 @@ func TestQuantizedTextStaysVisible(t *testing.T) {
 
 // TestEmulatorKeepsExactCellsAndBlack: a cell kept exact leaves with its RGB, and an emulator
 // gets the console's black as the theme background's RGB, exact or not; a console keeps its
-// black and quantizes everything.
+// black and quantizes everything, a hint to no gray that it may draw as black.
 func TestEmulatorKeepsExactCellsAndBlack(t *testing.T) {
 	t.Parallel()
 	c := ConsoleFor(VGAPalette)
@@ -105,6 +105,9 @@ func TestEmulatorKeepsExactCellsAndBlack(t *testing.T) {
 				if cell.Attrs != terminal.AttrFg256|terminal.AttrBg256 || cell.Bg.R != visual.ConBlack {
 					t.Errorf("console: %q left as %+v, want entries on black", cell.Rune, cell)
 				}
+			}
+			if hint.Fg.R == visual.ConGray {
+				t.Errorf("console: a hint left as %+v, the gray a console may draw as black", hint)
 			}
 			continue
 		}
