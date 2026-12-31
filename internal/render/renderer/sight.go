@@ -221,6 +221,13 @@ func (r *SightRenderer) shade(ctx *render.RenderContext, buf *render.RenderBuffe
 				l = float64(f.light[i])
 			}
 			dark := r.dark[sightTile(x, y)]
+			// An effect is light of its own: its glyph stands as drawn on what the
+			// light leaves of its cell
+			var glyph terminal.Cell
+			own := buf.MaskAt(sx, sy)&visual.MaskTransient != 0
+			if own {
+				glyph = buf.CellAt(sx, sy)
+			}
 			switch {
 			case r.solid && l < visual.Effect256Threshold:
 				buf.Shade(sx, sy, 0, visual.RgbBackground)
@@ -235,6 +242,9 @@ func (r *SightRenderer) shade(ctx *render.RenderContext, buf *render.RenderBuffe
 				buf.Light(sx, sy, dark, min(3*l, 1), gain)
 			default:
 				buf.Light(sx, sy, f.ground[i], min(2*l, 1), 1)
+			}
+			if own {
+				buf.SetFgOnly(sx, sy, glyph.Rune, glyph.Fg, glyph.Attrs&^terminal.AttrBg256)
 			}
 		}
 	}

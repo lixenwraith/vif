@@ -82,6 +82,19 @@ func TestADeclaredKindLightsTheBoostItNames(t *testing.T) {
 	}
 }
 
+// TestADeclaredKindFliesAndShowsAsItSays: a kind's sound, hidden, twinkle and speed
+// are its drops' to fly by
+func TestADeclaredKindFliesAndShowsAsItSays(t *testing.T) {
+	sonar := "delta = 500\nsound = \"tone_a4\"\nhidden = true\ntwinkle = true\nspeed = 3.0"
+	set, err := Compile(testVocabulary(), nil, parse(t, strings.Replace(raidLoot, "delta = 500", sonar, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := set.Loot().Kinds[0]; k.Sound != "tone_a4" || !k.Hidden || !k.Twinkle || k.Speed != 3 {
+		t.Fatalf("the beacon is %+v, want it sounding, hidden, twinkling and three times as fast", k)
+	}
+}
+
 // TestWithheldLootLeavesTheCodeSpeciesTablesAlone: withheld_loot leaves the code
 // kinds it names out of every code species' table, the tiers that empties with
 // them, while the scenario's own tables keep theirs; a table marked still says so,
@@ -129,6 +142,7 @@ func TestALootCompileErrorNamesItsKindOrTableAndPlace(t *testing.T) {
 		{"boost", "reward = \"energy\"\ndelta = 500", "reward = \"boost\"\nboost = \"wind\"", `loot.beacon: boost "wind" is not one of surge, guard, gale`},
 		{"boost delta", "reward = \"energy\"", "reward = \"boost\"\nboost = \"gale\"", `loot.beacon: weapon "" and delta 500: a boost reward lights its boost alone`},
 		{"stray boost", `delta = 500`, "delta = 500\nboost = \"gale\"", `loot.beacon: boost "gale": only a boost reward lights one`},
+		{"speed", `delta = 500`, "delta = 500\nspeed = 9.0", `loot.beacon: speed 9 is not above 0 and at most 4 times the usual`},
 		{"killer", `killer = "player"`, `killer = "anyone"`, `drops.raider.killer: "anyone" is not one of any, player`},
 		{"no entry", `{ entries = [{ loot = "upgrade", rate = 1.0, count = 2 }] }`, `{ entries = [] }`, `drops.raider.tiers[1]: no entry`},
 		{"kind", `loot = "upgrade"`, `loot = "upgrde"`, `drops.raider.tiers[1].entries[0]: loot "upgrde" names no kind`},

@@ -131,7 +131,10 @@ What vif sets of the engine:
   (`AudioSystem.placement`, the library's `PlayAt`): panned by its column against
   half the view's width, quieter with distance to 18 dB down at the view's corner,
   and low-passed as it lies below the cursor, the deeper the duller, since stereo
-  has no ahead and behind.
+  has no ahead and behind. With `bearing = true` it is heard from the way to its
+  cell alone, however far: whole to the side it lies straight to, in the middle
+  straight above or below, as dull straight below as a placed sound gets, and no
+  quieter.
 - **Drones.** A sound that lasts while something is so is held, not played: its
   holder pushes `EventDroneRequest { sound, slot, level, pan, pitch }` every tick
   it should sound, and `AudioSystem` gives the engine's drone slot (library

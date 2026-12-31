@@ -211,8 +211,10 @@ func leavesLoot(dst []int64, v *component.LootComponent) []int64 {
 	dst = putInt(dst, v.Sounded)
 	dst = putInt(dst, v.Route)
 	dst = putInt(dst, v.Left)
-	dst = putInt(dst, v.LastIntX)
-	dst = putInt(dst, v.LastIntY)
+	dst = putInt(dst, v.FromX)
+	dst = putInt(dst, v.FromY)
+	dst = putInt(dst, v.WayX)
+	dst = putInt(dst, v.WayY)
 	return dst
 }
 
@@ -234,8 +236,10 @@ func setLeavesLoot(v *component.LootComponent, r *leafReader) {
 	takeInt(&v.Sounded, r)
 	takeInt(&v.Route, r)
 	takeInt(&v.Left, r)
-	takeInt(&v.LastIntX, r)
-	takeInt(&v.LastIntY, r)
+	takeInt(&v.FromX, r)
+	takeInt(&v.FromY, r)
+	takeInt(&v.WayX, r)
+	takeInt(&v.WayY, r)
 }
 
 func leavesShield(dst []int64, v *component.ShieldComponent) []int64 {

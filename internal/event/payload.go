@@ -38,15 +38,17 @@ type ScreenResizePayload struct {
 
 // SoundRequestPayload names the sound to play, which AudioSystem resolves where ID is zero;
 // an ID is one process's own, and only a journal of an earlier build holds one. A placed
-// sound sounds from its cell as the cursor this instance drives hears it,
-// and any sound Pitch semitones off its own.
+// sound sounds from its cell as the cursor this instance drives hears it, by its
+// Bearing from the way to that cell alone, however far, and any sound Pitch
+// semitones off its own.
 type SoundRequestPayload struct {
-	ID     model.SoundID `toml:"sound_id"`
-	Name   string        `toml:"sound"`
-	X      int           `toml:"x"`
-	Y      int           `toml:"y"`
-	Placed bool          `toml:"placed"`
-	Pitch  float64       `toml:"pitch"`
+	ID      model.SoundID `toml:"sound_id"`
+	Name    string        `toml:"sound"`
+	X       int           `toml:"x"`
+	Y       int           `toml:"y"`
+	Placed  bool          `toml:"placed"`
+	Bearing bool          `toml:"bearing"`
+	Pitch   float64       `toml:"pitch"`
 }
 
 // DroneRequestPayload holds the sound of a name in one of the drone slots at Level

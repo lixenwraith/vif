@@ -447,6 +447,7 @@ var codecSoundRequestPayload = structCodec{size: unsafe.Sizeof(SoundRequestPaylo
 	{off: unsafe.Offsetof(SoundRequestPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Placed), kind: kindBool},
+	{off: unsafe.Offsetof(SoundRequestPayload{}.Bearing), kind: kindBool},
 	{off: unsafe.Offsetof(SoundRequestPayload{}.Pitch), kind: kindFloat},
 }}
 

@@ -569,9 +569,9 @@ func TestAReaderOutOfSightReadsItsFieldEveryRefresh(t *testing.T) {
 }
 
 // TestASoundingDropIsHeardAlongItsRouteAndNotSeen: a hidden sounding drop wears no
-// shield, sounds placed where it flies once a period, its first as it sets out at
-// its own pitch and higher as it covers its owner's route round a wall, and at the
-// top of its rise as it is collected.
+// shield, sounds from the way to where it set out once a period, its first as it
+// sets out at its own pitch and higher as it covers its owner's route round a
+// wall, and at the top of its rise as it is collected.
 func TestASoundingDropIsHeardAlongItsRouteAndNotSeen(t *testing.T) {
 	w, owner := soloCursorWorld(t)
 	wallWithGap(w, 10)
@@ -593,8 +593,8 @@ func TestASoundingDropIsHeardAlongItsRouteAndNotSeen(t *testing.T) {
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			switch p := ev.Payload.(type) {
 			case *event.SoundRequestPayload:
-				if !p.Placed || p.Name != "tone_a4" {
-					t.Fatalf("the drop asked for %+v, want its own sound placed", *p)
+				if !p.Placed || !p.Bearing || p.X != 30 || p.Y != 5 || p.Name != "tone_a4" {
+					t.Fatalf("the drop asked for %+v, want its own sound from the way to where it set out", *p)
 				}
 				pitches = append(pitches, p.Pitch)
 			}
@@ -612,5 +612,59 @@ func TestASoundingDropIsHeardAlongItsRouteAndNotSeen(t *testing.T) {
 	}
 	if pitches[0] != 0 || pitches[n-1] != parameter.LootSoundRise || pitches[n-2] <= pitches[1] {
 		t.Errorf("pitches %v: want the first at its own, rising along the route, and the arrival's at %v", pitches, parameter.LootSoundRise)
+	}
+}
+
+// TestATwinklingDropIsSeenInFlashesAndFliesAtItsKindsSpeed: a hidden twinkling drop
+// flashes a spark at each cell a tick brings it to, its rune where its way turned
+// round a wall, and its rune beside its cursor, on the cursor's row or column, as
+// it is collected; one of a faster kind is collected sooner.
+func TestATwinklingDropIsSeenInFlashesAndFliesAtItsKindsSpeed(t *testing.T) {
+	fly := func(speed float64) (ticks int, sparks, blinks []vmath.Point) {
+		w, owner := soloCursorWorld(t)
+		wallWithGap(w, 10)
+		w.Resources.Loot.Kinds = []component.LootKind{{LootSpec: component.LootSpec{Name: "sonar"},
+			Look: component.LootLook{Rune: '*'}, Hidden: true, Twinkle: true, Speed: speed}}
+		nav := ready(NewNavigationSystem(w)).(*NavigationSystem)
+		loot := ready(NewLootSystem(w)).(*LootSystem)
+		deaths := ready(NewDeathSystem(w)).(*DeathSystem)
+		loot.spawnLootWithBurst(component.LootCount, 30, 5, 0, 0, owner, component.LootComponent{})
+		drop := w.Components.Loot.GetAllEntities()[0]
+		for ; ticks < 600 && w.Components.Loot.HasEntity(drop); ticks++ {
+			nav.Update()
+			loot.Update()
+			at, flying := w.Positions.GetPosition(drop)
+			for _, ev := range w.Resources.Event.Queue.Consume() {
+				switch p := ev.Payload.(type) {
+				case *event.FlashRequestPayload:
+					switch {
+					case p.Char == '*':
+						blinks = append(blinks, vmath.Point{X: p.X, Y: p.Y})
+					case p.Char != parameter.LootTwinkleRune || !flying || p.X != at.X || p.Y != at.Y:
+						t.Fatalf("a tick that left the drop at %v flashed %+v, want a spark where it has come", at, *p)
+					default:
+						sparks = append(sparks, vmath.Point{X: p.X, Y: p.Y})
+					}
+				}
+				if ev.Type == event.EventDeathBatch {
+					deaths.HandleEvent(ev)
+				}
+			}
+		}
+		if w.Components.Loot.HasEntity(drop) || len(sparks) < 4 || len(blinks) < 2 {
+			t.Fatalf("at speed %v, after %d ticks: the drop stands %t, %d sparks, blinks %v: want it collected, sparks along the way, a blink at a turn and one on arrival",
+				speed, ticks, w.Components.Loot.HasEntity(drop), len(sparks), blinks)
+		}
+		cursor, _ := w.Positions.GetPosition(owner)
+		last := blinks[len(blinks)-1]
+		if beside := vmath.IntAbs(last.X-cursor.X) + vmath.IntAbs(last.Y-cursor.Y); (last.X != cursor.X && last.Y != cursor.Y) ||
+			beside == 0 || beside > parameter.LootCollectRadius {
+			t.Errorf("at speed %v the last blink stands at %v by the cursor at %v, want it beside it on its row or column", speed, last, cursor)
+		}
+		return ticks, sparks, blinks
+	}
+	usual, _, _ := fly(0)
+	if fast, _, _ := fly(3); fast*2 > usual {
+		t.Errorf("a drop at three times the speed took %d ticks to the usual's %d, want under half", fast, usual)
 	}
 }

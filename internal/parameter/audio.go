@@ -127,7 +127,9 @@ func ParseNote(s string) (int, bool) {
 // A placed sound is heard from the cursor: panned by its column against half the
 // view's width, quieter with distance down to PlacedFarGain dB at the view's
 // corner, and low-passed as it lies below, from PlacedBelowCutoff Hz a row down to
-// PlacedDeepCutoff at the view's bottom edge, as stereo has no ahead and behind
+// PlacedDeepCutoff at the view's bottom edge, as stereo has no ahead and behind.
+// One placed by its bearing is panned whole to the side it lies straight to, and
+// low-passed to PlacedDeepCutoff straight below.
 const (
 	PlacedFarGain     = -18.0
 	PlacedBelowCutoff = 6000.0

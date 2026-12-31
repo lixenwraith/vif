@@ -1427,8 +1427,10 @@ reward = "energy"                   # weapon, heat, energy or boost; left out, c
 delta = 500                         # Heat or energy it adds, above 0; a weapon reward
                                     # names its weapon instead (weapon = "gun"), one charge,
                                     # and a boost reward its kind (boost = "gale")
-sound = "tone_a4"                   # Sounded from where a drop flies, a period apart (optional)
-hidden = true                       # Wears no shield, seen only in its flash as collected (optional)
+sound = "tone_a4"                   # Sounded from the way to where a drop set out, a period apart (optional)
+hidden = true                       # Wears no shield, seen only in its flashes (optional)
+twinkle = true                      # Flashes along its flight and where it turns (optional)
+speed = 3.0                         # Times as fast as the usual its drops fly, at most 4 (optional)
 
 [drops.raider]
 killer = "player"                   # Rolls only for a kill a cursor dealt; "any", the default, for every kill
@@ -1442,10 +1444,21 @@ tiers = [                           # Rolled in order, at most 8, each dropping 
 ]
 ```
 
-- `sound`: placed where the drop flies every `parameter.LootSoundPeriod`, the first
-  as it sets out, pitched up by the share of its owner's route it has covered, up to
-  `LootSoundRise` semitones, the top of which it sounds as it is collected; a
-  mistyped name is silent, as a button's is.
+- `sound`: sounded every `parameter.LootSoundPeriod` of a drop's flight, the first
+  as it sets out, from the way to where the drop set out (`EventSoundRequest`'s
+  `bearing`), so it tells where the drop came from wherever it has got to, pitched
+  up by the share of its owner's route it has covered, up to `LootSoundRise`
+  semitones, the top of which it sounds as it is collected; a mistyped name is
+  silent, as a button's is.
+- `twinkle`: a spark (`parameter.LootTwinkleRune`) flashes at the cell each tick of
+  a drop's flight brings it to, the kind's rune where its way turned, and its last
+  flash, as it is collected, stands beside its cursor on the cursor's row or
+  column. A flash shows in the dark
+  ([Rendering §5](rendering.md#5-semantic-masks-and-post-processing)).
+- `speed`: a drop cruises that many times as fast and accelerates by its square,
+  since the acceleration its turns take paces a route of them: at 3 a drop flew
+  three mazes' routes of 200 to 240 cells in 4.1 to 5.0 s for the usual's 11.8 to
+  15.6.
 - `rate`: an entry's chance, above 0 and at most 1, which grows by as much again
   for each roll in a row it misses, on streaks the table keeps for each cursor
   until the game starts over, every species naming it sharing them; a tier's

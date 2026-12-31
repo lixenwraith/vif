@@ -206,8 +206,9 @@ func (s *AudioSystem) holdDrones() {
 }
 
 // placement is where a sound sounds from the cursor this instance looks from, its
-// cell read against half the view each way; a sound placed with no cursor to hear
-// it, or not placed, sounds in the middle
+// cell read against half the view each way, or by its bearing the way to it as the
+// screen shows that, at no distance; a sound placed with no cursor to hear it, or
+// not placed, sounds in the middle
 func (s *AudioSystem) placement(p *event.SoundRequestPayload) audio.Placement {
 	at := audio.Placement{Pitch: p.Pitch}
 	cursor, ok := s.world.CursorCell(s.world.Resources.Player.Viewed())
@@ -215,6 +216,16 @@ func (s *AudioSystem) placement(p *event.SoundRequestPayload) audio.Placement {
 		return at
 	}
 	config := s.world.Resources.Config
+	if p.Bearing {
+		dx, dy := float64(p.X-cursor.X)*float64(config.CellAspect), float64(p.Y-cursor.Y)
+		if far := math.Hypot(dx, dy); far > 0 {
+			at.Pan = dx / far
+			if dy > 0 {
+				at.Cutoff = parameter.PlacedBelowCutoff * math.Pow(parameter.PlacedDeepCutoff/parameter.PlacedBelowCutoff, dy/far)
+			}
+		}
+		return at
+	}
 	dx := float64(p.X-cursor.X) / float64(max(config.ViewportWidth/2, 1))
 	dy := float64(p.Y-cursor.Y) / float64(max(config.ViewportHeight/2, 1))
 	at.Pan = max(-1, min(dx, 1))

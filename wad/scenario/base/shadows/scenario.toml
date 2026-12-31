@@ -16,13 +16,15 @@ step = "5x3"
 [systems]
 only_systems = ["cursor", "camera", "transient", "wall", "composite", "navigation", "loot", "flash", "timer", "death", "audio"]
 
-# Heard, not seen: its flash shows it arrive
+# Seen as sparks in the dark, and heard from the way to the goal
 [loot.sonar]
 rune = "•"
 color = { r = 120, g = 220, b = 255 }
 glow = { r = 40, g = 90, b = 160 }
 sound = "tone_a4"
 hidden = true
+twinkle = true
+speed = 3.0
 
 [loot.goal]
 rune = "♦"

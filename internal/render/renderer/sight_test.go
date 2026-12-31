@@ -13,8 +13,8 @@ import (
 	"github.com/lixenwraith/vif/internal/render"
 )
 
-// sightFrame draws a frame of a map full of x under the sight renderer, the cursor
-// at (x, 5) at the moment at
+// sightFrame draws a frame of a map full of x, an effect's * at (17, 5), under the
+// sight renderer, the cursor at (x, 5) at the moment at
 func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Duration) *render.RenderBuffer {
 	config := game.World.Resources.Config
 	buf := render.NewRenderBuffer(terminal.ColorModeTrueColor, config.MapWidth, config.MapHeight)
@@ -23,6 +23,8 @@ func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Durat
 			buf.SetFgOnly(x, y, 'x', color.RGB{R: 200}, terminal.AttrNone)
 		}
 	}
+	buf.SetWriteMask(visual.MaskTransient)
+	buf.SetFgOnly(17, 5, '*', color.RGB{G: 200}, terminal.AttrNone)
 	r.Render(render.RenderContext{GameTime: engine.SimEpoch.Add(at), CursorX: x, CursorY: 5, CursorValid: true,
 		MapWidth: config.MapWidth, MapHeight: config.MapHeight, ViewportWidth: config.MapWidth,
 		ViewportHeight: config.MapHeight, CellAspect: 0.5}, buf)
@@ -31,7 +33,8 @@ func sightFrame(game *engine.GameContext, r *SightRenderer, x int, at time.Durat
 
 // TestADarkMapShowsWhatTheCursorsLightFallsOn: on a dark map a cell shows where the
 // light the cursor carries falls, all round it, over ground the dimmer the further
-// out; a wall in the way is lit, and the cell past it and one out of reach are dark.
+// out; a wall in the way is lit, and the cell past it and one out of reach are dark,
+// where an effect still shows as drawn.
 func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 	w, game := glyphWorld()
 	w.Resources.View.Sight.Dark = true
@@ -49,9 +52,12 @@ func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 			t.Errorf("with the cursor at (10, 5), (%d, %d) shows %t, want %t", c.x, c.y, shows, c.lit)
 		}
 	}
-	near, far, hid := buf.CellAt(11, 5).Bg, buf.CellAt(10, 15).Bg, buf.CellAt(16, 5).Bg
-	if color.Luma(near) <= color.Luma(far) || color.Luma(far) <= color.Luma(hid) || hid != r.dark[sightTile(16, 5)] {
-		t.Errorf("the ground shows %v by the cursor, %v far from it and %v behind the wall: want it dimmer each, the last the dark's", near, far, hid)
+	near, out, hid := buf.CellAt(11, 5).Bg, buf.CellAt(10, 15).Bg, buf.CellAt(16, 5).Bg
+	if color.Luma(near) <= color.Luma(out) || color.Luma(out) <= color.Luma(hid) || hid != r.dark[sightTile(16, 5)] {
+		t.Errorf("the ground shows %v by the cursor, %v far from it and %v behind the wall: want it dimmer each, the last the dark's", near, out, hid)
+	}
+	if own := buf.CellAt(17, 5); own.Rune != '*' || own.Fg != (color.RGB{G: 200}) || own.Bg != r.dark[sightTile(17, 5)] {
+		t.Errorf("an effect behind the wall shows as %+v, want its glyph as drawn on the dark", own)
 	}
 }
 

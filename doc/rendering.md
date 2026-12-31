@@ -338,8 +338,9 @@ which concrete renderer produced them:
   under it is stone in two tiles, the brighter the nearer and near black past the
   light; a wall it falls on stands as a block, brightest along the lit side and
   dimmer a cell at a time into its top, and what any layer drew fades into the
-  ground as the light goes (`RenderBuffer.Light`). The light's cells are kept while
-  the cursor and the walls stand. `lit` lays one even light over the whole map, and
+  ground as the light goes (`RenderBuffer.Light`). An effect's glyph
+  (`MaskTransient`), a flash among them, is light of its own and stands as drawn,
+  in the dark too. The light's cells are kept while the cursor and the walls stand. `lit` lays one even light over the whole map, and
   with `trail` the cells the cursor walked since it last jumped are drawn, the first
   marked as where the walk began. It reads the cursor's own cell from frame to
   frame, so a replay and a spectator see it as its player did. A console, which
