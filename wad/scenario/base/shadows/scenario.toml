@@ -1,4 +1,4 @@
-description = "Shadows: walk a dark maze to its goal by the light you carry, which burns energy and Enter switches, or by the sonar space, a right or a double click sends from the goal along the way. Each maze found is a level, and the light burns faster."
+description = "Shadows: walk a dark maze to its goal by the light you carry, which burns energy and Enter switches, or by the sonar space, a right or a double click sends from the goal along the way. Each maze found is a level, and the light burns faster. From level 6 a beholder walks the maze: keep your light off it."
 min_players = 1
 max_players = 1
 
@@ -15,6 +15,9 @@ max_players = 1
 # out, and Enter switches it, on with any energy. Under 20 energy it dims, 5% a
 # point. From level 10 it draws in 5% a level, to half at 20, and flows as far into
 # a wedge ahead of the walk.
+#
+# A beholder walks the later half of every ten levels from the goal, seen in the
+# dark. The light falling on it takes the cursor, and a key starts the game over.
 
 [map]
 min_width = 55
@@ -22,7 +25,7 @@ min_height = 21
 step = "5x3"
 
 [systems]
-only_systems = ["cursor", "camera", "transient", "wall", "composite", "navigation", "loot", "flash", "timer", "death", "audio", "energy"]
+only_systems = ["cursor", "camera", "transient", "wall", "composite", "navigation", "loot", "flash", "timer", "death", "audio", "energy", "behavior"]
 
 # Seen as sparks in the dark, and heard from the way to the goal
 [loot.sonar]
@@ -38,6 +41,9 @@ speed = 3.0
 rune = "♦"
 color = { r = 255, g = 200, b = 60 }
 glow = { r = 120, g = 90, b = 20 }
+
+[behaviors]
+beholder = { file = "behavior/beholder.toml" }
 
 [regions.main]
 initial = "Boot"
@@ -60,6 +66,10 @@ on_enter = [
     { action = "CopyVar", payload = { name = "focus", source_var = "shrink" } },
     { action = "MultiplyVar", payload = { name = "shrink", delta = 5 } },
     { action = "MultiplyVar", payload = { name = "focus", delta = 10 } },
+    # A beholder walks the later half of every ten levels: 6 to 10, 16 to 20
+    { action = "CopyVar", payload = { name = "beholds", source_var = "level" } },
+    { action = "DecrementVar", payload = { name = "beholds", delta = 1 } },
+    { action = "ModuloVar", payload = { name = "beholds", delta = 10 } },
 
     { action = "ConfigToVar", payload = { field = "viewport_width", name = "cols" } },
     { action = "ConfigToVar", payload = { field = "viewport_height", name = "rows" } },
@@ -176,6 +186,7 @@ transitions = [
 parent = "Dark"
 on_enter = [
     { action = "EmitEvent", event = "EventLootSpawnRequest", payload = { type = "goal", x = 0, y = 0, still = true }, payload_vars = { x = "goal_x", y = "goal_y" } },
+    { action = "EmitEvent", event = "EventBehaviorSpawnRequest", payload = { program = "beholder", x = 0, y = 0 }, payload_vars = { x = "goal_x", y = "goal_y" }, guard = "VarCompare", guard_args = { var = "beholds", op = "gte", value = 5 } },
     { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "Level {}: find the goal. Enter switches your light, space sends a sonar" }, payload_vars = { message = "level" } },
 ]
 transitions = [
@@ -186,6 +197,36 @@ transitions = [
         { name = "PayloadIntCompareVar", args = { field = "x", op = "eq", var = "goal_x" } },
         { name = "PayloadIntCompareVar", args = { field = "y", op = "eq", var = "goal_y" } },
     ] } },
+    { trigger = "EventSightReached", target = "Caught", guard = "PayloadSpeciesIn", guard_args = { field = "species", names = ["beholder"] } },
+]
+
+# The light fell on a beholder, which is the end of who carried it: the dark flashes
+# red about the beholder, and any key a moment on starts the game over
+[states.Caught]
+parent = "Root"
+on_exit = [
+    { action = "EmitEvent", event = "EventKeyCaptureRequest" },
+]
+on_enter = [
+    { action = "EmitEvent", event = "EventSightRequest", payload = { dark = true } },
+    { action = "EmitEvent", event = "EventCursorDespawnRequest", payload = { all = true } },
+    { action = "EmitEvent", event = "EventStrobeRequest", payload = { color = { r = 255, g = 0, b = 0 }, intensity = 1.0, duration_ms = 250 } },
+    { action = "EmitEvent", event = "EventSoundRequest", payload = { sound = "buzz" } },
+    { action = "EmitEvent", event = "EventKeyCaptureRequest", payload = { keys = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \r" } },
+    { action = "EmitEvent", event = "EventMetaStatusMessageRequest", payload = { message = "A beholder saw your light on level {}: any key for a new game" }, payload_vars = { message = "level" } },
+]
+transitions = [
+    { trigger = "EventInputPressed", target = "Over", guard = "StateTimeExceeds", guard_args = { ms = 500 } },
+    { trigger = "EventFireSpecialRequest", target = "Over", guard = "And", guard_args = { guards = [
+        { name = "StateTimeExceeds", args = { ms = 500 } },
+        { name = "PayloadBoolEquals", args = { field = "repeat", value = false } },
+    ] } },
+]
+
+[states.Over]
+parent = "Root"
+on_enter = [
+    { action = "EmitEvent", event = "EventGameResetRequest" },
 ]
 
 # The maze lit, the walk drawn from where it began; any key a moment on lays the next.
@@ -216,6 +257,7 @@ transitions = [
 parent = "Root"
 on_enter = [
     { action = "EmitEvent", event = "EventCursorDespawnRequest", payload = { all = true } },
+    { action = "EmitEvent", event = "EventBehaviorCancelRequest", payload = { program = "beholder" } },
 ]
 transitions = [
     { trigger = "Tick", target = "Boot" },

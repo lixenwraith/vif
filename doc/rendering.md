@@ -340,17 +340,20 @@ which concrete renderer produced them:
   dimmer a cell at a time into its top, and what any layer drew fades into the
   ground as the light goes (`RenderBuffer.Light`). An effect's glyph
   (`MaskTransient`), a flash among them, is light of its own and stands as drawn,
-  in the dark too. A cell the light leaves, as it moves on, dims or goes out, fades
+  in the dark too, and so does the body of a data species that glows (`glow`), its
+  cells with a background whole (`MaskTransient` with `MaskComposite`). A cell the light leaves, as it moves on, dims or goes out, fades
   from full light over `SightFade`, 0.6 s. A request can dim the light (`dim`), draw
   its reach in (`shrink`) and focus it (`focus`): focused, it flows ahead of a
   walking cursor, keeping `SightLeanPool` of its reach round the cursor and
   reaching `SightLeanAhead` times it within 45 degrees of the walk's way, which
   holds its area, and follows a turn and settles back round a cursor that stands
-  by `SightLeanEase`. The light's cells are kept while the cursor, the walls and
-  its shape stand. `lit` lays one even light over the whole map, and
-  with `trail` the cells the cursor walked since it last jumped are drawn, the first
-  marked as where the walk began. It reads the cursor's own cell from frame to
-  frame, so a replay and a spectator see it as its player did. A console, which
+  by `SightLeanEase`. The light is the game's, not the renderer's: `TransientSystem`
+  carries it each tick to the viewed cursor's cell and casts it
+  (`ViewResource.Light`, `SightLight.Carry`), its cells kept while the cursor, the
+  walls and its shape stand, so a replay and a spectator see it as its player did,
+  and the renderer shows what it reads there. `lit` lays one even light over the
+  whole map, and with `trail` the cells the cursor walked since it last jumped are
+  drawn, the first marked as where the walk began. A console, which
   blends nothing, shows what the light reaches as it was drawn and nothing else
   (`RenderBuffer.Shade`), and a map lit whole as any other. Its backgrounds stay
   exact: rounded (`SetCoarseBg`) a step of the walk sent 18 KB for 38 at 120x40
@@ -848,6 +851,19 @@ turning every `WraithGlowPeriod`, at the peer blend, its rim green in 256 colors
 The local cursor and the inverted marker read the cell underneath through one
 `cellContent`, which picks the cell's top glyph as typing does, so what they show
 is what a keystroke would hit.
+
+On a map that steps its cursor (`[map] step`) the local cursor is a walker
+instead, a figure three cells each way about its cell: a head, a body in the color
+the cell would have taken and legs, six rows of six quadrant pixels in truecolor
+(`visual.WalkerRest`, `WalkerStride`) and three rows of glyphs on a console. It
+keeps no state but the renderer's: a move within `WalkerHold` keeps it striding, a
+stride a `WalkerStrideTime`, its two steps trading places to the left; stopped, it
+takes the stride it is in to its end, which is its standing frame. Standing, it
+shows a breath in for the first half of every `WalkerBreath`, only one that began
+at rest, and its chest's color swells and falls by `WalkerSwell` throughout, the
+walk included, so no frame jumps to the next; the swell moves in `WalkerSwellSteps`
+steps each way, under 2% apiece, so a standing figure adds 0.5 KB a second to what
+the game sends, where a change every frame added 2 (120x40 under tmux).
 
 Peer shield and ember fields keep their owner's color and geometry. In truecolor
 they compose at `visual.PeerFieldBlend` (30%) of local intensity over the

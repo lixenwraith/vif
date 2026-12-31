@@ -128,6 +128,8 @@ type prototypeDoc struct {
 	Color  color.RGB          `toml:"color"`
 	Fg256  *uint8             `toml:"fg256"`
 	Bg256  *uint8             `toml:"bg256"`
+	Glow   bool               `toml:"glow"`
+	Bar    *bool              `toml:"bar"`
 }
 
 type cellDoc struct {
@@ -213,6 +215,8 @@ func (d *prototypeDoc) prototype(name string, species component.SpeciesType, loo
 		Lifetime:         time.Duration(d.LifetimeMs) * time.Millisecond,
 		Pattern:          time.Duration(d.PatternMs) * time.Millisecond,
 		EntranceDuration: time.Duration(d.EntranceMs) * time.Millisecond,
+		Glow:             d.Glow,
+		Barless:          d.Bar != nil && !*d.Bar,
 	}
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }

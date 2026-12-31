@@ -6,7 +6,9 @@ import (
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vmath"
@@ -17,7 +19,9 @@ import (
 // its energy at level 1 and that Enter switches, the walk along the maze's way
 // reaches the goal, the maze lights with the walk's trail, and a key lays the next
 // level's maze in the dark, where the light burns its energy down, goes out at
-// none and is lit again dim once some has come back.
+// none and is lit again dim once some has come back. No beholder walks a level
+// before the sixth, whose own stands at the goal; the light falling on it takes the
+// cursor, and a key then starts the game over at level 1.
 func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "shadows"}
@@ -33,10 +37,12 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	var at, goal vmath.Point
 	var sight engine.SightState
 	var level, energy int64
+	var beholders []core.Entity
 	read := func() (placed bool) {
 		w.RunSafe(func() {
 			pos, ok := w.LocalCursor()
 			at, placed = vmath.Point{X: pos.X, Y: pos.Y}, ok
+			beholders = w.Components.Behavior.Entities()
 			goal = vmath.Point{X: int(w.Resources.Scenario.Var("goal_x")), Y: int(w.Resources.Scenario.Var("goal_y"))}
 			sight, level = w.Resources.View.Sight, w.Resources.Scenario.Var("level")
 			if held, ok := w.Components.Energy.GetPtr(w.Resources.Player.Entity); ok {
@@ -73,53 +79,57 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	}
 
 	// The blocks' way to the goal, as the walk takes it
-	open := func(b vmath.Point) (free bool) {
-		w.RunSafe(func() {
-			free = !w.Positions.IsBlocked(vmath.Point{X: b.X*5 + 2, Y: b.Y*3 + 1}, component.WallBlockCursor)
-		})
-		return free
-	}
-	ways := []struct {
-		d vmath.Point
-		m input.MotionOp
-	}{{vmath.Point{X: 1}, input.MotionRight}, {vmath.Point{X: -1}, input.MotionLeft}, {vmath.Point{Y: 1}, input.MotionDown}, {vmath.Point{Y: -1}, input.MotionUp}}
-	from, to := vmath.Point{X: at.X / 5, Y: at.Y / 3}, vmath.Point{X: goal.X / 5, Y: goal.Y / 3}
-	came := map[vmath.Point]vmath.Point{from: from}
-	for queue := []vmath.Point{from}; len(queue) > 0; queue = queue[1:] {
-		for _, way := range ways {
-			if n := (vmath.Point{X: queue[0].X + way.d.X, Y: queue[0].Y + way.d.Y}); open(n) {
-				if _, seen := came[n]; !seen {
-					came[n], queue = queue[0], append(queue, n)
+	walk := func() {
+		t.Helper()
+		open := func(b vmath.Point) (free bool) {
+			w.RunSafe(func() {
+				free = !w.Positions.IsBlocked(vmath.Point{X: b.X*5 + 2, Y: b.Y*3 + 1}, component.WallBlockCursor)
+			})
+			return free
+		}
+		ways := []struct {
+			d vmath.Point
+			m input.MotionOp
+		}{{vmath.Point{X: 1}, input.MotionRight}, {vmath.Point{X: -1}, input.MotionLeft}, {vmath.Point{Y: 1}, input.MotionDown}, {vmath.Point{Y: -1}, input.MotionUp}}
+		from, to := vmath.Point{X: at.X / 5, Y: at.Y / 3}, vmath.Point{X: goal.X / 5, Y: goal.Y / 3}
+		came := map[vmath.Point]vmath.Point{from: from}
+		for queue := []vmath.Point{from}; len(queue) > 0; queue = queue[1:] {
+			for _, way := range ways {
+				if n := (vmath.Point{X: queue[0].X + way.d.X, Y: queue[0].Y + way.d.Y}); open(n) {
+					if _, seen := came[n]; !seen {
+						came[n], queue = queue[0], append(queue, n)
+					}
 				}
 			}
 		}
-	}
-	if _, reached := came[to]; !reached {
-		t.Fatalf("no way through the maze from %v to the goal %v", at, goal)
-	}
-	var path []vmath.Point
-	for b := to; b != from; b = came[b] {
-		path = append([]vmath.Point{b}, path...)
-	}
-	prev := from
-	for _, b := range path {
-		step := vmath.Point{X: b.X - prev.X, Y: b.Y - prev.Y}
-		for _, way := range ways {
-			if way.d == step {
-				a.Inject(&input.Intent{Type: input.IntentMotion, Motion: way.m, Count: 1})
+		if _, reached := came[to]; !reached {
+			t.Fatalf("no way through the maze from %v to the goal %v", at, goal)
+		}
+		var path []vmath.Point
+		for b := to; b != from; b = came[b] {
+			path = append([]vmath.Point{b}, path...)
+		}
+		prev := from
+		for _, b := range path {
+			step := vmath.Point{X: b.X - prev.X, Y: b.Y - prev.Y}
+			for _, way := range ways {
+				if way.d == step {
+					a.Inject(&input.Intent{Type: input.IntentMotion, Motion: way.m, Count: 1})
+				}
 			}
+			want := vmath.Point{X: b.X*5 + 2, Y: b.Y*3 + 1}
+			for i := 0; i < 20 && at != want; i++ {
+				a.Tick(1)
+				a.InputTick()
+				read()
+			}
+			if at != want {
+				t.Fatalf("the walk to block %v stands at %v, want %v", b, at, want)
+			}
+			prev = b
 		}
-		want := vmath.Point{X: b.X*5 + 2, Y: b.Y*3 + 1}
-		for i := 0; i < 20 && at != want; i++ {
-			a.Tick(1)
-			a.InputTick()
-			read()
-		}
-		if at != want {
-			t.Fatalf("the walk to block %v stands at %v, want %v", b, at, want)
-		}
-		prev = b
 	}
+	walk()
 	a.Tick(2)
 	if read(); sight.Dark || !sight.Lit || !sight.Trail || !a.Context().KeyCapture.Has('x') {
 		t.Fatalf("at the goal the sight is %+v and x captured %t: want the maze lit with the trail, keys taken",
@@ -151,5 +161,56 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	a.Tick(40)
 	if enter(); energy < 2 || energy > 6 || math.Abs(sight.Dim-(1-float64(energy)/20)) > 1e-9 {
 		t.Fatalf("lit again two seconds on, the light holds %d energy under sight %+v: want it on and dim by what it lacks of 20", energy, sight)
+	}
+
+	// Level 2 found as if it were the fifth, so the next laid is the sixth
+	if len(beholders) != 0 {
+		t.Fatalf("%d beholders walk level 2, want none before the sixth", len(beholders))
+	}
+	walk()
+	w.RunSafe(func() {
+		state := a.scheduler.ExportFSM()
+		for i := range state.Variables {
+			if state.Variables[i].Name == "level" {
+				state.Variables[i].Value = 5
+			}
+		}
+		if err := a.scheduler.ImportFSM(state, false); err != nil {
+			t.Fatalf("setting the level: %v", err)
+		}
+	})
+	a.Tick(12)
+	a.Inject(a.inputMachine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'x'}))
+	for i := 0; i < 50 && (!sight.Dark || at == goal); i++ {
+		a.Tick(1)
+		read()
+	}
+	var beholder component.SpeciesType
+	w.RunSafe(func() {
+		if len(beholders) == 1 {
+			b, _ := w.Components.Behavior.GetComponent(beholders[0])
+			beholder = w.Resources.Behaviors[b.Program].Species
+		}
+	})
+	if level != 6 || !sight.Dark || beholder == 0 {
+		t.Fatalf("level %d stands under sight %+v with %d beholders, want the sixth's dark maze and its one", level, sight, len(beholders))
+	}
+
+	// The light on the beholder, as the transient system tells it
+	w.RunSafe(func() {
+		w.PushLocal(event.EventSightReached, &event.SightReachedPayload{Entity: beholders[0], Species: beholder})
+	})
+	a.Tick(3)
+	if placed := read(); placed || !sight.Dark || !a.Context().KeyCapture.Has('x') {
+		t.Fatalf("caught, the cursor stands %t under sight %+v with x captured %t: want it gone in the dark, keys taken",
+			placed, sight, a.Context().KeyCapture.Has('x'))
+	}
+	a.Tick(12)
+	a.Inject(a.inputMachine.Process(terminal.Event{Type: terminal.EventKey, Key: terminal.KeyRune, Rune: 'x'}))
+	for i := 0; i < 50 && (level != 1 || !read() || !sight.Dark); i++ {
+		a.Tick(1)
+	}
+	if read(); level != 1 || len(beholders) != 0 || energy != 100 {
+		t.Fatalf("after a key level %d holds %d energy with %d beholders: want level 1 anew, the light full and no beholder", level, energy, len(beholders))
 	}
 }

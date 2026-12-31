@@ -407,6 +407,27 @@ on_update = [{ action = "Flee", payload = { pace = ` + pace + ` } }]
 	}
 }
 
+// TestARoamAsksItsWayEachTickAndStandsUntilItIsRead: a roaming body asks every
+// tick and runs for no cursor: it stands until navigation has read it a way, then
+// steers at the point navigation set
+func TestARoamAsksItsWayEachTickAndStandsUntilItIsRead(t *testing.T) {
+	program := wardenHead("Walk") + `
+[states.Walk]
+on_update = [{ action = "Roam" }]
+`
+	ctx, s, header := newProgramWorld(t, program, wardenX-10, wardenY)
+	w := ctx.World
+	nav, _ := w.Components.Navigation.GetPtr(header)
+	k, _ := w.Components.Kinetic.GetPtr(header)
+	if stepBehaviors(w, s); !nav.Roam || nav.Flee || k.VelX != 0 || k.VelY != 0 {
+		t.Fatalf("asked to roam %v and to flee %v, running (%.2f,%.2f), want a body standing with no way read", nav.Roam, nav.Flee, k.VelX, k.VelY)
+	}
+	nav.Roam, nav.FleeUntil, nav.FleeX, nav.FleeY = false, 1, k.PreciseX-10, k.PreciseY
+	if stepBehaviors(w, s); !nav.Roam || k.VelX >= 0 || k.VelY != 0 {
+		t.Fatalf("asked %v, running (%.2f,%.2f), want left at the point navigation set", nav.Roam, k.VelX, k.VelY)
+	}
+}
+
 // TestAVerbAsksWhatABodyCanFly: a pace is a multiple of the prototype's speed and an orbit a
 // circle a map may hold, so no speed made of either is anything but a number.
 func TestAVerbAsksWhatABodyCanFly(t *testing.T) {
@@ -416,6 +437,8 @@ func TestAVerbAsksWhatABodyCanFly(t *testing.T) {
 		`{ action = "Orbit", payload = { to = "stored", radius = 1e305, lap_ms = 1 } }`:     "radius 1e+305 is not a positive number of cells",
 		`{ action = "Orbit", payload = { to = "stored", radius = 2000.0, lap_ms = 1000 } }`: "",
 		`{ action = "Flee", payload = { pace = 100.0 } }`:                                   "",
+		`{ action = "Roam", payload = { pace = -1.0 } }`:                                    "pace -1 is not a positive multiple",
+		`{ action = "Roam", payload = { pace = 0.5 } }`:                                     "",
 	} {
 		doc, err := toml.NewParser([]byte(wardenHead("Run") + "\n[states.Run]\non_update = [" + verb + "]\n")).Parse()
 		if err != nil {

@@ -854,7 +854,8 @@ it with a walled maze (`EventMazeSpawned`); the goal is the middle of a room of
 three blocks by three drawn clear of the outer wall, and the cursor stands on an
 open block among the farthest from it by the maze's way. The cursor walks a block
 a press of `h`, `j`, `k`, `l` or an arrow and nothing else moves it (`[map]
-step`); a wall is a bump. The map is dark (`EventSightRequest`), and the cursor
+step`); a wall is a bump, and it shows as a walker, a small figure that breathes
+where it stands and strides as it walks. The map is dark (`EventSightRequest`), and the cursor
 carries a light that fades with distance and that the walls stop: it shows the
 ground about it, the walls as blocks lit on the side it falls on, their shadows
 behind them, and the goal's `♦` when it falls there. A press of
@@ -877,6 +878,16 @@ a level, to half at level 20, and as far flows into a wedge ahead of the walk
 (`EventSightRequest`'s `shrink` and `focus`). The energy carries from one level to
 the next. The scenario keeps it in variables, a hundred to a point, and steps
 them every tick (`[states.Dark]`).
+
+A beholder walks the later half of every ten levels, 6 to 10, 16 to 20 and so on:
+a data species a block in size (`behavior/beholder.toml`), an eye that glances
+about and blinks, raised on the goal as the level begins. It roams the maze for no
+cursor (`Roam`), nine cells a second where a held key walks the cursor 33 along a
+row and 20 along a column, and glows, so it shows wherever it is in the dark. The cursor's light must not find it: where a tenth of the
+light, as dimmed, falls on a cell of its body (`EventSightReached`), the cursor is
+gone, the dark flashes red about the beholder, and a key starts the game over at
+level 1. A light switched off finds nothing, and neither does one a wall stops,
+so a beholder is kept from by the way taken, round a corner, or in the dark.
 
 `tutorial` runs with combat off: no weapon or particle system runs, so Enter, Space
 and auto-fire do nothing, and the glyph spawner is off until free practice. Each

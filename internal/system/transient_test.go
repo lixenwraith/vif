@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/lixenwraith/ascimage"
+	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -113,5 +115,76 @@ func TestASightRequestIsHowTheMapShows(t *testing.T) {
 		Payload: &event.SightPayload{Dark: true, Dim: 150, Shrink: 25, Focus: -5}})
 	if got, want := w.Resources.View.Sight, (engine.SightState{Dark: true, Dim: 1, Shrink: 0.25}); got != want {
 		t.Fatalf("the sight is %+v, want %+v", got, want)
+	}
+}
+
+// TestTheCarriedLightTellsOfASpeciesItComesToFallOn: in the dark the light the
+// viewed cursor carries tells of a data species once as it comes to fall on a cell
+// of its body, not while it stays there, nor through a wall or put out, and again
+// when it comes back
+func TestTheCarriedLightTellsOfASpeciesItComesToFallOn(t *testing.T) {
+	w, cursor, _ := testCursorWorld(t)
+	transient := ready(NewTransientSystem(w)).(*TransientSystem)
+	w.Resources.Behaviors = []component.BehaviorPrototype{{Name: "warden", Species: component.SpeciesDataFirst}}
+	header := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(header, component.PositionComponent{X: 21, Y: 5})
+	var members []component.MemberEntry
+	for col := range 2 {
+		m := w.CreateEntity(core.DomainShared)
+		w.Positions.SetPosition(m, component.PositionComponent{X: 20 + col, Y: 5})
+		members = append(members, component.MemberEntry{Entity: m, OffsetX: col - 1})
+	}
+	w.Components.Header.SetComponent(header, component.HeaderComponent{Behavior: component.BehaviorData, MemberEntries: members})
+	w.Components.Behavior.SetComponent(header, component.BehaviorComponent{})
+	if at, _ := w.Positions.GetPosition(cursor); w.Resources.Player.Viewed() != cursor || at.X != 5 || at.Y != 5 {
+		t.Fatalf("the viewed cursor %d stands at %+v, want the first at (5, 5)", w.Resources.Player.Viewed(), at)
+	}
+	w.Resources.Event.Queue.Consume()
+
+	told := func() (n int) {
+		for _, ev := range w.Resources.Event.Queue.Consume() {
+			if ev.Type != event.EventSightReached {
+				continue
+			}
+			if p := ev.Payload.(*event.SightReachedPayload); p.Entity != header || p.Species != component.SpeciesDataFirst || p.X != 21 || p.Y != 5 {
+				t.Fatalf("the light told of %+v, want the warden at its header", p)
+			}
+			n++
+		}
+		return n
+	}
+	sight := func(dim int) {
+		transient.HandleEvent(event.GameEvent{Type: event.EventSightRequest, Payload: &event.SightPayload{Dark: true, Dim: dim}})
+	}
+
+	if transient.Update(); told() != 0 {
+		t.Fatal("a map not dark told of a species in the light")
+	}
+	if sight(0); told() != 1 {
+		t.Fatal("the dark falling told nothing of the species 15 cells off, in the light")
+	}
+	if transient.Update(); told() != 0 {
+		t.Fatal("a species staying in the light was told again")
+	}
+	wall := w.CreateEntity(core.DomainShared)
+	w.Positions.SetPosition(wall, component.PositionComponent{X: 12, Y: 5})
+	w.Components.Wall.SetComponent(wall, component.WallComponent{BlockMask: component.WallBlockAll})
+	if transient.Update(); told() != 0 {
+		t.Fatal("a species behind a wall was told")
+	}
+	w.Components.Wall.RemoveEntity(wall)
+	w.Positions.RemoveEntity(wall)
+	if transient.Update(); told() != 1 {
+		t.Fatal("the wall gone, the light told nothing of the species it fell on again")
+	}
+	if sight(100); told() != 0 {
+		t.Fatal("a light put out told of the species")
+	}
+	// Dimmed by 90%, the 0.66 of the light that reaches 15 cells off is under SightCatch
+	if sight(90); told() != 0 {
+		t.Fatal("a light dimmed past the catch told of the species")
+	}
+	if sight(50); told() != 1 {
+		t.Fatal("a light bright again told nothing of the species")
 	}
 }

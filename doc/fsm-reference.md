@@ -38,7 +38,8 @@ coordinator's, sent under the same bounds, held in memory and saved in its
 │   ├── downloads/             # what sessions' hosts sent, as td-3f2a9c1b0e7d/
 │   └── base/                  # the shipped scenarios
 │       ├── armada/            # scenario.toml and stars.toml, its corpus
-│       ├── blank/, dummy/, magic/, recall/, shadows/  # scenario.toml alone
+│       ├── blank/, dummy/, magic/, recall/  # scenario.toml alone
+│       ├── shadows/           # scenario.toml and behavior/beholder.toml
 │       ├── cave/
 │       │   ├── scenario.toml
 │       │   ├── macros.toml
@@ -90,7 +91,7 @@ min_width = 50                      # Floor under the map's size (optional)
 min_height = 20
 fixed = "500x250"                   # Size the map holds throughout, for front-ends (optional)
 cursors = false                     # Players hold slots, no cursor on the map; "fixed" stands each where it spawned (optional)
-step = "5x3"                        # A cursor walks blocks this size, a press a block, nothing else moving it (optional)
+step = "5x3"                        # A cursor walks blocks this size, a press a block, nothing else moving it, and shows as a walker (optional)
 
 [navigation]
 field_refresh_ticks = 4             # Out of sight, read the field every 4 ticks (optional; 1)
@@ -910,7 +911,10 @@ carried light takes three percents, 0 to 100, a variable's by `payload_vars`: `d
 of its brightness is gone, and at 100 it is out; `shrink` of its reach; and by
 `focus` it flows into a wedge ahead of a walking cursor, a quarter turn wide, that
 far from round to whole. Walls a light is to show as blocks are filled
-(`render_bg`). A maze
+(`render_bg`). `EventSightReached { entity, species, x, y }` answers as that light
+comes to fall on a data species, `SightCatch` of it, a tenth, as dimmed, on a cell of
+its body: once as it does, and again when it has left and come back. It is local,
+so a machine it moves seats one player ([Transitions](#transitions)). A maze
 request is answered by `EventMazeSpawned { cell_width, cell_height, room_x, room_y,
 far_x, far_y }`: its block, and the middle of its first room and of an open block
 among the farthest from it by the maze's way, which a state captures to stand a
@@ -1212,6 +1216,8 @@ bg = []
 fg256 = 214                         # The console pair, together or not at all (optional)
 bg256 = 52
 body = "craft"                      # What truecolor renders in place of the frames (optional)
+glow = true                         # Its frames are light of their own: they show in a dark sight (optional)
+bar = false                         # No health bar stands by it (optional)
 
 [prototype.physics]                 # How it flies; each key replaces its default (optional)
 speed = 12.0                        # Cruise, cells/s: Home brakes above it
@@ -1372,7 +1378,10 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
   cell drawn among the best, drawing again on arrival, when the cursors close on
   it or after a second or two; `pace`, 1 when left out and 100,000 at most,
   multiplies the prototype's speed and acceleration; until navigation has read it a way, it runs
-  straight from the nearest cursor), `Drag { rate }` (linear drag per second) and
+  straight from the nearest cursor), `Roam { pace }` (walks the map for no cursor: the
+  same search scores each cell by its way alone, and the body heads for a cell drawn
+  among the far half of what it reaches, keeping it until it is there; `pace` as
+  `Flee`'s), `Drag { rate }` (linear drag per second) and
   `Freeze` (no move this tick).
 - Flags: `Enraged` (combat's enrage: no knockback, the enraged color),
   `Shielded` (no damage, no stun), `ChargeLine` (the charge line: two pulses from

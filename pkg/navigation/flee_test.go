@@ -227,4 +227,13 @@ func TestAFleeRunsDownACorridorAwayFromItsThreat(t *testing.T) {
 	if _, at, _ := fl.Best(); at != (vmath.Point{X: 10, Y: 1}) {
 		t.Fatalf("with no threat the best is %v, want the start", at)
 	}
+
+	// A far search scores a cell by its way alone, whatever threatens it: the end of
+	// the corridor nearer the threat, 100 off, scores as the end away from it
+	fl.Search(g, &refCosts, 10, 1, threat, nil, FleeTerms{Reach: 100, Far: true})
+	for _, x := range []int{0, 20} {
+		if score, way, ok := fl.Score(vmath.Point{X: x, Y: 1}); !ok || score != 100 || way != 100 {
+			t.Fatalf("a far search scores (%d,1) %d over a way of %d, want 100 and 100", x, score, way)
+		}
+	}
 }

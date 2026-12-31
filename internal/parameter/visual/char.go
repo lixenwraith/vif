@@ -1,5 +1,7 @@
 package visual
 
+import "time"
+
 // QuadrantChars provides 2x2 sub-cell resolution for TrueColor mode
 // Bitmap encoding: bit0=UL, bit1=UR, bit2=LL, bit3=LR
 // Layout: [UL][UR]
@@ -29,6 +31,37 @@ var QuadrantChars = [16]rune{
 var (
 	ButtonCapTop    = [3]rune{'▗', '▄', '▖'}
 	ButtonCapBottom = [3]rune{'▝', '▀', '▘'}
+)
+
+// The walker is the figure a stepped cursor shows as, three cells each way about its
+// cell: in truecolor six rows of six quadrant pixels, its head in the top cells,
+// body in the middle and legs in the bottom ones; on a console three rows of glyphs.
+// WalkerRest stands breathed out and in, and WalkerStride is a step of the walk,
+// which begins and ends on the first of both.
+var (
+	WalkerRest = [2][6]string{
+		{"      ", "  ##  ", " #### ", "  ##  ", "  ##  ", "  ##  "},
+		{"      ", "  ##  ", " #### ", " #### ", "  ##  ", "  ##  "},
+	}
+	WalkerStride = [4][6]string{
+		{"      ", "  ##  ", " #### ", "  ##  ", "  ##  ", "  ##  "},
+		{"      ", "  ##  ", " #### ", " ###  ", "  ##  ", " ##   "},
+		{"      ", "  ##  ", " #### ", "# ## #", "  ##  ", " #  # "},
+		{"      ", "  ##  ", " #### ", "  ### ", "  ##  ", "   ## "},
+	}
+	WalkerRest256   = [2][3]string{{" o ", " | ", " | "}, {" o ", "(|)", " | "}}
+	WalkerStride256 = [4][3]string{{" o ", " | ", " | "}, {" o ", "/| ", "/| "}, {" o ", "/|\\", "/ \\"}, {" o ", " |\\", " |\\"}}
+)
+
+// A walker's stride takes WalkerStride, which a cursor that moved within WalkerHold
+// keeps taking and one that stopped finishes; at rest it draws a breath every
+// WalkerBreath, WalkerSwell brighter at its top, reached in WalkerSwellSteps
+const (
+	WalkerStrideTime = 300 * time.Millisecond
+	WalkerHold       = 120 * time.Millisecond
+	WalkerBreath     = 3200 * time.Millisecond
+	WalkerSwell      = 0.15
+	WalkerSwellSteps = 4.0
 )
 
 // DensityChars are shade glyphs ordered from lowest to highest density

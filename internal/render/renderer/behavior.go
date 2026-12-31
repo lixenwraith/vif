@@ -54,8 +54,15 @@ func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBu
 		}
 
 		if p.Look.Body != 0 && !r.paint.console {
+			buf.SetWriteMask(visual.MaskComposite)
 			r.body.draw(&ctx, buf, header, b, p, tint, hit || combat.IsEnraged)
 			return true
+		}
+		// A glowing body's frames are effects, light of their own: sight keeps a
+		// glyph standing in the dark, and a cell with a background whole
+		glyphs, filled := visual.MaskComposite, visual.MaskComposite
+		if p.Glow {
+			glyphs, filled = visual.MaskTransient, visual.MaskTransient|visual.MaskComposite
 		}
 		frame := p.Look.Frames[b.PatternIndex%len(p.Look.Frames)]
 		for _, member := range h.MemberEntries {
@@ -74,7 +81,11 @@ func (r *BehaviorRenderer) Render(ctx render.RenderContext, buf *render.RenderBu
 			if row < 0 || row >= p.Footprint.Height || col < 0 || col >= p.Footprint.Width {
 				continue
 			}
-			r.paint.cell(buf, screenX, screenY, &p.Look, &frame[row*p.Footprint.Width+col], tint, hit || combat.IsEnraged, hit)
+			cell := &frame[row*p.Footprint.Width+col]
+			if buf.SetWriteMask(glyphs); cell.Bg >= 0 {
+				buf.SetWriteMask(filled)
+			}
+			r.paint.cell(buf, screenX, screenY, &p.Look, cell, tint, hit || combat.IsEnraged, hit)
 		}
 		return true
 	})

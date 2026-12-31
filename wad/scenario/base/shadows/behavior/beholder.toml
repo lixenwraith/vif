@@ -1,0 +1,85 @@
+# The beholder: an eye a block wide under three stalked ones, over its teeth. It
+# walks the maze for no cursor, glancing about and blinking, and glows in the dark.
+# The light that falls on it is the scenario's to answer.
+initial = "Roam"
+
+[prototype]
+width = 5
+height = 3
+header = { x = 2, y = 1 }
+hp = 1
+combat = "swarm"
+death = "none"
+glow = true
+bar = false
+pattern_ms = 300
+color = { r = 190, g = 110, b = 200 }
+# Stalked eyes 0, pupil 1, teeth 2, lid 3
+fg = [{ r = 255, g = 220, b = 110 }, { r = 20, g = 10, b = 30 }, { r = 245, g = 245, b = 235 }, { r = 60, g = 20, b = 70 }]
+# Hide 0, white 1, iris 2
+bg = [{ r = 120, g = 50, b = 130 }, { r = 240, g = 236, b = 220 }, { r = 255, g = 170, b = 40 }]
+fg256 = 15
+bg256 = 5
+
+# It looks ahead, left, ahead, right, ahead, then blinks
+[[prototype.frames]]
+glyphs = ["° ° °", "( • )", " ▼▼▼ "]
+fg     = ["0 0 0", "  1  ", " 222 "]
+bg     = ["     ", "01210", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "( • )", " ▼▼▼ "]
+fg     = ["0 0 0", "  1  ", " 222 "]
+bg     = ["     ", "01210", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "(•  )", " ▼▼▼ "]
+fg     = ["0 0 0", " 1   ", " 222 "]
+bg     = ["     ", "02110", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "(•  )", " ▼▼▼ "]
+fg     = ["0 0 0", " 1   ", " 222 "]
+bg     = ["     ", "02110", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "( • )", " ▼▼▼ "]
+fg     = ["0 0 0", "  1  ", " 222 "]
+bg     = ["     ", "01210", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "(  •)", " ▼▼▼ "]
+fg     = ["0 0 0", "   1 ", " 222 "]
+bg     = ["     ", "01120", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "(  •)", " ▼▼▼ "]
+fg     = ["0 0 0", "   1 ", " 222 "]
+bg     = ["     ", "01120", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["° ° °", "( • )", " ▼▼▼ "]
+fg     = ["0 0 0", "  1  ", " 222 "]
+bg     = ["     ", "01210", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["· ° ·", "(─•─)", " ▼▼▼ "]
+fg     = ["0 0 0", " 313 ", " 222 "]
+bg     = ["     ", "00200", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["· · ·", "(───)", " ▼▼▼ "]
+fg     = ["0 0 0", " 333 ", " 222 "]
+bg     = ["     ", "00000", " 000 "]
+
+[[prototype.frames]]
+glyphs = ["· ° ·", "(─•─)", " ▼▼▼ "]
+fg     = ["0 0 0", " 313 ", " 222 "]
+bg     = ["     ", "00200", " 000 "]
+
+[prototype.physics]
+speed = 6.0
+accel = 24.0
+
+[states.Roam]
+on_update = [{ action = "Roam" }]

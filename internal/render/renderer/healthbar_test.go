@@ -85,7 +85,8 @@ func TestAKrakensHealthBarSpansTheHitPointsItRoseWith(t *testing.T) {
 }
 
 // TestADataSpeciesHealthBarSpansItsPrototype: the bar measures the prototype's
-// footprint and hit points, not the swarm row the species fights as
+// footprint and hit points, not the swarm row the species fights as, and a
+// prototype asking for none has none
 func TestADataSpeciesHealthBarSpansItsPrototype(t *testing.T) {
 	w := engine.NewWorld()
 	game := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
@@ -108,6 +109,13 @@ func TestADataSpeciesHealthBarSpansItsPrototype(t *testing.T) {
 	// Half of six cells, above the footprint's left edge
 	if want := [][2]int{{19, 11}, {20, 11}, {21, 11}}; !slices.Equal(cells, want) {
 		t.Fatalf("bar cells %v, want %v", cells, want)
+	}
+
+	w.Resources.Behaviors[0].Barless = true
+	buf = render.NewRenderBuffer(terminal.ColorModeTrueColor, 40, 24)
+	NewHealthBarRenderer(game).Render(render.RenderContext{MapWidth: 40, MapHeight: 24, ViewportWidth: 40, ViewportHeight: 24}, buf)
+	if bar := buf.CellAt(19, 11); bar.Rune == visual.HealthBarChar {
+		t.Fatal("a barless prototype's instance has a bar")
 	}
 }
 

@@ -24,7 +24,7 @@ into motion; loot reads one resource; `AdaptationSystem` reads route graphs.
 | `FlowField`, `FlowFieldCache` | A field toward a target group's cells, in a cache that throttles its recompute | species through `NavigationComponent` |
 | `vmath.Footprint`, `CompositePassability` | A body's cells around its header, its species' own, and the header cells at which they fit | each composite tier's grid |
 | `Reach` | One search from a cell measuring its distance to several goals | the snake lock |
-| `Flee` | One search out from a body, scoring every cell it reaches against the cursors' field | fleeing bodies |
+| `Flee` | One search out from a body, scoring every cell it reaches against the cursors' field, or by its way alone | fleeing and roaming bodies |
 | `RouteGraph`, `CorridorField` | A gateway's distinct corridors to its target, each with a field over its corridor alone | routed eyes, adaptation |
 | `TargetResource`, `RouteGraphResource`, `PursuitResource` | The resolved groups, the graphs by gateway, the field toward each cursor | species, gateways, loot |
 | `NavigationComponent` | Footprint, lock, route and this tick's output | species systems |
@@ -390,6 +390,13 @@ along the way (`FleeX`, `FleeY`), so it rounds corners. Scores are integers and 
 draw a pure function, so every instance reads the same way. The search settles about
 2,500 cells on an open map; a fleeing body reads no field of its tier, and the point
 field it reads is the one every point chaser shares.
+
+A behavior's `Roam` raises `NavigationComponent.Roam` and is answered in the same
+pass and fields by a search no cursor weighs (`FleeTerms.Far`): out to `NavRoamReach`
+of way, each cell scored by its way alone. The goal is drawn among the cells within
+`NavRoamBand` of the farthest, the far half, so a roam strides across a map, and it
+holds until the body is within `NavFleeArrive` of it, it leaves the search or
+`NavRoamDwell` ticks pass.
 
 ## 13. Decisions
 
