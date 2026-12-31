@@ -123,7 +123,9 @@ func (s *TransientSystem) HandleEvent(ev event.GameEvent) {
 
 	case event.EventSightRequest:
 		if p, ok := ev.Payload.(*event.SightPayload); ok {
-			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Lit: p.Lit, Trail: p.Trail}
+			share := func(percent int) float64 { return float64(min(max(percent, 0), 100)) / 100 }
+			s.world.Resources.View.Sight = engine.SightState{Dark: p.Dark, Lit: p.Lit, Trail: p.Trail,
+				Dim: share(p.Dim), Shrink: share(p.Shrink), Focus: share(p.Focus)}
 		}
 
 	case event.EventVisionRequest:

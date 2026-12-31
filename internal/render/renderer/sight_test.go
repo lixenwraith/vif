@@ -61,6 +61,73 @@ func TestADarkMapShowsWhatTheCursorsLightFallsOn(t *testing.T) {
 	}
 }
 
+// TestALightFadesFromACellItLeaves: a light put out leaves what it showed fading,
+// dimmer a moment on and dark once SightFade has run, and a dimmed light shows its
+// ground dimmer than a whole one.
+func TestALightFadesFromACellItLeaves(t *testing.T) {
+	w, game := glyphWorld()
+	sight := &w.Resources.View.Sight
+	sight.Dark = true
+	r := NewSightRenderer(game)
+	whole := color.Luma(sightFrame(game, r, 10, 0).CellAt(11, 5).Bg)
+	sight.Dim = 0.5
+	dimmed := color.Luma(sightFrame(game, r, 10, 50*time.Millisecond).CellAt(11, 5).Bg)
+	sight.Dim = 1
+	fading := color.Luma(sightFrame(game, r, 10, 150*time.Millisecond).CellAt(11, 5).Bg)
+	out := sightFrame(game, r, 10, 150*time.Millisecond+visual.SightFade)
+	dark := color.Luma(r.dark[sightTile(11, 5)])
+	if dimmed >= whole || fading >= dimmed || fading <= dark {
+		t.Errorf("the ground by the cursor shows %v whole, %v dimmed by half and %v a moment after the light went out, over a dark of %v: want it dimmer each, the last still lit",
+			whole, dimmed, fading, dark)
+	}
+	if out.CellAt(11, 5).Rune == 'x' || out.CellAt(11, 5).Bg != r.dark[sightTile(11, 5)] {
+		t.Errorf("once its fade has run, a light put out shows %+v by the cursor, want the dark", out.CellAt(11, 5))
+	}
+}
+
+// TestALightDrawsInAndFlowsAheadOfTheWalk: a shrunk light reaches less far; focused,
+// it flows ahead of a walking cursor, past its standing reach, leaving a pool round
+// it, and back round the cursor once it stands.
+func TestALightDrawsInAndFlowsAheadOfTheWalk(t *testing.T) {
+	w, game := glyphWorld()
+	sight := &w.Resources.View.Sight
+	sight.Dark = true
+	r := NewSightRenderer(game)
+	shows := func(buf *render.RenderBuffer, x, y int) bool { return buf.CellAt(x, y).Rune == 'x' }
+
+	// 26 cells ahead of where the walk will stand, and 8 rows below it, as far
+	// again on the screen as 16 cells
+	if buf := sightFrame(game, r, 3, 0); !shows(buf, 29, 5) {
+		t.Fatal("a whole light shows nothing 26 cells off")
+	}
+	sight.Shrink, sight.Focus = 0.5, 1
+	at := 50 * time.Millisecond
+	if buf := sightFrame(game, r, 3, at+visual.SightFade); shows(buf, 29, 5) || !shows(buf, 3, 13) {
+		t.Fatalf("a light drawn in by half shows 26 cells off %t and 8 rows below %t, want only the nearer",
+			shows(buf, 29, 5), shows(buf, 3, 13))
+	}
+	at += visual.SightFade
+	var buf *render.RenderBuffer
+	for x := 4; x <= 9; x++ {
+		for range 2 {
+			at += 50 * time.Millisecond
+			buf = sightFrame(game, r, x, at)
+		}
+	}
+	if !shows(buf, 35, 5) || shows(buf, 9, 13) || !shows(buf, 9, 7) {
+		t.Errorf("walking, the light shows 26 cells ahead %t, 8 rows to the side %t and 2 rows to the side %t: want it ahead and round the cursor alone",
+			shows(buf, 35, 5), shows(buf, 9, 13), shows(buf, 9, 7))
+	}
+	for range 60 {
+		at += 50 * time.Millisecond
+		buf = sightFrame(game, r, 9, at)
+	}
+	if shows(buf, 35, 5) || !shows(buf, 9, 13) {
+		t.Errorf("standing again, the light shows 26 cells ahead %t and 8 rows to the side %t: want it back round the cursor",
+			shows(buf, 35, 5), shows(buf, 9, 13))
+	}
+}
+
 // TestATrailDrawsTheWalkFromWhereItBegan: a trail draws the cells the cursor
 // stepped through, its first marked as the start, and a jump begins a new one.
 func TestATrailDrawsTheWalkFromWhereItBegan(t *testing.T) {

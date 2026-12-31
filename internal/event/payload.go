@@ -240,11 +240,16 @@ type CursorCrushedPayload struct {
 
 // SightPayload is how a map shows: Dark leaves of it what the light the cursor this
 // instance drives carries falls on, Lit lays that light over it whole, and Trail
-// draws the cells the cursor walked
+// draws the cells the cursor walked. The carried light, in percent: Dim of its
+// brightness is gone, out at 100, Shrink of its reach, and it flows Focus of the
+// way into a wedge ahead of a walking cursor.
 type SightPayload struct {
-	Dark  bool `toml:"dark"`
-	Lit   bool `toml:"lit"`
-	Trail bool `toml:"trail"`
+	Dark   bool `toml:"dark"`
+	Lit    bool `toml:"lit"`
+	Trail  bool `toml:"trail"`
+	Dim    int  `toml:"dim"`
+	Shrink int  `toml:"shrink"`
+	Focus  int  `toml:"focus"`
 }
 
 // VisionRequestPayload shows the image at Path in a circle about a cell. It opens

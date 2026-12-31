@@ -902,10 +902,14 @@ true` it blows about `x`, `y`, straight out at direction 0 and round the cell
 clockwise at a quarter turn, beside the map's wind and any radial one turned
 another way, and with a `reach` fades to nothing that many columns out.
 
-`EventSightRequest { dark, lit, trail }` sets how this instance shows the map: `dark`
-hides every cell the light the cursor it drives carries does not fall on, a hold a
-state takes with `reconcile`, `lit` lays that light over the whole map, and `trail`
-draws the cells that cursor walked. Walls a light is to show as blocks are filled
+`EventSightRequest { dark, lit, trail, dim, shrink, focus }` sets how this instance
+shows the map, whole each time: `dark` hides every cell the light the cursor it
+drives carries does not fall on, a hold a state takes with `reconcile`, `lit` lays
+that light over the whole map, and `trail` draws the cells that cursor walked. The
+carried light takes three percents, 0 to 100, a variable's by `payload_vars`: `dim`
+of its brightness is gone, and at 100 it is out; `shrink` of its reach; and by
+`focus` it flows into a wedge ahead of a walking cursor, a quarter turn wide, that
+far from round to whole. Walls a light is to show as blocks are filled
 (`render_bg`). A maze
 request is answered by `EventMazeSpawned { cell_width, cell_height, room_x, room_y,
 far_x, far_y }`: its block, and the middle of its first room and of an open block
