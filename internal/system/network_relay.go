@@ -53,6 +53,9 @@ func (s *relayTree) reset(ended uint64) {
 	}
 }
 
+// leave is LeaveSession's part here: every path was that session's.
+func (s *relayTree) leave() { s.relayState = relayState{} }
+
 // carrierRecord is the participant another is behind, and the tick that was named or an
 // epoch of the other's last taken. ahead marks one named with a departure of the other's
 // still to apply here: it is of whoever has the place next. left marks one whose relay
@@ -146,6 +149,64 @@ func (s *relayTree) noteDown(from uint32) {
 	}
 }
 
+// dropDown has the link to id be behind this instance no more.
+func (s *relayTree) dropDown(id uint32) {
+	if int(id) >= 0 && int(id) < len(s.downAt) {
+		s.downAt[id] = 0
+	}
+}
+
+// serve marks a participant whose link opened as one that joined through this instance,
+// and unserve has the link that closed serve nobody. Callers hold id in range.
+func (s *relayTree) serve(id uint32) {
+	s.served[id] = true
+	s.noteDown(id)
+}
+
+func (s *relayTree) unserve(id uint32) { s.served[id] = false }
+
+// noteArrived has the link to one that arrived be a way up again (LetGo): another run has
+// the place.
+func (s *relayTree) noteArrived(id uint32) { s.search.letGo[id] = false }
+
+// noteDeparted forgets whom a participant that departed was behind, which one named for
+// whoever has its place next outlives, as it does where a dial is taking the place back.
+func (s *relayTree) noteDeparted(id uint32, back bool) {
+	if int(id) < 0 || int(id) >= len(s.carriers) {
+		return
+	}
+	if c := &s.carriers[id]; back || c.ahead {
+		c.ahead = false // of whoever has the place next
+	} else {
+		*c = carrierRecord{}
+	}
+	if back {
+		return
+	}
+	// Its identity may be another's next, whose link leads to nobody this one's did, is
+	// not this run's way up and brought no later term
+	for i := range s.carriers {
+		if s.carriers[i].via == id {
+			s.carriers[i] = carrierRecord{left: true}
+		}
+	}
+	s.search.letGo[id] = false
+	s.leaveRelay(id)
+}
+
+// carriedOn is CarriedOn's part here, leaving a departure of id's on its way here.
+func (s *relayTree) carriedOn(id, on uint32, leaving bool) {
+	if id == s.barrier.participantID() || id == on || int(id) < 0 || int(id) >= len(s.carriers) {
+		return
+	}
+	switch {
+	case on == 0:
+		s.carriers[id] = carrierRecord{}
+	case s.lead(on, 0) != 0:
+		s.carriers[id] = carrierRecord{via: on, at: s.localTick(), ahead: leaving}
+	}
+}
+
 // behind reports whether a link is behind this instance at tick.
 func (s *relayTree) behind(id uint32, tick uint64) bool {
 	at := s.downAt[id]
@@ -207,13 +268,20 @@ func (s *relayTree) LetGo(id uint32) {
 	s.leaveRelay(id)
 }
 
+// followNamed follows the relay the session layer names, where this instance follows none.
+func (s *relayTree) followNamed() {
+	if r := s.world.Resources.Network; r != nil && s.relay == 0 {
+		s.relay = r.Relay
+	}
+}
+
 // leaveRelay has the relay this instance follows, where it is id, be its way up no more.
 func (s *relayTree) leaveRelay(id uint32) {
 	if s.relay == id {
 		s.relay = 0
 	}
 	if r := s.world.Resources.Network; r != nil && r.Relay == id {
-		r.Relay = 0 // which refreshLink reads a relay of none back from
+		r.Relay = 0 // which followNamed reads a relay of none back from
 	}
 }
 
@@ -305,6 +373,11 @@ func (s *relayTree) relayRaw(kind link.MessageType, batch event.WireBatch) {
 		return
 	}
 	s.sendUp(kind, body, s.localTick()+1)
+}
+
+// sendEpoch sends this instance's own epoch, and notes the link it was offered on.
+func (s *relayTree) sendEpoch(p engine.NetworkPort, body []byte, epoch uint64) {
+	s.search.offers[epoch%uint64(len(s.search.offers))] = offer{epoch: epoch, on: s.sendOwn(p, network.MsgEvent, body, epoch)}
 }
 
 // sendUp carries one raw artifact of a tick's toward the authority on the link to it.

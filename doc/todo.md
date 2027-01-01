@@ -1476,8 +1476,9 @@ resets the identity.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/network_roster.go` (`passLocked`, `retire`),
-  `internal/system/network.go` (`AdoptSnapshot`)
+- Affected files: `internal/system/network_barrier.go` (`passLocked`),
+  `internal/system/network_roster.go` (`retire`), `internal/system/network.go`
+  (`AdoptSnapshot`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
 A world installed past a departure or an arrival has the instance keep the crossings and
@@ -2069,22 +2070,16 @@ neither the divergence harness (`VIF_DIVERGENCE`) nor the netem gate. Owed: a sh
 `-fuzz` pass a target on a schedule with its corpus kept, and the harness, which holds
 its late counts to a bound.
 
-### Close the network system's parts, then move the netcode out
+### Move the netcode out of the game
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/network.go` and its parts' (`network_<part>.go`),
-  `pkg/network`, `internal/event` (the wire batch)
+- Affected files: `internal/system/network_<part>.go`, `pkg/network`, `internal/event`
+  (the wire batch)
 
-22 of `NetworkSystem`'s own methods still write a part's fields, so a part cannot say
-what its state obeys. What reaches into the barrier from outside (`AdoptSnapshot`,
-`dispatch`, `flushCrossings`, `schedule`, `scheduleCrossings`) is to go by its methods,
-and what a departure or a session left clears of the others (`retire`, `LeaveSession`)
-by theirs.
-
-The netcode is meant to plug into other projects, so each part that is not this game's
-then moves to the package that should own it, `pkg/network` or one beside it: the
-sequence `window`, the barrier's schedule of artifacts by apply tick and source, the
+The netcode is meant to plug into other projects, so each part of the network system that
+is not this game's moves to the package that should own it, `pkg/network` or one beside it:
+the sequence `window`, the barrier's schedule of artifacts by apply tick and source, the
 replay suffix, the relay tree, the flooding of departures, and the lead and the pacing.
 A `pkg/` package imports nothing under `internal/`, so what moves takes a frame type of
 its own or a type parameter where it holds `event.WireBatch`, and a small interface

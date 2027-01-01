@@ -53,10 +53,19 @@ func (c syncState) clone() syncState {
 	return c
 }
 
+// leave is LeaveSession's part here: owner syncs are other participants', as an own one is
+// only forwarded.
+func (s *ownerSync) leave() { s.states = s.states[:0] }
+
+// closeSlot has a slot's owner syncs count from one again, for whoever has it next.
+func (s *ownerSync) closeSlot(slot uint8) {
+	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
+}
+
 // openSlot starts a slot's owner syncs over for the run an arrival at tick at gives it, whose
 // own count from one, and drops what waits of the last run's by then.
 func (s *ownerSync) openSlot(slot uint8, at uint64) {
-	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
+	s.closeSlot(slot)
 	s.states = slices.DeleteFunc(s.states, func(st pendingState) bool { return st.payload.Slot == slot && st.applyTick <= at })
 }
 
@@ -168,6 +177,51 @@ func (s *ownerSync) waitingFor(slot uint8) (n int) {
 		}
 	}
 	return n
+}
+
+// admitStates takes what of a batch's syncs is news here, each to wait for the tick it is
+// written at: the one it was committed for, or a committing authority's next. Only one its
+// slot's owner made, inside the apply window and the slot's share, moves that slot's sequence on.
+func (s *ownerSync) admitStates(batch event.WireBatch, raw, committing bool) (fresh []event.ScheduledWireFrame) {
+	waits := (!raw || committing) && batch.Source != s.barrier.participantID() // an own sync is only forwarded
+	horizon := s.localTick() + parameter.NetworkApplyWindowTicks
+	fresh = batch.Frames[:0]
+	for _, f := range batch.Frames {
+		payload, err := f.Frame.Decode()
+		p, ok := payload.(*event.CursorStatePayload)
+		if err != nil || f.Frame.Event != event.EventCursorStateSync || !ok || int(p.Slot) >= parameter.MaxPlayers {
+			s.statDrop.Add(1)
+			continue
+		}
+		// A raw sync only passed on has its own filter: its committed copy follows.
+		seen := &s.stateSeen[p.Slot]
+		if raw && !committing {
+			seen = &s.rawStateSeen[p.Slot]
+		}
+		switch {
+		case !s.ownsSlot(batch.Source, p.Slot):
+			s.statForged.Add(1)
+			continue
+		case p.Seq <= *seen:
+			s.statDuplicates.Add(1) // reordered, replayed, or back round the mesh
+			continue
+		case !raw && f.ApplyTick > horizon:
+			s.statRefusedTick.Add(1)
+			continue
+		case waits && s.waitingFor(p.Slot) >= parameter.NetworkStatesPerSlot:
+			s.statScheduleFull.Add(1)
+			continue
+		}
+		*seen = p.Seq
+		if committing {
+			f.ApplyTick = s.localTick() + 1
+		}
+		if waits {
+			s.states = append(s.states, pendingState{applyTick: f.ApplyTick, source: batch.Source, payload: p})
+		}
+		fresh = append(fresh, f)
+	}
+	return fresh
 }
 
 // writeDueStates publishes the owner-authored syncs due by nextTick, in the order
