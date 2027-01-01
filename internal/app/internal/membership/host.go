@@ -2105,7 +2105,7 @@ func (m *Membership) ResumeJoinedSession() error {
 	// A tick-zero lobby has no gap by construction: the host is frozen at tick zero
 	// until every participant is ready, so it has produced nothing, and a probe tick
 	// here would put this instance one tick ahead of a session that has not started.
-	if !m.sessionOffer.CarriesSnapshot() || m.sessionOffer.SnapshotTick == 0 {
+	if o := m.currentOffer(); !o.CarriesSnapshot() || o.SnapshotTick == 0 {
 		m.reportJoinLag(0)
 		return nil
 	}
@@ -2134,12 +2134,13 @@ func (m *Membership) ResumeJoinedSession() error {
 // landHeld holds this run at the world it installed, where its session was held as
 // that world was read: for a new game its host has yet to start, or by a pause.
 func (m *Membership) landHeld() {
-	if !m.sessionOffer.Held {
+	o := m.currentOffer()
+	if !o.Held {
 		return
 	}
 	m.world.RunSafe(func() {
 		switch {
-		case m.sessionOffer.Start:
+		case o.Start:
 			m.ctx.HoldAs(engine.HoldStart)
 		case m.ctx.Hold(true):
 			m.ctx.SetStatusMessage("Paused by the host", parameter.StatusNotice)
