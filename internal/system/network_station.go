@@ -18,7 +18,8 @@ type station struct {
 	world *engine.World
 }
 
-// netCells is every status cell the network system publishes, and what Init clears of them.
+// netCells is every status cell the network system publishes, and what a new run clears of
+// them.
 type netCells struct {
 	statSent  *atomic.Int64
 	statRecv  *atomic.Int64
@@ -99,7 +100,7 @@ type netCells struct {
 	statFeedViewers, statFeedPlayers, statFeedData, statFeedExtra, statFeedStart, statFeedPlain *atomic.Int64
 	statFeedOut, statFeedDropped, statFeedRefused, statFeedIn, statFeedBacklog                  *atomic.Int64
 
-	// Every counter this system publishes, collected as it is registered. Init
+	// Every counter this system publishes, collected as it is registered. reset
 	// clears the session by ranging these rather than by restating each name, so a
 	// counter added to the constructor cannot be left carrying the previous run.
 	resetInts    []*atomic.Int64
@@ -107,8 +108,8 @@ type netCells struct {
 	resetStrings []*status.AtomicString
 }
 
-// intStat, boolStat and textStat register one counter and enroll it in the set Init
-// clears, so registration and reset cannot drift apart.
+// intStat, boolStat and textStat register one counter and enroll it in the set reset
+// clears, so the two cannot drift apart.
 func (s *netCells) intStat(reg *status.Registry, key string) *atomic.Int64 {
 	c := reg.Ints.Get(key)
 	s.resetInts = append(s.resetInts, c)
@@ -125,6 +126,20 @@ func (s *netCells) textStat(reg *status.Registry, key string) *status.AtomicStri
 	c := reg.Strings.Get(key)
 	s.resetStrings = append(s.resetStrings, c)
 	return c
+}
+
+// reset clears each counter enrolled.
+func (s *netCells) reset() {
+	for _, c := range s.resetInts {
+		c.Store(0)
+	}
+	for _, c := range s.resetBools {
+		c.Store(false)
+	}
+	for _, c := range s.resetStrings {
+		c.Store("")
+	}
+	s.statConnection.Store("off") // the link has a resting value; the counters do not
 }
 
 // port returns the live endpoint, nil when no transport is attached. Read per tick

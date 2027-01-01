@@ -14,7 +14,11 @@ import (
 type pacer struct {
 	station
 	barrier *barrier
+	paceState
+}
 
+// paceState is what the pacer holds, as barrierState is the barrier's.
+type paceState struct {
 	// paceSamples holds the newest arrival offsets of the authority's epochs, or on
 	// a viewer the closed ticks it had in hand (paceViewer), and paceCount how many
 	// are live; paceSettled is the first local tick sampled after the last step is
@@ -29,12 +33,19 @@ type pacer struct {
 	paceSettled uint64
 }
 
+// reset has the clock of a new run read from nothing.
+func (s *pacer) reset() { s.paceState = paceState{} }
+
 // playoutLead reads the lead this instance stamps its crossings with, off the age at which
 // the authority commits its epochs. The world lock guards it.
 type playoutLead struct {
 	station
 	barrier *barrier
+	leadState
+}
 
+// leadState is what the lead is read from, as barrierState is the barrier's.
+type leadState struct {
 	// pathAge is the age at which the authority committed the newest of this
 	// instance's own epochs, pathEpoch which one, and pathWorst the worst age a copy
 	// returned since the lead last read one; see noteOwnCommit.
@@ -49,6 +60,10 @@ type playoutLead struct {
 	leadCount  uint64
 	leadPushed uint64
 }
+
+// reset has the lead of a new run read from its own epochs: pathWorst waits for the next
+// reading, which drops it.
+func (s *playoutLead) reset() { s.pathAge, s.pathEpoch, s.leadCount, s.leadPushed = 0, 0, 0, 0 }
 
 // paceViewer trims a viewer's tick interval by the closed ticks it has in hand. The
 // least over a window is its slack against a record that comes late: it runs faster

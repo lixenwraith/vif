@@ -788,6 +788,50 @@ func TestALinkGivesWayToAnotherOnlyOnceGoneOrQuiet(t *testing.T) {
 	}
 }
 
+// TestACopyOfTheSystemSharesNoStorage: a checkpoint stands beside the run it was read from and
+// is restored more than once (engine.StateCopier), so no slice, map or payload in what a part
+// holds is another's, one added to it later included.
+func TestACopyOfTheSystemSharesNoStorage(t *testing.T) {
+	t.Parallel()
+	held := func(s *NetworkSystem) (fields map[string]reflect.Value) {
+		fields = make(map[string]reflect.Value)
+		for _, state := range []any{&s.barrierState, &s.relayState, &s.syncState, &s.paceState, &s.leadState} {
+			for f, v := range reflect.ValueOf(state).Elem().Fields() {
+				if f.Type.Kind() == reflect.Slice || f.Type.Kind() == reflect.Map {
+					fields[f.Name] = reflect.NewAt(f.Type, v.Addr().UnsafePointer()).Elem()
+				}
+			}
+		}
+		return fields
+	}
+	var run, once, again NetworkSystem
+	for _, v := range held(&run) {
+		if v.Kind() == reflect.Map {
+			v.Set(reflect.MakeMap(v.Type()))
+		} else {
+			v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		}
+	}
+	run.states[0].payload = &event.CursorStatePayload{WeaponCharges: make([]int, 1)}
+	checkpoint := run.CopyState()
+	for _, s := range []*NetworkSystem{&once, &again} {
+		if err := s.RestoreState(checkpoint); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, pair := range [][2]*NetworkSystem{{&run, &once}, {&once, &again}} {
+		other := held(pair[1])
+		for name, v := range held(pair[0]) {
+			if v.Pointer() == other[name].Pointer() || v.Len() != other[name].Len() {
+				t.Errorf("%s is shared, or lost: %d and %d entries", name, v.Len(), other[name].Len())
+			}
+		}
+		if a, b := pair[0].states[0].payload, pair[1].states[0].payload; a == b || &a.WeaponCharges[0] == &b.WeaponCharges[0] {
+			t.Error("a waiting sync's payload is shared")
+		}
+	}
+}
+
 // TestARecordOutlivesADepartureAlreadyScheduled: a place is given to its next holder, the
 // last come back or a newcomer, while the departure that freed it may still wait to apply
 // here. The record of whom that one is behind stands through that one departure, so the

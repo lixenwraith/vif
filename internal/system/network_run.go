@@ -38,6 +38,17 @@ type runEdge struct {
 	authorityTick, farTick uint64
 }
 
+// reset starts the edge over for a new run, the last one having ended in its epoch ended.
+func (s *runEdge) reset(ended uint64) {
+	run := s.localRun()
+	s.aheadAt = 0 // the run before's: what waited for this one is taken at its first drain
+	if s.startRun > run {
+		s.aheadAt = 1 // a game on the way to the one that waits, which nothing says again
+	}
+	s.ended, s.rateAt = event.Stamp{Run: run - 1, Tick: ended}, 0
+	s.authorityTick, s.farTick = 0, 0 // the chunk assembly orders by run: the new one's first world may be half here
+}
+
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
 type aheadMessage struct {
 	from, source uint32

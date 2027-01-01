@@ -2,7 +2,6 @@ package system
 
 import (
 	"errors"
-	"maps"
 	"math"
 	"slices"
 
@@ -146,91 +145,29 @@ func NewNetworkSystem(world *engine.World) engine.System {
 	return s
 }
 
-// Init resets the barrier and leaves its sink installed as a no-op without peers.
+// Init starts every part over for a new run, once it has kept the roster changes the barrier
+// still held (keepLost), and leaves the sink installed as a no-op without peers.
 func (s *NetworkSystem) Init() {
 	s.enabled = true
-	s.ticks = 0
-	s.syncSeq = 0
-	s.lastSync = [parameter.MaxPlayers]uint64{}
-	s.states, s.stateSeen, s.rawStateSeen = s.states[:0], [parameter.MaxPlayers]uint64{}, [parameter.MaxPlayers]uint64{}
+	s.ticks, s.lastLostIn, s.lastLostOut = 0, 0, 0
 	s.keepLost()
-	s.aheadAt = 0 // the run before's: what waited for this one is taken at its first drain
-	run := s.localRun()
-	if s.startRun > run {
-		s.aheadAt = 1 // a game on the way to the one that waits, which nothing says again
-	}
-	s.ended, s.rateAt = event.Stamp{Run: run - 1, Tick: s.productionEpoch}, 0 // its epoch still open here
 	s.expiring = [participantSlots]bool{}
-	for i := range s.places { // who holds whom stands; the ticks are the last game's
-		s.places[i].left, s.places[i].back = 0, 0
-	}
 	if s.restart == restartCrossed {
 		s.restart = restartDue // cleared with the barrier it stood on: the new game's to cross
 	}
 
-	for _, c := range s.resetInts {
-		c.Store(0)
-	}
-	for _, c := range s.resetBools {
-		c.Store(false)
-	}
-	for _, c := range s.resetStrings {
-		c.Store("")
-	}
-	s.statConnection.Store("off") // the link has a resting value; the counters do not
-	s.lastLostIn, s.lastLostOut = 0, 0
-	s.barrierActive.Store(false)
-	s.paceCount, s.paceLatest, s.paceKnown, s.paceSettled, s.paceStale = 0, 0, false, 0, false
-	s.pathAge, s.pathEpoch = 0, 0
-	for i := range s.carriers { // who is behind whom stands; the ticks they were heard at start over
-		stood := s.behind(uint32(i), s.productionEpoch) // as the last game ended, whose epoch this is still
-		if s.carriers[i].at, s.downAt[i] = 1, 0; stood {
-			s.downAt[i] = 1
-		}
-	}
-	s.leadCount, s.leadPushed = 0, 0
-	s.authorityTick, s.farTick = 0, 0 // the chunk assembly orders by run: the new one's first world may be half here
-
-	// Held derivations go for the reason the replay suffix below does: a reward the
+	ended := s.productionEpoch // the last run's, its epoch still open here
+	s.netCells.reset()
+	s.relayTree.reset(ended)
+	s.ownerSync.reset()
+	s.pacer.reset()
+	s.playoutLead.reset()
+	s.runEdge.reset(ended)
+	// Held derivations go for the reason the replay suffix does: a reward the
 	// authority never proved belongs to the run that predicted it, and that run has
 	// been replaced. Outside the barrier lock, which the ledger does not share.
 	s.world.ResetPredictedDeaths()
-
-	s.mu.Lock()
-	s.crossings = s.crossings[:0]
-	s.settling = s.settling[:0]
-	s.scheduled = s.scheduled[:0]
-	s.scheduledBytes = 0
-	s.applied = s.applied[:0]
-	// The replay suffix goes with them, and it has to: a reset restarts crossSeq at
-	// zero, so a record retained from before it carries a sequence a post-reset
-	// fence would compare against and get wrong in both directions.
-	s.suffix = s.suffix[:0]
-	s.suffixBytes = 0
-	s.suffixDropped = 0
-	s.lostSeq = 0
-	s.epochs = [participantSlots]window{}
-	s.rawEpochs = [participantSlots]window{}
-	s.seqs = [participantSlots]window{}
-	s.ownCommitted = window{}
-	s.snapshotFloor, s.arriveAt, s.placeAt = 0, 0, 0
-	s.snapshotAuthority = 0
-	s.snapshotFences = nil
-	s.appliedPeerSeq = [participantSlots]uint64{}
-	// A run's first tick is 1. A reset's settle re-based the tick counter ahead of this,
-	// and the epoch held the replaced run's count until here.
-	s.productionEpoch = 1
-	s.lastApplyTick, s.lastApplyCount = 0, 0
-	s.crossSeq = 0
-	s.appliedCrossSeq, s.settleOwed = 0, 0
-	s.appliedAhead = make(map[uint64]struct{})
-	s.localSource = s.world.Session().Participant
-	s.delayTicks = parameter.NetworkBarrierDelayTicks
-	if r := s.world.Resources.Network; r != nil {
-		s.delayTicks = r.BarrierDelayTicks
-	}
-	s.encodeErr = 0
-	s.mu.Unlock()
+	s.barrier.reset()
 
 	s.world.Resources.Event.Queue.SetWireSink(s)
 }
@@ -1894,93 +1831,41 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 	s.relayCommitted(from, committing, network.MsgStateSync, batch)
 }
 
-// networkState is the barrier and session bookkeeping a replay copy carries. The
-// correction reassembly and the drain window belong to a transport, which a replay
-// copy only stands in for.
+// networkState is what a replay copy carries: what each part holds, none of its wiring, and
+// the roster's notes. What passes between two runs, the correction reassembly and the drain
+// window belong to a transport, which a replay copy only stands in for.
 type networkState struct {
-	crossings                                  []event.ScheduledWireFrame
-	scheduled, applied                         []barrierArtifact
-	scheduledBytes, suffixBytes                int
-	lastApplyCount                             int
-	epochs, rawEpochs, seqs                    [participantSlots]window
-	ownCommitted                               window
-	productionEpoch, crossSeq, appliedCrossSeq uint64
-	appliedAhead                               map[uint64]struct{}
-	localSource, snapshotAuthority, relay      uint32
-	delayTicks, lastApplyTick, snapshotFloor   uint64
-	retained                                   uint64
-	encodeErr, suffixDropped                   int64
-	barrierActive                              bool
-	appliedPeerSeq, downAt                     [participantSlots]uint64
-	carriers                                   [participantSlots]carrierRecord
-	places                                     [participantSlots]placeRecord
-	snapshotFences                             link.CrossingFences
-	syncSeq, ticks, lostSeq, settleOwed        uint64
-	lastSync, stateSeen, rawStateSeen          [parameter.MaxPlayers]uint64
-	states                                     []pendingState
-	departed, expiring                         [participantSlots]bool
-	lost                                       [participantSlots]lostChange
-	suffix                                     []localCrossing
-	paceSamples                                [parameter.NetworkPaceWindow]int64
-	paceCount                                  int
-	paceLatest, pathAge                        int64
-	paceKnown, paceStale                       bool
-	paceSettled, pathEpoch                     uint64
-	leadWindow                                 [parameter.NetworkBarrierRenegotiateTicks]uint64
-	leadCount, leadPushed                      uint64
-	lastLostIn, lastLostOut                    uint64
+	barrier barrierState
+	active  bool // the barrier's
+	relay   relayState
+	sync    syncState
+	pace    paceState
+	lead    leadState
+
+	departed, expiring             [participantSlots]bool
+	lost                           [participantSlots]lostChange
+	ticks, lastLostIn, lastLostOut uint64
 }
 
 func (s *NetworkSystem) CopyState() any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c := networkState{
-		crossings: slices.Clone(s.crossings), scheduled: slices.Clone(s.scheduled), applied: slices.Clone(s.applied),
-		scheduledBytes: s.scheduledBytes, suffixBytes: s.suffixBytes, epochs: s.epochs, rawEpochs: s.rawEpochs,
-		seqs: s.seqs, ownCommitted: s.ownCommitted,
-		productionEpoch: s.productionEpoch, crossSeq: s.crossSeq, appliedCrossSeq: s.appliedCrossSeq,
-		appliedAhead: maps.Clone(s.appliedAhead), localSource: s.localSource, snapshotAuthority: s.snapshotAuthority,
-		delayTicks: s.delayTicks, lastApplyTick: s.lastApplyTick, snapshotFloor: s.snapshotFloor,
-		lastApplyCount: s.lastApplyCount, retained: s.retained,
-		encodeErr: s.encodeErr, suffixDropped: s.suffixDropped, barrierActive: s.barrierActive.Load(),
-		appliedPeerSeq: s.appliedPeerSeq, downAt: s.downAt, carriers: s.carriers, relay: s.relay, snapshotFences: slices.Clone(s.snapshotFences),
-		syncSeq: s.syncSeq, ticks: s.ticks, lostSeq: s.lostSeq, lastSync: s.lastSync, stateSeen: s.stateSeen,
-		rawStateSeen: s.rawStateSeen, states: clonePendingStates(s.states), departed: s.departed, expiring: s.expiring,
-		lost: s.lost, places: s.places, settleOwed: s.settleOwed,
-		suffix:      slices.Clone(s.suffix),
-		paceSamples: s.paceSamples, paceCount: s.paceCount, pathAge: s.pathAge,
-		paceLatest: s.paceLatest, paceKnown: s.paceKnown, paceStale: s.paceStale, paceSettled: s.paceSettled, pathEpoch: s.pathEpoch,
-		leadWindow: s.leadWindow, leadCount: s.leadCount, leadPushed: s.leadPushed,
-		lastLostIn: s.lastLostIn, lastLostOut: s.lastLostOut,
+	return networkState{
+		barrier: s.barrierState.clone(), active: s.barrierActive.Load(),
+		relay: s.relayState, sync: s.syncState.clone(), pace: s.paceState, lead: s.leadState,
+		departed: s.departed, expiring: s.expiring, lost: s.lost,
+		ticks: s.ticks, lastLostIn: s.lastLostIn, lastLostOut: s.lastLostOut,
 	}
-	return c
 }
 
 func (s *NetworkSystem) RestoreState(v any) error {
 	c := v.(networkState)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.crossings, s.scheduled, s.applied = slices.Clone(c.crossings), slices.Clone(c.scheduled), slices.Clone(c.applied)
-	s.scheduledBytes, s.suffixBytes, s.epochs, s.rawEpochs = c.scheduledBytes, c.suffixBytes, c.epochs, c.rawEpochs
-	s.seqs, s.ownCommitted = c.seqs, c.ownCommitted
-	s.productionEpoch, s.crossSeq, s.appliedCrossSeq = c.productionEpoch, c.crossSeq, c.appliedCrossSeq
-	s.appliedAhead, s.localSource, s.snapshotAuthority = maps.Clone(c.appliedAhead), c.localSource, c.snapshotAuthority
-	if s.appliedAhead == nil {
-		s.appliedAhead = make(map[uint64]struct{})
-	}
-	s.delayTicks, s.lastApplyTick, s.snapshotFloor = c.delayTicks, c.lastApplyTick, c.snapshotFloor
-	s.lastApplyCount, s.retained = c.lastApplyCount, c.retained
-	s.encodeErr, s.suffixDropped = c.encodeErr, c.suffixDropped
-	s.barrierActive.Store(c.barrierActive)
-	s.appliedPeerSeq, s.downAt, s.carriers = c.appliedPeerSeq, c.downAt, c.carriers
-	s.relay, s.snapshotFences = c.relay, slices.Clone(c.snapshotFences)
-	s.syncSeq, s.ticks, s.lostSeq, s.lastSync = c.syncSeq, c.ticks, c.lostSeq, c.lastSync
-	s.stateSeen, s.rawStateSeen, s.states, s.departed = c.stateSeen, c.rawStateSeen, clonePendingStates(c.states), c.departed
-	s.expiring, s.lost, s.places, s.settleOwed = c.expiring, c.lost, c.places, c.settleOwed
-	s.suffix = slices.Clone(c.suffix)
-	s.paceSamples, s.paceCount, s.pathAge = c.paceSamples, c.paceCount, c.pathAge
-	s.paceLatest, s.paceKnown, s.paceStale, s.paceSettled, s.pathEpoch = c.paceLatest, c.paceKnown, c.paceStale, c.paceSettled, c.pathEpoch
-	s.leadWindow, s.leadCount, s.leadPushed = c.leadWindow, c.leadCount, c.leadPushed
-	s.lastLostIn, s.lastLostOut = c.lastLostIn, c.lastLostOut
+	s.barrierState = c.barrier.clone()
+	s.barrierActive.Store(c.active)
+	s.relayState, s.syncState, s.paceState, s.leadState = c.relay, c.sync.clone(), c.pace, c.lead
+	s.departed, s.expiring, s.lost = c.departed, c.expiring, c.lost
+	s.ticks, s.lastLostIn, s.lastLostOut = c.ticks, c.lastLostIn, c.lastLostOut
 	return nil
 }
