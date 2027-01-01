@@ -114,6 +114,35 @@ func TestTheTopParticipantIdentityIsAdmitted(t *testing.T) {
 	}
 }
 
+// TestADepartureFromPastTheRosterLeavesNoCursor: the slot a departure names is a byte off
+// the wire, so one past the roster's, of a participant whose arrival the same tick applies,
+// has no cursor to wait in: its participant is gone for good, and the instance goes on.
+func TestADepartureFromPastTheRosterLeavesNoCursor(t *testing.T) {
+	t.Parallel()
+	const id = 5
+	s := sessionSystem(t, 2, 100, &linkedPort{peers: []uint32{1}})
+	var final bool
+	s.world.Resources.Network.OnDeparture = func(_ uint32, gone bool) bool { final = gone; return false }
+	change := func(seq uint64, et event.EventType, payload any) event.ScheduledWireFrame {
+		return event.ScheduledWireFrame{Frame: mustFrame(t, event.GameEvent{Type: et, Payload: payload, Domain: core.DomainPlayer}, seq), ApplyTick: 102}
+	}
+	body, err := event.EncodeWireBatch(event.WireBatch{Term: 1, Authority: 1, Source: 1, ProducedTick: 100, Committed: true, Frames: []event.ScheduledWireFrame{
+		change(1, event.EventParticipantJoined, &event.ParticipantJoinedPayload{Participant: id, Slot: id - 1}),
+		change(2, event.EventParticipantDeparted, &event.ParticipantDepartedPayload{Participant: id, Slot: parameter.MaxPlayers}),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.scheduleCrossings(1, body)
+	s.applyDue(102)
+	for _, ev := range slices.Clone(s.world.Resources.Event.Queue.Consume()) { // the queue reuses the slice
+		s.HandleEvent(ev)
+	}
+	if !s.departed[id] || !final {
+		t.Fatalf("the participant departed %t, for good %t; want both", s.departed[id], final)
+	}
+}
+
 // TestAnEpochFromBeyondTheHorizonDoesNotPoisonItsSource: the forward window comes
 // before the epoch window, which takes any tick above a source's newest, so an epoch
 // near the end of the range leaves that where it was: a committed copy where it applies

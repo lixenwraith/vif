@@ -188,13 +188,14 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 		s.mu.Unlock()
 	}
 	var cursor core.Entity
-	if int(p.Slot) < parameter.MaxPlayers {
+	slotted := int(p.Slot) < parameter.MaxPlayers
+	if slotted {
 		cursor = s.world.Resources.Player.Slot(p.Slot)
 	}
 	c, held := s.world.Components.Cursor.GetComponent(cursor)
 	// An arrival applied in this tick has its cursor still to make: what this asks
 	// of it is handled behind the spawn
-	held = held && c.PeerID == p.Participant || cursor == 0 && d.spawning
+	held = held && c.PeerID == p.Participant || cursor == 0 && d.spawning && slotted
 	if (p.Shed || p.Dropped) && held && p.Participant != s.world.Session().Participant {
 		who := "player"
 		if c.Bot {
