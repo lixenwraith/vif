@@ -1353,7 +1353,9 @@ arrival crossed gives its identity back at once, never by a dismissal a new game
 would drop with its place still taken (`NetworkSystem.CrossedIn`). An arrival
 applying at the reset's own tick joins the roster the reset rebuilds, in its slot or
 over its own cursor's entry, a Wraith or not, and the boot's spawn builds it with the
-rest from the template (`PlayerResource.JoinRestore`).
+rest from the template (`PlayerResource.JoinRestore`). A flush that finds nothing lost,
+nearly every one, copies nothing: a headless `fighter` tick allocates 5.6 kB in nine
+where it took 7.0 in ten (`BenchmarkHeadlessTicks`).
 
 Between the reset's settle and that spawn no cursor stands: the reset's tick settles
 on after `MetaSystem.handleGameReset` clears the world and closes with no flush,

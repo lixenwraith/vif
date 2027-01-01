@@ -2553,6 +2553,9 @@ func (s *NetworkSystem) releaseUnplaced() {
 // what the barrier held, as it was; a link lost while its cursor was cleared is
 // announced by whoever saw it go.
 func (s *NetworkSystem) announceLost(p engine.NetworkPort) {
+	if s.lost == ([participantSlots]lostChange{}) {
+		return // nearly every tick, which so makes no copy: it escapes to the heap
+	}
 	lost := s.lost
 	s.lost = [participantSlots]lostChange{}
 	if p == nil || !p.IsRunning() {
