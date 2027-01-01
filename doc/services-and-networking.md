@@ -1509,7 +1509,13 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
   `internal/network`
 - WebSocket transport: `pkg/websocket`, `pkg/network/websocket_other.go`,
   `websocket_wasm.go`; the router's route in `tool/vif-router/ws_proxy.go`
-- Tick-owned ECS wire bridge: `internal/system/network.go`
+- Tick-owned ECS wire bridge: `internal/system/network.go`, and by what each keeps
+  `network_barrier.go` (the schedule, windows, fences and replay suffix),
+  `network_relay.go` (the way to the authority, and who is behind), `network_sync.go`
+  (owner syncs), `network_pace.go` (pacing and the lead), `network_run.go` (what passes
+  between two runs), `network_roster.go` (arrivals, departures and Wraiths),
+  `network_rules.go` (who may author a crossing) and `network_station.go` (what each
+  reads of the world, and the status cells)
 - Authority, succession, reach and corrections: `internal/converge`
 - Startup session assembly: `internal/app/internal/membership/session.go`;
   `internal/app/membership.go`, `app.go`, `loop.go`, `network_socket.go`,

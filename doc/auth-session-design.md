@@ -1066,8 +1066,9 @@ The protocol and the run:
   `othersReach`).
 - `internal/converge/authority.go`: `onReport`, `takeBack`, where reports and
   handoffs are flooded and forwarded.
-- `internal/system/network.go`: `crossingRules`, `admissibleFromSource`,
-  `stateInRange`, the participant's name on arrival.
+- `internal/system/network_rules.go`: `crossingRules`, `admissibleFromSource`;
+  `network_sync.go`: `stateInRange`; `network_roster.go`: the participant's name on
+  arrival.
 - `internal/event/payload.go`: `ParticipantJoinedPayload` and
   `CursorSpawnRequestPayload`, which carry a participant's key and name;
   `component.Cursor.Key` and `Name`.

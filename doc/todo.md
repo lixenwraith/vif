@@ -553,7 +553,7 @@ The rest wait.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/meta.go`, `internal/system/network.go`,
+- Affected files: `internal/system/meta.go`, `internal/system/network_barrier.go`,
   `internal/engine/world.go`, `internal/status`,
   `wad/scenario/base/recall/scenario.toml`
 - Guide: [Multiplayer §5.4](multi-player.md#54-wraiths)
@@ -1476,7 +1476,8 @@ resets the identity.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/network.go` (`passLocked`, `retire`, `AdoptSnapshot`)
+- Affected files: `internal/system/network_roster.go` (`passLocked`, `retire`),
+  `internal/system/network.go` (`AdoptSnapshot`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
 A world installed past a departure or an arrival has the instance keep the crossings and
@@ -1493,7 +1494,7 @@ syncs one it applied on keeps. What is left (read, not run):
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/app/internal/membership/session.go` (`takenLocked`),
-  `internal/system/network.go` (`keepLost`), `internal/system/cursor.go` (`wraith`),
+  `internal/system/network_roster.go` (`keepLost`), `internal/system/cursor.go` (`wraith`),
   `pkg/network/transport.go` (`handshake`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
@@ -1528,7 +1529,7 @@ carry the account (read, not run). The wire form moves with it.
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/converge/authority.go` (`reconcile`),
-  `internal/system/network.go` (`announceDeparture`),
+  `internal/system/network_roster.go` (`announceDeparture`),
   `internal/app/internal/membership/converge.go` (`crossReturnLocked`)
 - Guide: [Multi-player §5.2](multi-player.md#52-the-roster-after-a-loss)
 
@@ -1562,7 +1563,8 @@ oldest epoch go and never a list, which its sender counts as sent.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/network.go` (`addParticipant`, `placeRecord.back`)
+- Affected files: `internal/system/network_roster.go` (`addParticipant`),
+  `internal/system/network_barrier.go` (`placeRecord.back`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
 A copy of the last run's, committed and due by its participant's arrival and told after it,
@@ -1628,7 +1630,7 @@ The walk's fuzz pauses nobody and stops no loop, so it meets none of these.
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/converge/authority.go` (`driveSilence`,
-  `cutRedialOpenLocked`), `internal/system/network.go` (`retire`),
+  `cutRedialOpenLocked`), `internal/system/network_roster.go` (`retire`),
   `internal/app/internal/membership/session.go` (`keyedLocked`)
 - Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
   [§5](multi-player.md#5-membership-topology-and-authority-continuity),
@@ -2067,31 +2069,28 @@ neither the divergence harness (`VIF_DIVERGENCE`) nor the netem gate. Owed: a sh
 `-fuzz` pass a target on a schedule with its corpus kept, and the harness, which holds
 its late counts to a bound.
 
-### Move the netcode out of the network system, then split what stays
+### Close the network system's parts, then move the netcode out
 
 - Priority: P3
-- Status: on hold, until a pause between waves of netcode work
-- Affected files: `internal/system/network.go`, `pkg/network`, `internal/event`
-  (the wire batch)
+- Status: backlog
+- Affected files: `internal/system/network.go` and its parts' (`network_<part>.go`),
+  `pkg/network`, `internal/event` (the wire batch)
 
-`NetworkSystem` is one file of about 5,000 lines: the roster and departures,
-crossings and the barrier, the relay tree, the lead and pacing, owner syncs, the
-replay suffix and the snapshot's adoption, and telemetry. The netcode is meant to
-plug into other projects, so the first step moves every part that is not this
-game's to the package that should own it, `pkg/network` or one beside it: the
-sequence `window`, the barrier's schedule of artifacts by apply tick and source,
-the replay suffix, the relay tree (`up`, `down`, `carries`, `behind`,
-`Downstream`), the flooding of departures, and the lead's pacing (`paceDecision`,
-`driveOwnLead`). A `pkg/` package imports nothing under `internal/`, so what moves
-takes a frame type of its own or a type parameter where it holds `event.WireBatch`,
-and a small interface where it reads the world, the log or the status registry.
-What stays is the game's: a cursor's owner syncs (`readCursorState`, D-13), the
-actor a crossing may name (`actsAsOwn`), the status cells and the ECS hooks.
+24 of `NetworkSystem`'s own methods still write a part's fields, so a part cannot say
+what its state obeys. Each part is to clear and copy itself, in place of the lists in
+`Init`, `CopyState` and `RestoreState`, and what reaches into the barrier from outside
+(`AdoptSnapshot`, `dispatch`, `flushCrossings`, `schedule`, `scheduleCrossings`) is to
+go by its methods.
 
-Then what stays splits by concern, as pure moves, each part in a file named after
-the system's (`network_<part>.go`), by which the domain suite credits it
-(`systemFiles`). Both steps conflict with every open branch on the file, so they
-wait for a pause between waves of netcode work.
+The netcode is meant to plug into other projects, so each part that is not this game's
+then moves to the package that should own it, `pkg/network` or one beside it: the
+sequence `window`, the barrier's schedule of artifacts by apply tick and source, the
+replay suffix, the relay tree, the flooding of departures, and the lead and the pacing.
+A `pkg/` package imports nothing under `internal/`, so what moves takes a frame type of
+its own or a type parameter where it holds `event.WireBatch`, and a small interface
+where it reads the world, the log or the status registry. What stays is the game's: a
+cursor's owner syncs (D-13), the actor a crossing may name (`actsAsOwn`), the status
+cells and the ECS hooks.
 
 ## Session membership
 
@@ -2306,7 +2305,7 @@ that misses it changes `-route-max`, `MemoryMax` or the splice before anything e
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/converge/correction.go` (`observeFloor`),
-  `internal/system/network.go` (`reportDisconnect`)
+  `internal/system/network_roster.go` (`reportDisconnect`)
 - Guide: [Multi-player §5.1](multi-player.md#51-succession)
 
 A link that goes silent is declared lost about five seconds on, and the floor is
