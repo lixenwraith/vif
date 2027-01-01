@@ -286,7 +286,7 @@ func TestAnIncompleteSuffixFallsBackToTheAuthority(t *testing.T) {
 	// has seen any of it. Nothing an ordinary session does reaches the bound — it
 	// is far wider than a cadence — but a participant that produced faster than
 	// retention allows must not be projected from a suffix with a hole in it.
-	src := replaySourceOf(t, guest)
+	src := barrierOf(t, guest)
 	for range parameter.SnapshotReplayRecords + 32 {
 		inject(t, guest, intentMotion(input.MotionRight, 1))
 		inject(t, guest, intentMotion(input.MotionLeft, 1))
@@ -331,7 +331,7 @@ func TestRetentionIsBounded(t *testing.T) {
 	host, guest, advance := selectivePair(t, 0x5EEDBEEF)
 	deliverCorrection(t, host, []*App{guest}, advance)
 
-	src := replaySourceOf(t, guest)
+	src := barrierOf(t, guest)
 	for range parameter.SnapshotReplayRecords + 64 {
 		inject(t, guest, intentMotion(input.MotionRight, 1))
 		inject(t, guest, intentMotion(input.MotionLeft, 1))
@@ -368,10 +368,10 @@ func cursorCell(t *testing.T, a *App, slot uint8) component.PositionComponent {
 	return out
 }
 
-// replaySourceOf reaches the barrier that retains the suffix.
-func replaySourceOf(t *testing.T, a *App) corrector.ReplaySource {
+// barrierOf reaches the barrier that retains the suffix.
+func barrierOf(t *testing.T, a *App) corrector.Barrier {
 	t.Helper()
-	src, _ := a.glue.ReplaySource()
+	src := a.glue.Barrier()
 	if src == nil {
 		t.Fatal("this run has no barrier to retain a suffix")
 	}
@@ -381,7 +381,7 @@ func replaySourceOf(t *testing.T, a *App) corrector.ReplaySource {
 // replaySuffixOf reads what a participant would replay onto one fence.
 func replaySuffixOf(t *testing.T, a *App, fence uint64) ([]event.ScheduledWireFrame, int64) {
 	t.Helper()
-	src := replaySourceOf(t, a)
+	src := barrierOf(t, a)
 	frames, _, ok := src.LocalReplaySuffix(fence)
 	if !ok {
 		t.Fatal("the suffix is unavailable before anything has been dropped")
@@ -828,7 +828,7 @@ func TestACaptureRefusedAsItProjectsMovesNothing(t *testing.T) {
 			at     event.Stamp
 			kept   int
 		)
-		src, installed := replaySourceOf(t, guest), statOf(guest, "snapshot.install_tick")
+		src, installed := barrierOf(t, guest), statOf(guest, "snapshot.install_tick")
 		whileItProjects(t, guest, staged, func(func()) {
 			tc.land(host, guest)
 			before, at = guest.Snapshot(), guest.Position()

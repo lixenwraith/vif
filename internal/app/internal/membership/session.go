@@ -937,8 +937,8 @@ func (m *Membership) leftBehindLocked(err error) (id uint32) {
 	if !errors.As(err, &s) {
 		return 0
 	}
-	m.linksLocked(func(l relayLinks) {
-		if l.LeftBehind(uint32(s.id)) {
+	m.onNetworkLocked(func(n networkSystem) {
+		if n.LeftBehind(uint32(s.id)) {
 			id = uint32(s.id)
 			m.log.Info("session", "msg", "place nobody carries given up for its returning player", "peer", uint64(s.id))
 		}
@@ -1003,11 +1003,7 @@ func (m *Membership) departingLocked() (departing []uint32) {
 	if !m.ctx.TimeCtl.Held() {
 		return nil
 	}
-	for _, sys := range m.world.Systems() {
-		if d, ok := sys.(interface{ Departing() []uint32 }); ok {
-			departing = d.Departing()
-		}
-	}
+	m.onNetworkLocked(func(n networkSystem) { departing = n.Departing() })
 	return departing
 }
 
@@ -2174,11 +2170,7 @@ func (m *Membership) ActivateNetworkSession() {
 // ActivateNetworkSessionLocked is the same for a caller that already holds the
 // world lock. Caller MUST hold updateMutex.
 func (m *Membership) ActivateNetworkSessionLocked() {
-	for _, sys := range m.world.Systems() {
-		if activator, ok := sys.(interface{ ActivateSession() }); ok {
-			activator.ActivateSession()
-		}
-	}
+	m.onNetworkLocked(networkSystem.ActivateSession)
 }
 
 // AssignedParticipant is the identity the offer assigned this run, which a world it
@@ -2191,13 +2183,9 @@ func (m *Membership) AssignedParticipant() uint32 {
 
 // BarrierLocked reports whether this run's crossing barrier owns its crossings.
 // Caller MUST hold updateMutex.
-func (m *Membership) BarrierLocked() bool {
-	for _, sys := range m.world.Systems() {
-		if b, ok := sys.(interface{ BarrierActive() bool }); ok {
-			return b.BarrierActive()
-		}
-	}
-	return false
+func (m *Membership) BarrierLocked() (active bool) {
+	m.onNetworkLocked(func(n networkSystem) { active = n.BarrierActive() })
+	return active
 }
 
 // logSessionError is where a port reports a dial its run's doors refused or lost, a door

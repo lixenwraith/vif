@@ -216,14 +216,9 @@ func (m *Membership) syncAudience(a *audience) (at event.Stamp, hosting, publish
 		}
 		at = m.run.Position()
 		r.Feed, cut = a.writer, a.writer.Cut(at.Tick)
-		for _, sys := range m.world.Systems() {
-			if p, ok := sys.(interface {
-				PendingAfter(uint64) []event.WireBatch
-				PendingStates(uint64) []event.WireBatch
-			}); ok {
-				epochs, states = p.PendingAfter(at.Tick), p.PendingStates(at.Tick)
-			}
-		}
+		m.onNetworkLocked(func(n networkSystem) {
+			epochs, states = n.PendingAfter(at.Tick), n.PendingStates(at.Tick)
+		})
 		anchor, held := m.joinAnchorLocked(), m.ctx.TimeCtl.Held()
 		m.sessionMu.Lock()
 		head.Offer = m.offerLocked(anchor, 0).Watched()
