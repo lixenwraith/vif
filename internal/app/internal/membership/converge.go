@@ -181,11 +181,8 @@ func (m *Membership) onNetwork(fn func(networkSystem)) {
 
 // onNetworkLocked is onNetwork for a caller that holds the world lock.
 func (m *Membership) onNetworkLocked(fn func(networkSystem)) {
-	for _, sys := range m.world.Systems() {
-		if n, ok := sys.(networkSystem); ok {
-			fn(n)
-			return
-		}
+	if n := engine.SystemOf[networkSystem](m.world); n != nil {
+		fn(n)
 	}
 }
 

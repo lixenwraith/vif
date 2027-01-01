@@ -1,6 +1,7 @@
 package corrector
 
 import (
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/system"
@@ -84,14 +85,7 @@ func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.Cap
 
 // barrierLocked is this world's barrier, nil where it has none. Caller MUST hold
 // updateMutex.
-func (c *Corrector) barrierLocked() Barrier {
-	for _, sys := range c.world.Systems() {
-		if b, ok := sys.(Barrier); ok {
-			return b
-		}
-	}
-	return nil
-}
+func (c *Corrector) barrierLocked() Barrier { return engine.SystemOf[Barrier](c.world) }
 
 // Barrier is barrierLocked for a caller that does not hold the lock.
 func (c *Corrector) Barrier() (b Barrier) {

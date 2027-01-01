@@ -41,7 +41,10 @@ Systems may be added only during construction. `Scheduler.Prepare`, run by
 `Start`, `RunTicks` or a harness, seals the world; registering another system
 after that point panics. Systems run sequentially in ascending priority (the
 `parameter.Priority*` constants), with registration order breaking equal
-priorities.
+priorities. `engine.SystemOf` finds one by its type, or by an interface it answers,
+without the copy `World.Systems` makes of the list: the session layer's four looks a
+tick made four, 4.1 of the 5.6 kB and four of the nine allocations a headless
+`fighter` tick took (`BenchmarkHeadlessTicks`).
 
 `internal/manifest/definition.go` declares what priority does not express.
 `SystemDef.Domain` classifies a system shared, player or dual and is checked

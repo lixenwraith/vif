@@ -3111,7 +3111,7 @@ over the tempo. The candidates not taken, each a few lines there:
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/system/interaction.go`, `internal/engine/store.go`,
-  `internal/engine/world.go`, `internal/event/queue.go`
+  `internal/event/queue.go`
 - Guide: [Position §5](position-package.md#5-costs)
 
 A td tick with sixteen cursors on its 500×250 map (`TestTickProfileTD16`, sixteen
@@ -3126,6 +3126,5 @@ share is measured and none of its code changed:
 - The route graph (`RouteSolver.Compute`), 12%, and the maze a reset lays again
   (`executeBatchSpawn`), 15%. A reset's tick takes about 20 ms, 15 of them the wall
   system's event.
-- Three allocations every tick: a `Stamp` in `EventQueue.BeginTick`, one in
-  `NextBoundary`, and the system list the membership's off-tick drain copies
-  (`World.Systems`).
+- Two allocations every tick: a `Stamp` in `EventQueue.BeginTick` and one in
+  `NextBoundary`.
