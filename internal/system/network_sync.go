@@ -20,7 +20,13 @@ type ownerSync struct {
 	station
 	barrier   *barrier
 	relayTree *relayTree
+	syncState
 
+	dueStates []pendingState // writeDueStates' per-tick scratch, reused as the barrier's due is
+}
+
+// syncState is what the owner syncs hold, as barrierState is the barrier's.
+type syncState struct {
 	syncSeq  uint64
 	lastSync [parameter.MaxPlayers]uint64 // last applied sync per slot, for reordering
 	// states are owner-authored syncs waiting for the tick the authority committed
@@ -29,8 +35,22 @@ type ownerSync struct {
 	states       []pendingState
 	stateSeen    [parameter.MaxPlayers]uint64
 	rawStateSeen [parameter.MaxPlayers]uint64
+}
 
-	dueStates []pendingState // writeDueStates' per-tick scratch, reused as the barrier's due is
+// reset starts the owner syncs over for a new run, whose cursors count theirs from one.
+func (s *ownerSync) reset() { s.syncState = syncState{states: s.states[:0]} }
+
+// clone is c with storage of its own.
+func (c syncState) clone() syncState {
+	c.states = slices.Clone(c.states)
+	for i := range c.states {
+		if p := c.states[i].payload; p != nil {
+			cp := *p
+			cp.WeaponCharges, cp.WeaponCooldown = slices.Clone(p.WeaponCharges), slices.Clone(p.WeaponCooldown)
+			c.states[i].payload = &cp
+		}
+	}
+	return c
 }
 
 // openSlot starts a slot's owner syncs over for the run an arrival at tick at gives it, whose
@@ -318,16 +338,4 @@ func stateFrame(p *event.CursorStatePayload) event.WireFrame {
 		Type: event.EventCursorStateSync, Payload: p, Domain: core.DomainShared,
 	})
 	return f
-}
-
-func clonePendingStates(states []pendingState) []pendingState {
-	out := slices.Clone(states)
-	for i := range out {
-		if p := out[i].payload; p != nil {
-			cp := *p
-			cp.WeaponCharges, cp.WeaponCooldown = slices.Clone(p.WeaponCharges), slices.Clone(p.WeaponCooldown)
-			out[i].payload = &cp
-		}
-	}
-	return out
 }

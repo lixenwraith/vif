@@ -2076,11 +2076,11 @@ its late counts to a bound.
 - Affected files: `internal/system/network.go` and its parts' (`network_<part>.go`),
   `pkg/network`, `internal/event` (the wire batch)
 
-24 of `NetworkSystem`'s own methods still write a part's fields, so a part cannot say
-what its state obeys. Each part is to clear and copy itself, in place of the lists in
-`Init`, `CopyState` and `RestoreState`, and what reaches into the barrier from outside
-(`AdoptSnapshot`, `dispatch`, `flushCrossings`, `schedule`, `scheduleCrossings`) is to
-go by its methods.
+22 of `NetworkSystem`'s own methods still write a part's fields, so a part cannot say
+what its state obeys. What reaches into the barrier from outside (`AdoptSnapshot`,
+`dispatch`, `flushCrossings`, `schedule`, `scheduleCrossings`) is to go by its methods,
+and what a departure or a session left clears of the others (`retire`, `LeaveSession`)
+by theirs.
 
 The netcode is meant to plug into other projects, so each part that is not this game's
 then moves to the package that should own it, `pkg/network` or one beside it: the

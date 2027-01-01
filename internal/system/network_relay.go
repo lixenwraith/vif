@@ -18,7 +18,11 @@ import (
 type relayTree struct {
 	station
 	barrier *barrier
+	relayState
+}
 
+// relayState is what the relay tree holds, as barrierState is the barrier's.
+type relayState struct {
 	// downAt is, per link, the tick a raw artifact was last taken on it or the
 	// participant on it joined through this instance: the links behind this one.
 	// relay is the participant this instance reaches the authority through when no
@@ -36,6 +40,17 @@ type relayTree struct {
 	// carriers is, per participant with no link here, whom it is behind: the one the
 	// session layer named, or whose link its last raw epoch was taken on (lead).
 	carriers [participantSlots]carrierRecord
+}
+
+// reset starts over the ticks the links and the carriers were heard at, for a new run, the
+// last one having ended in its epoch ended: who is behind whom stands.
+func (s *relayTree) reset(ended uint64) {
+	for i := range s.carriers {
+		stood := s.behind(uint32(i), ended) // as the last game ended
+		if s.carriers[i].at, s.downAt[i] = 1, 0; stood {
+			s.downAt[i] = 1
+		}
+	}
 }
 
 // carrierRecord is the participant another is behind, and the tick that was named or an

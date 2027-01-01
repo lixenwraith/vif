@@ -2,6 +2,7 @@ package system
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -19,7 +20,28 @@ import (
 type barrier struct {
 	station
 
-	mu        sync.Mutex
+	mu            sync.Mutex
+	barrierActive atomic.Bool
+	barrierState
+
+	// settling holds an own cursor's defeat until the crossings its owner made by the close
+	// of its tick have applied here, and drops it if its undoing comes first: a hit already
+	// on its way pays its energy back before anyone hears of the defeat it undoes, as one
+	// tick settles both in solo play. A run that follows a journal settles none (Cross).
+	settling []settlingDefeat
+
+	// due and retain are applyDue's per-tick scratch, reused: one tick runs at a
+	// time, and what a tick applied is dead by the next.
+	due, retain []barrierArtifact
+
+	// tickLoad is a commit's scratch: its source's scheduled crossings by apply tick.
+	tickLoad map[uint64]int
+}
+
+// barrierState is what the barrier holds from one tick to the next, a plain value: a new run
+// starts it over (reset) and a replay copy takes it whole (clone), and neither its wiring,
+// its lock nor a tick's scratch, which stand beside it.
+type barrierState struct {
 	crossings []event.ScheduledWireFrame
 	// scheduled holds artifacts not yet admitted, applied (below) the admitted ones:
 	// admissibleFromSource runs as each applies, so code acting on what is scheduled
@@ -55,13 +77,6 @@ type barrier struct {
 	lastApplyTick  uint64
 	lastApplyCount int
 	encodeErr      int64
-	barrierActive  atomic.Bool
-
-	// settling holds an own cursor's defeat until the crossings its owner made by the
-	// close of its tick have applied here, and drops it if its undoing comes first: a
-	// hit already on its way pays its energy back before anyone hears of the defeat it
-	// undoes, as one tick settles both in solo play.
-	settling []settlingDefeat
 
 	// appliedPeerSeq is each remote source's highest applied sequence. Unlike the
 	// local contiguous prefix, a remote fence advances past refused frames because
@@ -96,16 +111,44 @@ type barrier struct {
 	applied  []barrierArtifact
 	retained uint64
 
-	// due and retain are applyDue's per-tick scratch, reused: one tick runs at a
-	// time, and what a tick applied is dead by the next.
-	due, retain []barrierArtifact
-
-	// tickLoad is a commit's scratch: its source's scheduled crossings by apply tick.
-	tickLoad map[uint64]int
-
 	// places is, per participant, what each roster change here and each world installed said
 	// of its place, which a world past the next change no longer shows (passLocked).
 	places [participantSlots]placeRecord
+}
+
+// reset starts the barrier over for a new run, whose crossings and epochs count from one
+// again: a record kept from the last would compare wrong against a fence of this one, in
+// both directions. What stands is named, and the rest starts from zero.
+func (s *barrier) reset() {
+	s.barrierActive.Store(false)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.places { // who holds whom stands; the ticks are the last game's
+		s.places[i].left, s.places[i].back = 0, 0
+	}
+	s.barrierState = barrierState{
+		crossings: s.crossings[:0], scheduled: s.scheduled[:0], applied: s.applied[:0], suffix: s.suffix[:0],
+		appliedAhead: make(map[uint64]struct{}),
+		retained:     s.retained,
+		places:       s.places,
+		localSource:  s.world.Session().Participant,
+		delayTicks:   parameter.NetworkBarrierDelayTicks,
+		// A run's first tick is 1. A reset's settle re-based the tick counter ahead of this,
+		// and the epoch held the replaced run's count until here.
+		productionEpoch: 1,
+	}
+	if r := s.world.Resources.Network; r != nil {
+		s.delayTicks = r.BarrierDelayTicks
+	}
+	s.settling = s.settling[:0]
+}
+
+// clone is c with storage of its own.
+func (c barrierState) clone() barrierState {
+	c.crossings, c.scheduled, c.applied = slices.Clone(c.crossings), slices.Clone(c.scheduled), slices.Clone(c.applied)
+	c.suffix, c.snapshotFences = slices.Clone(c.suffix), slices.Clone(c.snapshotFences)
+	c.appliedAhead = maps.Clone(c.appliedAhead)
+	return c
 }
 
 // localCrossing retains the wire representation so projection, authority
