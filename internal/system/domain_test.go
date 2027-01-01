@@ -297,8 +297,8 @@ func fileNames(files []sourceFile) string {
 }
 
 // systemFiles parses dir's sources by the system each is credited to, "" for a helper:
-// the one it declares, or the one whose file its name extends, as network_ledger.go's
-// would be network.go's.
+// the one it declares, or the one whose file its name extends, as network_barrier.go's
+// is network.go's.
 func systemFiles(t *testing.T, dir string) map[string][]sourceFile {
 	t.Helper()
 

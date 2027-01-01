@@ -1740,7 +1740,7 @@ func (u *Authority) followed() (link.PeerID, bool) {
 }
 
 // reachedHost notes a link of this instance's own to the authority it followed
-// through another participant: its artifacts go there now (NetworkSystem.up), the
+// through another participant: its artifacts go there now (relayTree.up), the
 // relay lets it go as its window closes, and it redials that authority on a loss
 // as one that had a link does.
 func (u *Authority) reachedHost(host link.PeerID) {

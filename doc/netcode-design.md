@@ -578,7 +578,7 @@ B/s aside: the transitions logged with their ticks show a simulation that moved
 while every count stood, as a storm going active two ticks later did. The counts read
 the compared surface, which leaves out every D-13 cell, so an owner sync a receiver
 drops moves none of them: a change to what a sync may write is checked on a copy
-whose drop prints the sync instead (`NetworkSystem.stateInRange`), over the four
+whose drop prints the sync instead (`ownerSync.stateInRange`), over the four
 shapes and the `internal/app` suite under `-test.v -test.parallel=1`, which puts each
 print under the test that sent it.
 

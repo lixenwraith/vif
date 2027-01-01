@@ -275,7 +275,7 @@ func (r *Reach) drive(walking bool) {
 
 // cutOff reports a participant with no path to its authority that still has a
 // session to reach: the relay it went through left, or carries it no more. It
-// dials every candidate for one that carries it (NetworkSystem.sendUp), and goes
+// dials every candidate for one that carries it (relayTree.sendUp), and goes
 // on alone if none does (Authority.driveCutOff).
 func (r *Reach) cutOff() bool {
 	if r == nil || r.inst.Seated() {

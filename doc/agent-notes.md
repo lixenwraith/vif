@@ -168,7 +168,7 @@ Tests · Locks · Docs · Git and branches.
   component is annotated with the qualified type (`(component.KrakenBurn)`), which
   registers nil: right only for a `[local]` event a system pushes, which is neither
   journaled nor sent.
-- A new crossing type adds a row to `crossingRules` (`internal/system/network.go`)
+- A new crossing type adds a row to `crossingRules` (`internal/system/network_rules.go`)
   naming its author, where its payload names its producer's cursor or slot, its
   reader, and where it names more of the world, what holds that (`holds`), off Shared state
   alone and taking a number nothing stands under, which died inside the lead or is yet to be issued here, and a handler that kills, hits or heals by such a number asks `holdsYet`: with no row every instance refuses it, its producer's own included

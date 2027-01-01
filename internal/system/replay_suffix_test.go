@@ -163,7 +163,7 @@ func TestRetentionFeedsTheLongestProjection(t *testing.T) {
 			s.ResendUncommitted()
 		},
 	} {
-		s := &NetworkSystem{world: engine.NewWorld(), productionEpoch: late}
+		s := &NetworkSystem{barrier: barrier{station: station{world: engine.NewWorld()}, productionEpoch: late}}
 		retain(s)
 		s.retainLocked(frameAt(2), now+1, now+4, event.OriginInput) // the epoch open at the clock
 		if frames, _, ok := s.LocalReplaySuffix(0); !ok || !slices.Equal(frameSequences(frames), []uint64{1, 2}) {
@@ -189,7 +189,7 @@ func TestRetentionFeedsTheLongestProjection(t *testing.T) {
 // used. What the first took leaves no hole as it ages out, what neither did is one, and the
 // projection world drops at the next one's start whatever this left scheduled there.
 func TestAProjectionIsFedEachCrossingOnce(t *testing.T) {
-	s := &NetworkSystem{localSource: 2}
+	s := &NetworkSystem{barrier: barrier{localSource: 2}}
 	for seq := uint64(1); seq <= 3; seq++ {
 		s.retainLocked(frameAt(seq), 100, 103, event.OriginInput)
 	}
