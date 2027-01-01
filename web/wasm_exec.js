@@ -213,6 +213,9 @@
 			const loadString = (addr) => {
 				const saddr = getInt64(addr + 0);
 				const len = getInt64(addr + 8);
+				if (this._shared) { // TextDecoder refuses a view of a SharedArrayBuffer
+					return decoder.decode(new Uint8Array(this._inst.exports.mem.buffer, saddr, len).slice());
+				}
 				return decoder.decode(new DataView(this._inst.exports.mem.buffer, saddr, len));
 			}
 
@@ -252,19 +255,27 @@
 						const fd = getInt64(sp + 8);
 						const p = getInt64(sp + 16);
 						const n = this.mem.getInt32(sp + 24, true);
-						fs.writeSync(fd, new Uint8Array(this._inst.exports.mem.buffer, p, n));
+						let buf = new Uint8Array(this._inst.exports.mem.buffer, p, n);
+						if (this._shared) {
+							buf = buf.slice();
+						}
+						fs.writeSync(fd, buf);
 					},
 
 					// func resetMemoryDataView()
 					"runtime.resetMemoryDataView": (sp) => {
 						sp >>>= 0;
-						this.mem = new DataView(this._inst.exports.mem.buffer);
+						if (!this._shared) { // a shared memory's view renews itself, see _useSharedMemory
+							this.mem = new DataView(this._inst.exports.mem.buffer);
+						}
 					},
 
 					// func nanotime1() int64
 					"runtime.nanotime1": (sp) => {
 						sp >>>= 0;
-						setInt64(sp + 8, (timeOrigin + performance.now()) * 1000000);
+						// Threads share performance.timeOrigin's clock, each from its own start.
+						const origin = this._shared ? performance.timeOrigin : timeOrigin;
+						setInt64(sp + 8, (origin + performance.now()) * 1000000);
 					},
 
 					// func walltime() (sec int64, nsec int32)
@@ -282,6 +293,9 @@
 						this._nextCallbackTimeoutID++;
 						this._scheduledTimeouts.set(id, setTimeout(
 							() => {
+								if (this.exited) { // another thread ended the program
+									return;
+								}
 								this._resume();
 								while (this._scheduledTimeouts.has(id)) {
 									// for some reason Go failed to register the timeout event, log and try again
@@ -306,7 +320,48 @@
 					// func getRandomData(r []byte)
 					"runtime.getRandomData": (sp) => {
 						sp >>>= 0;
-						crypto.getRandomValues(loadSlice(sp + 8));
+						const dst = loadSlice(sp + 8);
+						if (this._shared) { // getRandomValues refuses a view of a SharedArrayBuffer
+							const tmp = new Uint8Array(dst.length);
+							for (let i = 0; i < tmp.length; i += 65536) {
+								crypto.getRandomValues(tmp.subarray(i, i + 65536));
+							}
+							dst.set(tmp);
+							return;
+						}
+						crypto.getRandomValues(dst);
+					},
+
+					// GOWASM=threads:
+
+					// func getCPUCountJS() int32
+					"runtime.getCPUCount": (sp) => {
+						sp >>>= 0;
+						this.mem.setInt32(sp + 8, this._threads ? this._threads.count + 1 : 1, true);
+					},
+
+					// func getWorkerCountJS() int32
+					"runtime.getWorkerCount": (sp) => {
+						sp >>>= 0;
+						this.mem.setInt32(sp + 8, this._threads ? this._threads.ctl.length - 1 : 0, true);
+					},
+
+					// func setWakeAddrJS(addr unsafe.Pointer)
+					"runtime.setWakeAddr": (sp) => {
+						sp >>>= 0;
+						this._wakeAddr = getInt64(sp + 8);
+					},
+
+					// func newosprocJS(mp unsafe.Pointer)
+					"runtime.newosproc": (sp) => {
+						sp >>>= 0;
+						const t = this._threads;
+						const i = Atomics.add(t.ctl, 0, 1);
+						if (i >= t.ctl.length - 1) {
+							throw new Error("Go needs more threads than the " + (t.ctl.length - 1) + " Workers made for it");
+						}
+						Atomics.store(t.ctl, 1 + i, getInt64(sp + 8));
+						Atomics.notify(t.ctl, 1 + i, 1);
 					},
 
 					// func finalizeRef(v ref)
@@ -481,7 +536,12 @@
 				throw new Error("Go.run: WebAssembly.Instance expected");
 			}
 			this._inst = instance;
-			this.mem = new DataView(this._inst.exports.mem.buffer);
+			if (this._shared) {
+				// The data segments are passive: only the first thread copies them.
+				this._inst.exports.initmem();
+			} else {
+				this.mem = new DataView(this._inst.exports.mem.buffer);
+			}
 			this._values = [ // JS values that Go currently has references to, indexed by reference id
 				NaN,
 				0,
@@ -549,6 +609,7 @@
 			if (this.exited) {
 				this._resolveExitPromise();
 			}
+			this._armWake();
 			await this._exitPromise;
 		}
 
@@ -560,6 +621,152 @@
 			if (this.exited) {
 				this._resolveExitPromise();
 			}
+			this._armWake();
+		}
+
+		// prepareThreads readies a module built with GOWASM=threads: it makes
+		// the shared memory the module imports and opts.threads Workers (by
+		// default one a core) for the Go program's other threads, and resolves
+		// once each has instantiated the module. Call it before instantiating
+		// the module with importObject; for any other module it does nothing.
+		// opts.spawn returns a new Worker that runs wasm_exec_thread.js, or
+		// opts.workerURL names that script; opts.execURL names wasm_exec.js for it.
+		async prepareThreads(module, opts = {}) {
+			const sec = WebAssembly.Module.customSections(module, "go.memory");
+			if (sec.length === 0) {
+				return;
+			}
+			const lim = new Uint8Array(sec[0]);
+			let at = 0;
+			const uleb = () => {
+				let v = 0, shift = 0, b;
+				do {
+					b = lim[at++];
+					v += (b & 0x7f) * 2 ** shift;
+					shift += 7;
+				} while (b & 0x80);
+				return v;
+			};
+			const initial = uleb(), maximum = uleb();
+			this._useSharedMemory(new WebAssembly.Memory({ initial, maximum, shared: true }));
+
+			const count = opts.threads ?? Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 2) - 1);
+			// Go makes an M a P, one for timers and a few that come and go.
+			const spare = 4;
+			const ctl = new Int32Array(new SharedArrayBuffer(4 * (1 + count + spare)));
+			this._threads = { count, ctl, workers: [] };
+			const spawn = opts.spawn ?? (() => new Worker(opts.workerURL ?? "wasm_exec_thread.js"));
+			const ready = [];
+			for (let i = 0; i < count + spare; i++) {
+				const w = spawn();
+				this._threads.workers.push(w);
+				ready.push(new Promise((resolve, reject) => {
+					const on = (msg) => {
+						switch (msg.type) {
+							case "ready":
+								resolve();
+								break;
+							case "exit":
+								this._threadExit(msg.code);
+								break;
+							case "failed":
+								reject(new Error(msg.reason));
+								break;
+						}
+					};
+					if (w.on) {
+						w.on("message", on);
+					} else {
+						w.addEventListener("message", (e) => on(e.data));
+					}
+				}));
+				w.postMessage({ type: "go-thread", module, memory: this._memory, ctl, index: i, exec: opts.execURL });
+			}
+			await Promise.all(ready);
+		}
+
+		_useSharedMemory(memory) {
+			this._shared = true;
+			this._memory = memory;
+			this.importObject.gojs.mem = memory;
+			let view = null;
+			// A view of a shared memory sees only the length it had when made.
+			Object.defineProperty(this, "mem", {
+				configurable: true,
+				get() {
+					if (view === null || view.byteLength !== memory.buffer.byteLength) {
+						view = new DataView(memory.buffer);
+					}
+					return view;
+				},
+				set(v) {},
+			});
+		}
+
+		// _armWake has the host resume m0 when another thread notifies the
+		// word Go named with setWakeAddr: it has a goroutine for m0 to run.
+		_armWake() {
+			if (!this._shared || this._wakeArmed || this.exited || !this._wakeAddr) {
+				return;
+			}
+			const i32 = new Int32Array(this._memory.buffer);
+			const idx = this._wakeAddr / 4;
+			this._wakeArmed = true;
+			const fire = () => {
+				this._wakeArmed = false;
+				if (!this.exited) {
+					this._resume();
+				}
+			};
+			if (Atomics.waitAsync) {
+				const r = Atomics.waitAsync(i32, idx, 0);
+				if (r.async) {
+					r.value.then(fire);
+				} else {
+					Promise.resolve().then(fire);
+				}
+				return;
+			}
+			const poll = () => {
+				if (this.exited) {
+					return;
+				}
+				if (Atomics.load(i32, idx) !== 0) {
+					fire();
+				} else {
+					setTimeout(poll, 1);
+				}
+			};
+			setTimeout(poll, 1);
+		}
+
+		_threadExit(code) {
+			if (this.exited) {
+				return;
+			}
+			this.exited = true;
+			for (const w of this._threads.workers) {
+				w.terminate();
+			}
+			this.exit(code);
+			this._resolveExitPromise();
+		}
+
+		// _runThread runs on a Worker that prepareThreads made: it instantiates
+		// the module, reports ready, waits for the M newosproc hands it and
+		// runs that M's scheduler, which returns only if the program exits.
+		_runThread(data, post) {
+			this._useSharedMemory(data.memory);
+			this._threads = { count: data.ctl.length - 1, ctl: data.ctl };
+			this.exit = (code) => post({ type: "exit", code });
+			const inst = new WebAssembly.Instance(data.module, this.importObject);
+			this._inst = inst;
+			post({ type: "ready" });
+			const slot = 1 + data.index;
+			while (Atomics.load(data.ctl, slot) === 0) {
+				Atomics.wait(data.ctl, slot, 0);
+			}
+			inst.exports.threadstart(Atomics.load(data.ctl, slot));
 		}
 
 		_makeFuncWrapper(id) {

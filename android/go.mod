@@ -10,12 +10,12 @@ require (
 )
 
 require (
-	github.com/lixenwraith/ascimage v0.1.9 // indirect
-	github.com/lixenwraith/audio v0.71.0 // indirect
+	github.com/lixenwraith/ascimage v0.1.10 // indirect
+	github.com/lixenwraith/audio v0.75.0 // indirect
 	github.com/lixenwraith/auth v0.11.0 // indirect
 	github.com/lixenwraith/config v0.10.1 // indirect
-	github.com/lixenwraith/genetic v0.4.1 // indirect
-	github.com/lixenwraith/log v0.6.0 // indirect
+	github.com/lixenwraith/genetic v0.5.0 // indirect
+	github.com/lixenwraith/log v0.7.0 // indirect
 	github.com/lixenwraith/toml v0.17.0 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca // indirect
