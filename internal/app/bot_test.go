@@ -1863,17 +1863,12 @@ func TestHostDropsOneBotOrItsWholeHolderGroup(t *testing.T) {
 	waitForCursors(t, guest, 5)
 	holder := guest.membership.LocalParticipant()
 	var guestSlot, botSlot int
-	host.world.RunSafe(func() {
-		for _, p := range host.session().Participants() {
-			c, _ := host.world.Components.Cursor.GetComponent(p.Entity)
-			if c.PeerID == holder {
-				guestSlot = int(p.Slot)
-			}
-			if c.Holder == holder {
-				botSlot = int(p.Slot)
-			}
-		}
-	})
+	for at := range places(host, func(c component.CursorComponent) bool { return c.PeerID == holder }) {
+		guestSlot = int(at)
+	}
+	for at := range places(host, heldBy(holder)) {
+		botSlot = int(at)
+	}
 	if botSlot == 0 || guestSlot == 0 {
 		t.Fatal("guest bot ownership absent from the host roster")
 	}
@@ -2583,13 +2578,9 @@ func TestADroppedPersonPlaysOnAloneAndStaysOut(t *testing.T) {
 	waitForCursors(t, guest, 3)
 	id, dropped := guest.membership.LocalParticipant(), guest.membership.LocalKey()
 	var slot int
-	host.world.RunSafe(func() {
-		for _, p := range host.session().Participants() {
-			if c, _ := host.world.Components.Cursor.GetComponent(p.Entity); c.PeerID == id {
-				slot = int(p.Slot)
-			}
-		}
-	})
+	for at := range places(host, func(c component.CursorComponent) bool { return c.PeerID == id }) {
+		slot = int(at)
+	}
 	guest.World().RunSafe(func() { guest.cfg.Mode = ModePlay }) // the mode whose run a drop leaves playing
 	host.world.RunSafe(func() {
 		if err := host.session().DropPlayer(slot); err != nil {

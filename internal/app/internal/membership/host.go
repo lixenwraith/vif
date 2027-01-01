@@ -425,18 +425,6 @@ func (c Control) RemovePlayer(entity core.Entity) error {
 	return c.m.dropPlayerLocked(entity)
 }
 
-func (c Control) Participants() []engine.SessionParticipant {
-	var out []engine.SessionParticipant
-	for slot := range parameter.MaxPlayers {
-		e := c.m.world.Resources.Player.Slot(uint8(slot))
-		if p, ok := c.m.world.Components.Cursor.GetComponent(e); ok {
-			out = append(out, engine.SessionParticipant{Entity: e, Slot: p.Slot, Holder: p.Holder, Bot: p.Bot, Name: p.Name,
-				Local: c.m.world.SimulatesLocally(e), Away: c.m.world.Components.Wraith.HasEntity(e)})
-		}
-	}
-	return out
-}
-
 // Announce tells everyone in this run's session one line, at one tick, its
 // spectators too, which a host with no guest still has: a router's word passed on
 // (network.OrderBody, DoorTunnel.Said), or a draining host's own that it is closing.
@@ -485,7 +473,7 @@ func (c Control) RequestSession(site string, players, bots int, scenario string)
 	return c.m.joinSessionLocked(site, "", players, bots, scenario, nil)
 }
 
-func (c Control) SiteScenarios(site string) ([]engine.SiteScenario, string) {
+func (c Control) SiteScenarios(site string) ([]link.SiteScenario, string) {
 	return c.m.sites.list(site)
 }
 func (c Control) AskSiteScenarios(site string) { c.m.sites.ask(site) }
@@ -498,7 +486,7 @@ type siteLists struct {
 }
 
 type siteList struct {
-	names  []engine.SiteScenario
+	names  []link.SiteScenario
 	err    error
 	at     time.Time // the last answer's, zero before the first
 	asking bool
@@ -525,11 +513,7 @@ func (l *siteLists) ask(site string) {
 	}
 	s.asking = true
 	core.Go(func() {
-		listed, err := network.SiteScenarios(site)
-		names := make([]engine.SiteScenario, len(listed))
-		for i, sc := range listed {
-			names[i] = engine.SiteScenario{Name: sc.Name, Description: sc.Description}
-		}
+		names, err := network.SiteScenarios(site)
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		s.at, s.asking = time.Now(), false // [wall]
@@ -540,7 +524,7 @@ func (l *siteLists) ask(site string) {
 }
 
 // list is site's list as it last came, and what to say while there is none
-func (l *siteLists) list(site string) ([]engine.SiteScenario, string) {
+func (l *siteLists) list(site string) ([]link.SiteScenario, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch s := l.sites[site]; {

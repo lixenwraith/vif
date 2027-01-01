@@ -4,26 +4,31 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // nativeMenu opens the menu on a run holding bots and other players, as a host
 // drawing its own menu sees it
-func nativeMenu(tb testing.TB) (*engine.GameContext, *Router, *awaySession) {
+func nativeMenu(tb testing.TB) (*engine.GameContext, *Router, *menuSession) {
 	tb.Helper()
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &awaySession{menuSession: menuSession{bots: []parameter.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}, {ID: 12, Slot: 5, Graph: "default", Stopping: true}}},
-		participants: []engine.SessionParticipant{{Entity: 7, Slot: 1}, {Entity: 8, Slot: 4, Holder: 1, Bot: true}, {Entity: 9, Slot: 6, Away: true}}}
+	seated(w, component.CursorComponent{PeerID: 1, Slot: 1}, false)
+	seated(w, component.CursorComponent{PeerID: 2, Slot: 4, Holder: 1, Bot: true}, false)
+	seated(w, component.CursorComponent{PeerID: 3, Slot: 6}, true)
+	session := &menuSession{bots: []parameter.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}, {ID: 12, Slot: 5, Graph: "default", Stopping: true}}}
 	r := NewRouter(ctx, input.NewMachine(), session)
 	r.Execute("g")
 	return ctx, r, session
@@ -325,8 +330,8 @@ func TestTheSnapshotChangesOnlyWithTheMenu(t *testing.T) {
 // keyboard each takes and the names a list field offers, an info row neither value
 // nor reason, a separator nothing but its kind, and a group its rows.
 func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
-	_, r, session := nativeMenu(t)
-	session.sites = []engine.SiteScenario{{Name: "cave", Description: "Tunnels"}}
+	ctx, r, session := nativeMenu(t)
+	session.sites = []link.SiteScenario{{Name: "cave", Description: "Tunnels"}}
 	s := snapshot(t, r)
 	for _, c := range []struct {
 		id   string
@@ -341,7 +346,7 @@ func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 		{"scenarios/#Installed/pick/fighter", menuNode{Kind: "pick", Label: "fighter", Value: "current", Marked: true}},
 		{"multiplayer/#Bots/drop/10", menuNode{Kind: "action", Label: "Remove 2: default", Confirm: true}},
 		{"multiplayer/#Bots/drop/12", menuNode{Kind: "action", Label: "Remove 5: default", Confirm: true, Disabled: "This bot is leaving"}},
-		{"multiplayer/#Players/player/9", menuNode{Kind: "action", Label: "Drop 6: player, away", Confirm: true, Disabled: "Only the host can remove other participants"}},
+		{fmt.Sprintf("multiplayer/#Players/player/%d", ctx.World.Resources.Player.Slot(6)), menuNode{Kind: "action", Label: "Drop 6: player, away", Confirm: true, Disabled: "Only the host can remove other participants"}},
 		{"launch/files", menuNode{Kind: "info", Label: "Paths and scenario"}},
 		{"settings/#Audio/-music", menuNode{Kind: "separator"}},
 		{"multiplayer/#Session/status", menuNode{Kind: "info", Label: "Current session", Description: "Test session"}},

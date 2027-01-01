@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"strings"
@@ -1664,18 +1665,28 @@ func ParsePlayerSlot(value string) (int, error) {
 	return int(n), nil
 }
 
+// participants is who takes part, in slot order, each cursor by its entity: a Wraith on
+// it waits for its player's return, and World.SimulatesLocally tells this run's own.
+func participants(w *engine.World) iter.Seq2[core.Entity, component.CursorComponent] {
+	return func(yield func(core.Entity, component.CursorComponent) bool) {
+		for slot := range parameter.MaxPlayers {
+			e := w.Resources.Player.Slot(uint8(slot))
+			if p, ok := w.Components.Cursor.GetComponent(e); ok && !yield(e, p) {
+				return
+			}
+		}
+	}
+}
+
 func handlePlayerCommand(ctx *engine.GameContext, s players, args []string) CommandResult {
 	result := CommandResult{Continue: true}
 	if len(args) == 0 {
-		participants := s.Participants()
-		slots := make(map[uint32]uint8, len(participants)) // participant to slot, to name a bot's holder
-		for _, p := range participants {
-			if c, ok := ctx.World.Components.Cursor.GetComponent(p.Entity); ok {
-				slots[c.PeerID] = p.Slot
-			}
+		slots := map[uint32]uint8{} // participant to slot, to name a bot's holder
+		for _, p := range participants(ctx.World) {
+			slots[p.PeerID] = p.Slot
 		}
 		var names []string
-		for _, p := range participants {
+		for e, p := range participants(ctx.World) {
 			name := fmt.Sprintf("%X player", p.Slot)
 			if p.Name != "" {
 				name = fmt.Sprintf("%X %s", p.Slot, p.Name)
@@ -1686,7 +1697,7 @@ func handlePlayerCommand(ctx *engine.GameContext, s players, args []string) Comm
 					name += fmt.Sprintf(" of %X", holder)
 				}
 			}
-			if p.Away {
+			if ctx.World.Components.Wraith.HasEntity(e) {
 				name += " (away)"
 			}
 			names = append(names, name)

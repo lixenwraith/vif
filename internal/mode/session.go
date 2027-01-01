@@ -2,8 +2,8 @@ package mode
 
 import (
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // Session is the run's session as its operator acts on it. The Router alone is given
@@ -45,7 +45,7 @@ type joining interface {
 	// SiteScenarios is what site offers a requested session to play, as it last
 	// listed it, with what to say while there is no list: still asked, or why
 	// none came. AskSiteScenarios has it asked off the lock unless an answer stands.
-	SiteScenarios(site string) ([]engine.SiteScenario, string)
+	SiteScenarios(site string) ([]link.SiteScenario, string)
 	AskSiteScenarios(site string)
 	JoinError() error
 	// Leave takes the run out of its session into one of its own, the world as it
@@ -91,9 +91,8 @@ type seats interface {
 	BotGraphs() []parameter.BotGraph
 }
 
-// players is who is in the session, and the host's drop of one.
+// players is the host's drop of one; who takes part is the world's to say (participants).
 type players interface {
-	Participants() []engine.SessionParticipant
 	DropPlayer(slot int) error
 	RemovePlayer(entity core.Entity) error
 }
@@ -113,9 +112,11 @@ type journals interface {
 
 // neighbors is the sessions found on the local network.
 type neighbors interface {
-	// Nearby keeps the run looking for them a while longer, and ReportNearby says them
-	// on the status line once the hosts there had a moment to answer.
-	Nearby() []engine.NearbySession
+	// Nearby keeps the run looking for them a while longer, NearbyError is why this
+	// build cannot join one, and ReportNearby says them on the status line once the
+	// hosts there had a moment to answer.
+	Nearby() []link.Found
+	NearbyError(link.Found) error
 	ReportNearby()
 	// Announce has the run read GameContext.Lan again, which its player just changed.
 	Announce()

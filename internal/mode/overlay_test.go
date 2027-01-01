@@ -3,17 +3,20 @@ package mode
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/tui"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 func TestSelectedCardScrollDeltaTraversesClippedCard(t *testing.T) {
@@ -53,9 +56,9 @@ type menuSession struct {
 	Session
 	bots   []parameter.BotSeat
 	graphs []parameter.BotGraph
-	near   []engine.NearbySession
-	sites  []engine.SiteScenario // what every site offers a requested session
-	asked  []string              // the sites asked for what they offer
+	near   []link.Found
+	sites  []link.SiteScenario // what every site offers a requested session
+	asked  []string            // the sites asked for what they offer
 	calls  []string
 	err    error
 	botErr error // why it refuses any bot, as a scenario seating one player does
@@ -63,8 +66,16 @@ type menuSession struct {
 	identityErr error
 }
 
-func (s *menuSession) Nearby() []engine.NearbySession { return s.near }
-func (s *menuSession) SiteScenarios(string) ([]engine.SiteScenario, string) {
+func (s *menuSession) Nearby() []link.Found { return s.near }
+
+// NearbyError refuses a game that names its build: one of the tests' own names none
+func (s *menuSession) NearbyError(f link.Found) error {
+	if f.Build == "" {
+		return nil
+	}
+	return errors.New("another build, " + f.Build)
+}
+func (s *menuSession) SiteScenarios(string) ([]link.SiteScenario, string) {
 	return s.sites, ""
 }
 func (s *menuSession) AskSiteScenarios(site string) { s.asked = append(s.asked, site) }
@@ -77,14 +88,13 @@ func (s *menuSession) ResetIdentity() error {
 	s.calls = append(s.calls, "identity")
 	return s.identityErr
 }
-func (s *menuSession) ResetIdentityError() error                 { return s.identityErr }
-func (s *menuSession) BotError() error                           { return s.botErr }
-func (s *menuSession) SessionSummary() string                    { return "Test session" }
-func (s *menuSession) Bots() []parameter.BotSeat                 { return s.bots }
-func (s *menuSession) Participants() []engine.SessionParticipant { return nil }
-func (s *menuSession) Scenarios() ([]string, string)             { return []string{"fighter", "tower"}, "fighter" }
-func (s *menuSession) Journaling() bool                          { return false }
-func (s *menuSession) JournalError() error                       { return nil }
+func (s *menuSession) ResetIdentityError() error     { return s.identityErr }
+func (s *menuSession) BotError() error               { return s.botErr }
+func (s *menuSession) SessionSummary() string        { return "Test session" }
+func (s *menuSession) Bots() []parameter.BotSeat     { return s.bots }
+func (s *menuSession) Scenarios() ([]string, string) { return []string{"fighter", "tower"}, "fighter" }
+func (s *menuSession) Journaling() bool              { return false }
+func (s *menuSession) JournalError() error           { return nil }
 func (s *menuSession) ChangeScenario(name string) (bool, error) {
 	if !slices.Contains([]string{"fighter", "tower"}, name) {
 		return false, fmt.Errorf("scenario %q not found", name)
@@ -133,13 +143,17 @@ func (s *menuSession) BotFiles(words []string) ([]string, error) {
 	return []string{"first", "last"}, nil
 }
 
-// awaySession is a session holding the participants it is given.
-type awaySession struct {
-	menuSession
-	participants []engine.SessionParticipant
+// seated puts another participant's cursor on its slot, a Wraith on it where away
+func seated(w *engine.World, p component.CursorComponent, away bool) core.Entity {
+	e := w.CreateEntity(core.DomainShared)
+	p.Control = component.ControlRemote
+	w.Components.Cursor.SetComponent(e, p)
+	w.Resources.Player.Bind(p.Slot, e)
+	if away {
+		w.Components.Wraith.SetComponent(e, component.WraithComponent{})
+	}
+	return e
 }
-
-func (s *awaySession) Participants() []engine.SessionParticipant { return s.participants }
 
 // TestABotIsListedAsABotWhoeverHoldsIt: `:player` and the menu's drop rows tell a
 // bot by what drives it, a seat its holder brought and a run a bot plays itself
@@ -147,7 +161,10 @@ func (s *awaySession) Participants() []engine.SessionParticipant { return s.part
 func TestABotIsListedAsABotWhoeverHoldsIt(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	r := NewRouter(ctx, input.NewMachine(), &awaySession{participants: []engine.SessionParticipant{{Slot: 1}, {Slot: 2, Bot: true}, {Slot: 3, Holder: 9, Bot: true}}})
+	for _, p := range []component.CursorComponent{{PeerID: 2, Slot: 1}, {PeerID: 3, Slot: 2, Bot: true}, {PeerID: 4, Slot: 3, Holder: 9, Bot: true}} {
+		seated(w, p, false)
+	}
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	r.Execute("player")
 	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 bot, 3 bot;"; !strings.HasPrefix(got, want) {
 		t.Fatalf(":player reads %q, want it to open %q", got, want)
@@ -166,7 +183,9 @@ func TestABotIsListedAsABotWhoeverHoldsIt(t *testing.T) {
 func TestAnAwayPlayerIsListedAsAway(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	r := NewRouter(ctx, input.NewMachine(), &awaySession{participants: []engine.SessionParticipant{{Slot: 1}, {Slot: 2, Away: true}}})
+	seated(w, component.CursorComponent{PeerID: 2, Slot: 1}, false)
+	seated(w, component.CursorComponent{PeerID: 3, Slot: 2}, true)
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	r.Execute("player")
 	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 player (away)"; !strings.HasPrefix(got, want) {
 		t.Fatalf(":player reads %q, want it to open %q", got, want)
@@ -604,16 +623,21 @@ func TestABotRowSaysWhyTheRunTakesNoBot(t *testing.T) {
 	}
 }
 
+// found is a game announced from at, its one door on port 7777
+func found(at string, b link.Beacon) link.Found {
+	b.Doors = []link.BeaconDoor{{Scheme: "tcp", Port: 7777}}
+	return link.Found{Beacon: b, Source: netip.MustParseAddr(at)}
+}
+
 // TestANearbyGameIsJoinedFromItsRow: the Multiplayer page lists each game found on
 // the network; its row joins at the game's link and leaves the menu, and a game of
 // another build is listed with why its row joins nothing.
 func TestANearbyGameIsJoinedFromItsRow(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &menuSession{near: []engine.NearbySession{
-		{ID: "aa/10.0.0.5", Scenario: "fighter", Address: "10.0.0.5:7777", Target: "vif://10.0.0.5:7777", Players: 2, Ceiling: 8, Waiting: true},
-		{ID: "bb/10.0.0.6", Name: "friday", Scenario: "td", Address: "10.0.0.6:7777", Target: "vif://10.0.0.6:7777/friday", Players: 1, Ceiling: 4,
-			Refusal: "Another build, vif 9 there and vif 1 here"},
+	session := &menuSession{near: []link.Found{
+		found("10.0.0.5", link.Beacon{Nonce: "aa", Scenario: "fighter", Players: 2, Ceiling: 8, Waiting: true}),
+		found("10.0.0.6", link.Beacon{Nonce: "bb", Name: "friday", Scenario: "td", Players: 1, Ceiling: 4, Build: "vif 9"}),
 	}}
 	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()
@@ -622,7 +646,7 @@ func TestANearbyGameIsJoinedFromItsRow(t *testing.T) {
 	if row := menuRow(ctx, open); row.Label != "Join 10.0.0.5:7777 (fighter, 2/8)" || row.Disabled != "" {
 		t.Fatalf("a game found reads %q, disabled %q", row.Label, row.Disabled)
 	}
-	if row := menuRow(ctx, other); row.Label != "Join friday (td, 1/4)" || row.Disabled != session.near[1].Refusal {
+	if row := menuRow(ctx, other); row.Label != "Join friday (td, 1/4)" || row.Disabled != "Another build, vif 9" {
 		t.Fatalf("a game of another build reads %q, disabled %q", row.Label, row.Disabled)
 	}
 	ctx.SetOverlaySelection(other)
@@ -1001,7 +1025,7 @@ func TestTheMenuSearchFindsRowsOnEveryPageAndActsInPlace(t *testing.T) {
 
 // requestForm opens Request a session on a run whose sites offer sites, its Scenario
 // field focused, and types text into it
-func requestForm(t *testing.T, sites []engine.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
+func requestForm(t *testing.T, sites []link.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
 	t.Helper()
 	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
 	session := &menuSession{sites: sites}
@@ -1043,7 +1067,7 @@ func shownPick(ctx *engine.GameContext) ([]string, string) {
 // holds in any case, typing filters it on, Down chooses and Enter takes the name
 // into the field; Escape puts the list down and leaves the field as it was.
 func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
-	ctx, r, session := requestForm(t, []engine.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
+	ctx, r, session := requestForm(t, []link.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
 	if !slices.Equal(session.asked, []string{"https://lixen.com"}) {
 		t.Fatalf("opening the request asked %q", session.asked)
 	}
@@ -1072,7 +1096,7 @@ func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
 // holds in another case submits that name as the list spells it, and on one it
 // lacks puts the list up instead, filtered by it; with no list, what is typed goes.
 func TestAListFieldTakesItsNamesInAnyCase(t *testing.T) {
-	sites := []engine.SiteScenario{{Name: "fighter"}, {Name: "td"}}
+	sites := []link.SiteScenario{{Name: "fighter"}, {Name: "td"}}
 	ctx, r, session := requestForm(t, sites, "TD")
 	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
 	if got := session.calls; !slices.Equal(got, []string{"request https://lixen.com 0 0 td"}) || ctx.IsOverlayActive() {

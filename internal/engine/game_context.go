@@ -47,34 +47,6 @@ type NavigationDebugState struct {
 	GroupID              uint8
 }
 
-// SiteScenario is a scenario a site offers a requested session, as the menu lists it
-type SiteScenario struct {
-	Name, Description string
-}
-
-// NearbySession is a session found on the local network, as the menu lists it.
-type NearbySession struct {
-	ID       string // its own among the sessions listed
-	Name     string // what the session answers to, empty for none
-	Scenario string
-	Address  string // where its door is
-	Target   string // the link a join dials
-	Players  int
-	Ceiling  int
-	Waiting  bool   // its game has not started
-	Refusal  string // why this build cannot join it, empty when it can
-}
-
-type SessionParticipant struct {
-	Entity core.Entity
-	Slot   uint8
-	Holder uint32
-	Bot    bool   // a bot drives it: a seat its holder brought, or a run a bot plays itself
-	Name   string // the account's, attested by the site; empty for an anonymous player
-	Local  bool
-	Away   bool // a Wraith waits in the slot for the participant's return
-}
-
 // GameContext holds all game state including the ECS world
 type GameContext struct {
 	// === Immutable After Init ===

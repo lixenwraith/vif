@@ -513,18 +513,13 @@ func (r *Router) nearbyConfigOptions() []configNode {
 		if g.Waiting {
 			state = ", waiting to start"
 		}
-		options = append(options, configNode{kind: kindAction, key: "near/" + g.ID, command: "join", read: enterValue,
-			label: fmt.Sprintf("Join %s (%s, %d/%d)", cmp.Or(g.Name, g.Address), g.Scenario, g.Players, g.Ceiling),
+		options = append(options, configNode{kind: kindAction, key: "near/" + g.Nonce + "/" + g.Source.String(), command: "join", read: enterValue,
+			label: fmt.Sprintf("Join %s (%s, %d/%d)", cmp.Or(g.Name, g.Address()), g.Scenario, g.Players, g.Ceiling),
 			description: fmt.Sprintf("Join the game at %s, as :join does: %s, %d of %d players%s. A failed connection keeps this game intact.",
-				g.Address, g.Scenario, g.Players, g.Ceiling, state),
-			disabled: func(ctx *engine.GameContext) string {
-				if g.Refusal != "" {
-					return g.Refusal
-				}
-				return r.sessionRefusal(Session.JoinError)(ctx)
-			},
+				g.Address(), g.Scenario, g.Players, g.Ceiling, state),
+			disabled: r.sessionRefusal(func(s Session) error { return cmp.Or(s.NearbyError(g), s.JoinError()) }),
 			activate: func(r *Router) {
-				if err := r.session.Join(g.Target, ""); err != nil {
+				if err := r.session.Join(g.Target(), ""); err != nil {
 					setCommandError(r.ctx, "Join: "+err.Error())
 					return
 				}
@@ -580,8 +575,9 @@ func (r *Router) botConfigOptions() []configNode {
 // host drops it from, or on a spectator's run the row that follows it.
 func (r *Router) participantConfigOptions() []configNode {
 	var out []configNode
-	for _, p := range r.session.Participants() {
-		if p.Local {
+	w := r.ctx.World
+	for e, p := range participants(w) {
+		if w.SimulatesLocally(e) {
 			continue
 		}
 		kind, description := "player", "Removes this player and every bot it brought."
@@ -591,10 +587,10 @@ func (r *Router) participantConfigOptions() []configNode {
 		case p.Bot:
 			kind, description = "bot", "Removes this bot and every bot it brought."
 		}
-		if p.Away {
+		if w.Components.Wraith.HasEntity(e) {
 			kind += ", away"
 		}
-		if r.ctx.World.Watches() {
+		if w.Watches() {
 			out = append(out, configNode{kind: kindAction, key: fmt.Sprintf("follow/%d", p.Slot),
 				label: fmt.Sprintf("Follow %X: %s", p.Slot, kind), command: "spectate",
 				description: "Look from this player's cursor, as :spectate <slot> does; left and right in the game step through the players.",
@@ -610,7 +606,7 @@ func (r *Router) participantConfigOptions() []configNode {
 				}})
 			continue
 		}
-		out = append(out, configNode{kind: kindAction, key: fmt.Sprintf("player/%d", p.Entity),
+		out = append(out, configNode{kind: kindAction, key: fmt.Sprintf("player/%d", e),
 			label: fmt.Sprintf("Drop %X: %s", p.Slot, kind), description: description, confirm: true,
 			command: "player", read: enterValue,
 			disabled: func(ctx *engine.GameContext) string {
@@ -619,7 +615,7 @@ func (r *Router) participantConfigOptions() []configNode {
 				}
 				return ""
 			}, activate: func(r *Router) {
-				if err := r.session.RemovePlayer(p.Entity); err != nil {
+				if err := r.session.RemovePlayer(e); err != nil {
 					setCommandError(r.ctx, sentence(err))
 					return
 				}
