@@ -595,6 +595,26 @@ func TestAPersonCutOffFromItsRelaySaysTheRelayWasLost(t *testing.T) {
 	}
 }
 
+// TestAHostOnceBehindARelayLosesNoPath: a person that takes the session over from behind a
+// relay is its own way up, so that relay leaves it as any participant does.
+func TestAHostOnceBehindARelayLosesNoPath(t *testing.T) {
+	t.Parallel()
+	apps := meshSession(t, 0xA3A6, 3, [][2]int{{1, 2}, {2, 3}}, 3)
+	localCursors(t, apps)
+	primeRetention(t, apps)
+	relay, person := apps[1], apps[2]
+	closeParticipant(apps[0])
+	if !settleAuthority(t, apps[1:], func() bool { return authorityOf(relay).Authority == 3 && authorityOf(person).Authority == 3 }) {
+		t.Fatalf("the person never took the session over: %+v", authorityOf(person))
+	}
+
+	closeParticipant(relay)
+	person.Tick(1) // reads the link's loss
+	if msg, want := person.Context().GetStatusMessage(), "Participant 2 disconnected"; msg != want {
+		t.Fatalf("as the relay it joined through leaves, the host reads %q, want %q", msg, want)
+	}
+}
+
 // TestAPersonHeardOnALinkOfItsOwnHasItsPlaceBack: a person retired as unheard, whose run
 // has since linked to its authority itself and plays on asking for nothing, is in its
 // place again on both, with what its cursor held as it was retired and not what the run
