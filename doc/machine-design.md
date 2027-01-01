@@ -638,7 +638,9 @@ game's verbs bind in `BehaviorVocabulary` (`internal/system/behavior.go`) to
   `Flee` (asks navigation for a way from the cursors each tick it runs and steers
   at the point navigation answered the tick before,
   [Navigation §12](navigation-design.md#12-the-flee)), `Roam` (asks alike for a way
-  to a far cell),
+  to a far cell, and with `keep` asks without steering, so a state that chases keeps
+  the goal it walks on to after), `Drone` (asks each tick for its sound held from
+  the body's cell, `EventDroneRequest`, which moves nothing),
   `Drag` (linear drag per second, so it holds at any tick rate) and `Freeze` (no
   move this tick), each
   over the in-place helpers of `lixenwraith/vmath/physics` the code species use

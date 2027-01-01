@@ -768,15 +768,16 @@ func paceOf(pace float64) (float64, error) {
 // wander asks navigation for a way, from the cursors or to anywhere far off, and
 // steers the body at the point it set on the last one: asked every tick, so
 // navigation answers the next and keeps the goal. Until it has, a fleeing body
-// runs straight from its target and a roaming one stands.
-func (c *behaviorCtx) wander(pace float64, flee bool) {
+// runs straight from its target and a roaming one stands. One that only keeps its
+// way asks and leaves the steering to the state's other verbs.
+func (c *behaviorCtx) wander(pace float64, flee, keep bool) {
 	nav, ok := c.sys.world.Components.Navigation.GetPtr(c.entity)
 	if !ok {
 		return
 	}
 	nav.Flee, nav.Roam = flee, !flee
 	// A knocked-back body flies before it steers again, as under Home
-	if c.combat.RemainingKineticImmunity > 0 {
+	if keep || c.combat.RemainingKineticImmunity > 0 {
 		return
 	}
 	x, y, ok := nav.FleeX, nav.FleeY, nav.FleeUntil != 0
@@ -943,6 +944,13 @@ type (
 	}
 	roamArgs struct {
 		Pace float64 `toml:"pace"`
+		Keep bool    `toml:"keep"`
+	}
+	droneArgs struct {
+		Sound string  `toml:"sound"`
+		Slot  uint8   `toml:"slot"`
+		Level float64 `toml:"level"`
+		Pitch float64 `toml:"pitch"`
 	}
 	waypointArgs struct {
 		X      float64 `toml:"x"`
@@ -1351,11 +1359,30 @@ func newBehaviorVocabulary() *behavior.Vocabulary[*behaviorCtx] {
 	})
 	v.Sustained("Flee", func(a *fleeArgs) (func(*behaviorCtx), error) {
 		pace, err := paceOf(a.Pace)
-		return func(c *behaviorCtx) { c.wander(pace, true) }, err
+		return func(c *behaviorCtx) { c.wander(pace, true, false) }, err
 	})
 	v.Sustained("Roam", func(a *roamArgs) (func(*behaviorCtx), error) {
 		pace, err := paceOf(a.Pace)
-		return func(c *behaviorCtx) { c.wander(pace, false) }, err
+		return func(c *behaviorCtx) { c.wander(pace, false, a.Keep) }, err
+	})
+	v.Sustained("Drone", func(a *droneArgs) (func(*behaviorCtx), error) {
+		switch {
+		case a.Sound == "":
+			return nil, errors.New("requires 'sound'")
+		case a.Slot < parameter.DroneScenario || a.Slot >= parameter.DroneSlots:
+			return nil, fmt.Errorf("slot %d is not one a scenario holds, %d to %d", a.Slot, parameter.DroneScenario, parameter.DroneSlots-1)
+		case !(a.Level > 0) || a.Level > 1:
+			return nil, fmt.Errorf("level %v is not above 0 and 1 at most", a.Level)
+		}
+		return func(c *behaviorCtx) {
+			pos, ok := c.sys.world.Positions.GetPosition(c.entity)
+			if !ok {
+				return
+			}
+			c.sys.world.PushLocal(event.EventDroneRequest, &event.DroneRequestPayload{
+				Name: a.Sound, Slot: a.Slot, Level: a.Level, Pitch: a.Pitch, X: pos.X, Y: pos.Y, Placed: true,
+			})
+		}, nil
 	})
 	v.Sustained("Drag", func(a *dragArgs) (func(*behaviorCtx), error) {
 		if a.Rate < 0 {

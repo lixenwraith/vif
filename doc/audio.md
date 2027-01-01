@@ -144,7 +144,12 @@ What vif sets of the engine:
   or asked for at no level, is let go, as every slot is by a new game, so a
   drone ends with whatever held it: a system switched off, a region left, a
   world replaced. The engine glides each change over a few tenths of a second,
-  silences drones under the sfx mute and holds them through a pause. Go's slots
+  silences drones under the sfx mute and holds them through a pause. A request
+  with `placed`, `x` and `y` is heard from that cell as a placed sound is, whatever
+  its `pan`, and of those asking for one slot on a tick the one heard loudest
+  holds it: a species' program asks so from where its body stands with its `Drone`
+  verb ([FSM reference](fsm-reference.md#behavior-programs)), as `shadows`'
+  beholder holds the `hum` while it sees a cursor. Go's slots
   are named in `parameter` (`DroneGoldHum`, `DroneGoldResonance`) and a
   scenario's own start at `DroneScenario`, asked for from a state's `on_update`.
   The two shipped sound together while a cursor picks gold up

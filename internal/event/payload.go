@@ -54,13 +54,17 @@ type SoundRequestPayload struct {
 // DroneRequestPayload holds the sound of a name in one of the drone slots at Level
 // of its own, Pan from -1 to 1 and Pitch semitones off, for
 // parameter.DroneLeaseTicks: asked again it moves there, and no Level lets it go
-// at once
+// at once. A placed one sounds from its cell as a placed sound does, whatever its
+// Pan, and of those asking for one slot on a tick the one heard loudest holds it.
 type DroneRequestPayload struct {
-	Name  string  `toml:"sound"`
-	Slot  uint8   `toml:"slot"`
-	Level float64 `toml:"level"`
-	Pan   float64 `toml:"pan"`
-	Pitch float64 `toml:"pitch"`
+	Name   string  `toml:"sound"`
+	Slot   uint8   `toml:"slot"`
+	Level  float64 `toml:"level"`
+	Pan    float64 `toml:"pan"`
+	Pitch  float64 `toml:"pitch"`
+	X      int     `toml:"x"`
+	Y      int     `toml:"y"`
+	Placed bool    `toml:"placed"`
 }
 
 type AudioMuteToggleMode uint8

@@ -409,22 +409,66 @@ on_update = [{ action = "Flee", payload = { pace = ` + pace + ` } }]
 
 // TestARoamAsksItsWayEachTickAndStandsUntilItIsRead: a roaming body asks every
 // tick and runs for no cursor: it stands until navigation has read it a way, then
-// steers at the point navigation set
+// steers at the point navigation set; one that only keeps its roam asks alike and
+// stands, the steering left to its state's other verbs
 func TestARoamAsksItsWayEachTickAndStandsUntilItIsRead(t *testing.T) {
-	program := wardenHead("Walk") + `
+	for _, keep := range []bool{false, true} {
+		program := wardenHead("Walk") + `
 [states.Walk]
-on_update = [{ action = "Roam" }]
+on_update = [{ action = "Roam", payload = { keep = ` + strconv.FormatBool(keep) + ` } }]
 `
-	ctx, s, header := newProgramWorld(t, program, wardenX-10, wardenY)
-	w := ctx.World
-	nav, _ := w.Components.Navigation.GetPtr(header)
-	k, _ := w.Components.Kinetic.GetPtr(header)
-	if stepBehaviors(w, s); !nav.Roam || nav.Flee || k.VelX != 0 || k.VelY != 0 {
-		t.Fatalf("asked to roam %v and to flee %v, running (%.2f,%.2f), want a body standing with no way read", nav.Roam, nav.Flee, k.VelX, k.VelY)
+		ctx, s, header := newProgramWorld(t, program, wardenX-10, wardenY)
+		w := ctx.World
+		nav, _ := w.Components.Navigation.GetPtr(header)
+		k, _ := w.Components.Kinetic.GetPtr(header)
+		if stepBehaviors(w, s); !nav.Roam || nav.Flee || k.VelX != 0 || k.VelY != 0 {
+			t.Fatalf("keep %v: asked to roam %v and to flee %v, running (%.2f,%.2f), want a body standing with no way read", keep, nav.Roam, nav.Flee, k.VelX, k.VelY)
+		}
+		nav.Roam, nav.FleeUntil, nav.FleeX, nav.FleeY = false, 1, k.PreciseX-10, k.PreciseY
+		if stepBehaviors(w, s); !nav.Roam || (k.VelX < 0) == keep || k.VelY != 0 {
+			t.Fatalf("keep %v: asked %v, running (%.2f,%.2f), want left at the point navigation set unless it only keeps it", keep, nav.Roam, k.VelX, k.VelY)
+		}
 	}
-	nav.Roam, nav.FleeUntil, nav.FleeX, nav.FleeY = false, 1, k.PreciseX-10, k.PreciseY
-	if stepBehaviors(w, s); !nav.Roam || k.VelX >= 0 || k.VelY != 0 {
-		t.Fatalf("asked %v, running (%.2f,%.2f), want left at the point navigation set", nav.Roam, k.VelX, k.VelY)
+}
+
+// TestADroneHoldsItsSoundFromWhereTheBodyStands: every tick its state holds, a
+// droning body asks for its sound placed on its header's cell; a slot that is Go's
+// or none of the engine's, or a level no drone takes, does not compile
+func TestADroneHoldsItsSoundFromWhereTheBodyStands(t *testing.T) {
+	program := wardenHead("Hum") + `
+[states.Hum]
+on_update = [{ action = "Drone", payload = { sound = "hum", slot = 2, level = 0.5, pitch = -2.0 } }]
+`
+	ctx, s, header := newProgramWorld(t, program, wardenX, wardenY)
+	w := ctx.World
+	for tick := range 3 {
+		var asked []event.DroneRequestPayload
+		for _, ev := range stepBehaviors(w, s) {
+			if p, ok := ev.Payload.(*event.DroneRequestPayload); ok && ev.Type == event.EventDroneRequest {
+				asked = append(asked, *p)
+			}
+		}
+		pos, _ := w.Positions.GetPosition(header)
+		want := event.DroneRequestPayload{Name: "hum", Slot: 2, Level: 0.5, Pitch: -2, X: pos.X, Y: pos.Y, Placed: true}
+		if len(asked) != 1 || asked[0] != want {
+			t.Fatalf("tick %d: asked %+v, want %+v alone", tick, asked, want)
+		}
+	}
+	for verb, want := range map[string]string{
+		`{ action = "Drone", payload = { slot = 2, level = 0.5 } }`:                "requires 'sound'",
+		`{ action = "Drone", payload = { sound = "hum", slot = 1, level = 0.5 } }`: "slot 1 is not one a scenario holds, 2 to 7",
+		`{ action = "Drone", payload = { sound = "hum", slot = 8, level = 0.5 } }`: "slot 8 is not one a scenario holds, 2 to 7",
+		`{ action = "Drone", payload = { sound = "hum", slot = 7 } }`:              "level 0 is not above 0 and 1 at most",
+		`{ action = "Drone", payload = { sound = "hum", slot = 7, level = 1.5 } }`: "level 1.5 is not above 0 and 1 at most",
+		`{ action = "Drone", payload = { sound = "hum", slot = 7, level = 1.0 } }`: "",
+	} {
+		doc, err := toml.NewParser([]byte(wardenHead("Hum") + "\n[states.Hum]\non_update = [" + verb + "]\n")).Parse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := CompileBehaviors(map[string]map[string]any{"warden": doc}, nil); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s compiled with %v, want %q", verb, err, want)
+		}
 	}
 }
 

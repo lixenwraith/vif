@@ -1378,10 +1378,16 @@ timeout, the `Tick` edges, the state's `on_update` and its move, then the
   cell drawn among the best, drawing again on arrival, when the cursors close on
   it or after a second or two; `pace`, 1 when left out and 100,000 at most,
   multiplies the prototype's speed and acceleration; until navigation has read it a way, it runs
-  straight from the nearest cursor), `Roam { pace }` (walks the map for no cursor: the
+  straight from the nearest cursor), `Roam { pace, keep }` (walks the map for no cursor: the
   same search scores each cell by its way alone, and the body heads for a cell drawn
   among the far half of what it reaches, keeping it until it is there; `pace` as
-  `Flee`'s), `Drag { rate }` (linear drag per second) and
+  `Flee`'s; with `keep` the state only keeps the roam, asking while its other verbs
+  steer, so the `Roam` that takes over again walks on to the same goal),
+  `Drone { sound, slot, level, pitch }` (holds a looped sound in one of a scenario's
+  drone slots, 2 to 7, at `level` up to 1, every tick the state holds: heard from
+  where the body stands as a placed sound is, louder the nearer, and of the bodies
+  holding one slot the one heard loudest sounds, [Audio §1](audio.md#1-layered-design)),
+  `Drag { rate }` (linear drag per second) and
   `Freeze` (no move this tick).
 - Flags: `Enraged` (combat's enrage: no knockback, the enraged color),
   `Shielded` (no damage, no stun), `ChargeLine` (the charge line: two pulses from
