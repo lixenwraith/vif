@@ -328,13 +328,6 @@ func (s *NetworkSystem) settleArrival() {
 	}
 }
 
-// ForgetSuperseded drops all that the run this one took its place back from crossed,
-// whose departure this one no longer waits for. Caller MUST hold updateMutex.
-func (s *NetworkSystem) ForgetSuperseded() {
-	s.forgetOwn()
-	s.dropDown(s.participantID())
-}
-
 // releaseUnplaced tells the session layer that a participant gone in the tick it arrived
 // in is gone for good where the map had no cell for its cursor: no Wraith holds its place,
 // which would otherwise wait for one with nothing to time it out.

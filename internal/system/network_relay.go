@@ -53,18 +53,8 @@ func (s *relayTree) reset(ended uint64) {
 	}
 }
 
-// leave is LeaveSession's part here: every path of that session, but what its own identity
-// was noted with.
-func (s *relayTree) leave() {
-	s.relay, s.search = 0, search{}
-	s.served, s.carriers = [participantSlots]bool{}, [participantSlots]carrierRecord{}
-	local := s.barrier.participantID()
-	for id := range s.downAt {
-		if uint32(id) != local {
-			s.downAt[id] = 0
-		}
-	}
-}
+// leave is LeaveSession's part here: every path was that session's.
+func (s *relayTree) leave() { s.relayState = relayState{} }
 
 // carrierRecord is the participant another is behind, and the tick that was named or an
 // epoch of the other's last taken. ahead marks one named with a departure of the other's

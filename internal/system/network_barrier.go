@@ -634,8 +634,9 @@ func (s *barrier) forgetLocked(gone func(uint32) bool, drop func(barrierArtifact
 	s.applied = slices.DeleteFunc(s.applied, drop)
 }
 
-// forgetOwn is ForgetSuperseded's part here.
-func (s *barrier) forgetOwn() {
+// ForgetSuperseded drops all that the run this one took its place back from crossed,
+// whose departure this one no longer waits for. Caller MUST hold updateMutex.
+func (s *barrier) ForgetSuperseded() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.numberOnLocked()

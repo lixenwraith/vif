@@ -935,7 +935,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 		s.world.Log().Warn("net", "msg", "frame not decoded", "error", err.Error())
 		return
 	}
-	if batch.Source == 0 || int(batch.Source) < 0 || int(batch.Source) >= len(s.epochs) {
+	if batch.Source == 0 || int(batch.Source) < 0 || int(batch.Source) >= participantSlots {
 		s.statDrop.Add(int64(max(1, len(batch.Frames))))
 		return
 	}
