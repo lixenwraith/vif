@@ -1693,7 +1693,7 @@ func handlePlayerCommand(ctx *engine.GameContext, s players, args []string) Comm
 			}
 			if p.Bot {
 				name = fmt.Sprintf("%X bot", p.Slot)
-				if holder, ok := slots[p.Holder]; ok {
+				if holder, ok := slots[p.Holder]; ok && p.Holder != 0 {
 					name += fmt.Sprintf(" of %X", holder)
 				}
 			}

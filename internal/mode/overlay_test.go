@@ -161,20 +161,28 @@ func seated(w *engine.World, p component.CursorComponent, away bool) core.Entity
 func TestABotIsListedAsABotWhoeverHoldsIt(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	for _, p := range []component.CursorComponent{{PeerID: 2, Slot: 1}, {PeerID: 3, Slot: 2, Bot: true}, {PeerID: 4, Slot: 3, Holder: 9, Bot: true}} {
+	for _, p := range []component.CursorComponent{{PeerID: 2, Slot: 1}, {PeerID: 3, Slot: 2, Bot: true}, {PeerID: 4, Slot: 3, Holder: 3, Bot: true}, {PeerID: 5, Slot: 4, Holder: 9, Bot: true}} {
 		seated(w, p, false)
 	}
 	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	r.Execute("player")
-	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 bot, 3 bot;"; !strings.HasPrefix(got, want) {
+	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 bot, 3 bot of 2, 4 bot;"; !strings.HasPrefix(got, want) {
 		t.Fatalf(":player reads %q, want it to open %q", got, want)
 	}
 	var labels []string
 	for _, o := range r.participantConfigOptions() {
 		labels = append(labels, o.label)
 	}
-	if want := []string{"Drop 1: player", "Drop 2: bot", "Drop 3: bot"}; !slices.Equal(labels, want) {
+	if want := []string{"Drop 1: player", "Drop 2: bot", "Drop 3: bot", "Drop 4: bot"}; !slices.Equal(labels, want) {
 		t.Fatalf("the menu lists %q, want %q", labels, want)
+	}
+	// A solo run's participant is 0, which is also the holder of a bot nobody holds
+	w = engine.NewWorld()
+	ctx = engine.NewGameContext(w, 80, 24)
+	seated(w, component.CursorComponent{Bot: true}, false)
+	NewRouter(ctx, input.NewMachine(), &menuSession{}).Execute("player")
+	if got, want := ctx.GetStatusMessage(), "Players: 0 bot;"; !strings.HasPrefix(got, want) {
+		t.Fatalf("a solo run its bot plays reads %q, want it to open %q", got, want)
 	}
 }
 
