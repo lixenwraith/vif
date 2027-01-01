@@ -463,6 +463,9 @@ var codecDroneRequestPayload = structCodec{size: unsafe.Sizeof(DroneRequestPaylo
 	{off: unsafe.Offsetof(DroneRequestPayload{}.Level), kind: kindFloat},
 	{off: unsafe.Offsetof(DroneRequestPayload{}.Pan), kind: kindFloat},
 	{off: unsafe.Offsetof(DroneRequestPayload{}.Pitch), kind: kindFloat},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.X), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Y), kind: kindInt, size: unsafe.Sizeof(int(0))},
+	{off: unsafe.Offsetof(DroneRequestPayload{}.Placed), kind: kindBool},
 }}
 
 func (p *AudioMuteTogglePayload) codec() (*structCodec, unsafe.Pointer) {

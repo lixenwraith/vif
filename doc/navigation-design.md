@@ -396,7 +396,9 @@ pass and fields by a search no cursor weighs (`FleeTerms.Far`): out to `NavRoamR
 of way, each cell scored by its way alone. The goal is drawn among the cells within
 `NavRoamBand` of the farthest, the far half, so a roam strides across a map, and it
 holds until the body is within `NavFleeArrive` of it, it leaves the search or
-`NavRoamDwell` ticks pass.
+`NavRoamDwell` ticks pass. A state that only keeps its roam (`keep`) asks alike and
+steers by its other verbs, so the goal stands through a chase and the roam takes it
+up again from where the chase left the body.
 
 ## 13. Decisions
 

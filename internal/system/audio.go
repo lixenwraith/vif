@@ -184,10 +184,21 @@ func (s *AudioSystem) HandleEvent(ev event.GameEvent) {
 	}
 
 	if p, ok := ev.Payload.(*event.DroneRequestPayload); ok && ev.Type == event.EventDroneRequest && int(p.Slot) < len(s.drones) {
-		s.drones[p.Slot].want = audio.Drone{Sound: audio.SoundIDByName(p.Name), Level: p.Level, At: audio.Placement{Pan: p.Pan, Pitch: p.Pitch}}
-		s.drones[p.Slot].at = s.world.Resources.Game.State.GetGameTicks()
+		want := audio.Drone{Sound: audio.SoundIDByName(p.Name), Level: p.Level, At: audio.Placement{Pan: p.Pan, Pitch: p.Pitch}}
+		d, now := &s.drones[p.Slot], s.world.Resources.Game.State.GetGameTicks()
+		if p.Placed {
+			want.At = s.placement(&event.SoundRequestPayload{X: p.X, Y: p.Y, Placed: true, Pitch: p.Pitch})
+			// Several bodies may hold one slot: the one heard loudest this tick has it
+			if d.at == now && heard(d.want) >= heard(want) {
+				return
+			}
+		}
+		d.want, d.at = want, now
 	}
 }
+
+// heard is a drone's level as its placement leaves it
+func heard(d audio.Drone) float64 { return d.Level * math.Pow(10, d.At.Gain/20) }
 
 // holdDrones gives the engine each slot whose request moved, and lets go of one
 // nobody asked for again within its lease or asked for at no level. A slot the

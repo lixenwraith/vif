@@ -340,7 +340,8 @@ func TestASoundAskedForByNameIsPlayed(t *testing.T) {
 
 // TestADroneNobodyAsksForAgainIsLetGo: a drone request holds its slot at the level
 // and placement asked while it is asked again within its lease; let alone past it,
-// asked for at no level, or after a reset, the slot is let go.
+// asked for at no level, or after a reset, the slot is let go. A placed one is
+// heard from its cell, and the loudest of a tick's holds a slot several ask for.
 func TestADroneNobodyAsksForAgainIsLetGo(t *testing.T) {
 	audio.ResetRegistries()
 	t.Cleanup(audio.ResetRegistries)
@@ -392,5 +393,31 @@ func TestADroneNobodyAsksForAgainIsLetGo(t *testing.T) {
 	tick()
 	if a.Init(); tick() != (audio.Drone{}) {
 		t.Fatal("a new game left the slot holding its drone")
+	}
+
+	// A placed drone sounds from its cell as a placed sound does, louder the nearer,
+	// and of those asking for one slot on a tick the one heard loudest holds it
+	cursor, _ := w.LocalCursor()
+	from := func(dx int) {
+		a.HandleEvent(event.GameEvent{Type: event.EventDroneRequest,
+			Payload: &event.DroneRequestPayload{Name: "hum", Slot: 2, Level: 0.3, Pan: -1, Pitch: 3, X: cursor.X + dx, Y: cursor.Y, Placed: true}})
+	}
+	placed := func(dx int) audio.Drone {
+		return audio.Drone{Sound: player.SoundID("hum"), Level: 0.3,
+			At: a.placement(&event.SoundRequestPayload{X: cursor.X + dx, Y: cursor.Y, Placed: true, Pitch: 3})}
+	}
+	near, far := placed(2), placed(15)
+	if !(heard(near) > heard(far)) || near.At.Pan <= 0 || parameter.DroneSlots != audio.DroneSlots {
+		t.Fatalf("drones %+v near and %+v far, of %d slots for the engine's %d: want the near one louder and to its side", near, far, parameter.DroneSlots, audio.DroneSlots)
+	}
+	for _, order := range [][2]int{{2, 15}, {15, 2}} {
+		from(order[0])
+		from(order[1])
+		if got := tick(); got != near {
+			t.Fatalf("asked from %v cells off on one tick, the slot holds %+v, want the nearer's %+v", order, got, near)
+		}
+	}
+	if from(15); tick() != far {
+		t.Fatal("the far one asking alone on the next tick does not hold the slot")
 	}
 }

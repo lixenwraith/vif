@@ -20,7 +20,7 @@ const (
 	SoundResonance = "resonance" // held in a drone slot
 )
 
-// The drone slots Go holds sounds in, of the engine's eight; a scenario's own
+// The drone slots Go holds sounds in, of the engine's DroneSlots; a scenario's own
 // start at DroneScenario. A slot nobody asks for again is let go after
 // DroneLeaseTicks, so a drone ends with whatever held it.
 const (
@@ -28,5 +28,6 @@ const (
 	DroneGoldResonance
 	DroneScenario
 
+	DroneSlots      = 8
 	DroneLeaseTicks = 4
 )
