@@ -57,8 +57,6 @@ on_update = [{ action = "PointAt", payload = { target = "threat", away = true, f
 		{region + `[states.A]
 transitions = [{ trigger = "Tick", target = "A", guard = "InMode", guard_args = { mode = "replace" } }]`, `unknown mode "replace"`},
 		{region + `[states.A]
-on_enter = [{ action = "Intent", payload = { name = "mode_command" } }]`, "a bot issues no commands"},
-		{region + `[states.A]
 on_enter = [{ action = "Intent", payload = { name = "motion_left", count = [9, 2] } }]`, "count range must be [min, max]"},
 		{region + `[states.A]
 on_enter = [{ action = "Intent", payload = { name = ["motion_left", 3] } }]`, "not an action name"},
@@ -113,6 +111,22 @@ on_update = [{ action = "Steer", payload = { outputs = ["move", "move"] } }]`, `
 		_, err := ParseGraph("broken", []byte(tt.doc))
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("graph %q: error %v, want one naming %s", tt.doc, err, tt.want)
+		}
+	}
+}
+
+// TestAGraphNamesNothingOfItsOperators: what opens or works the command line, the menu,
+// help or the console, and the pause, are the operator's: a graph naming one does not
+// load, where one leaving a mode or working Search does.
+func TestAGraphNamesNothingOfItsOperators(t *testing.T) {
+	for name, refused := range map[string]bool{
+		"mode_command": true, "config_menu": true, "help": true, "console": true, "pause": true,
+		"overlay_filter": true, "overlay_activate": true, "overlay_close": true, "overlay_page_up": true, "overlay_page_down": true,
+		"escape": false, "mode_insert": false, "mode_search": false, "text_confirm": false,
+	} {
+		_, err := ParseGraph("g", []byte("[regions.play]\ninitial = \"A\"\n[states.A]\non_enter = [{ action = \"Intent\", payload = { name = \""+name+"\" } }]"))
+		if got := err != nil && strings.Contains(err.Error(), "a bot issues no commands"); got != refused || err != nil && !got {
+			t.Errorf("a graph naming %s loads with %v; want it refused %v", name, err, refused)
 		}
 	}
 }

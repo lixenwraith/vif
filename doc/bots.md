@@ -289,8 +289,9 @@ Allowance left idle builds up to one second's worth.
 
 `Intent` refuses an action that only opens a key sequence (`operator_delete`,
 `prefix_g`, `prefix_macro_play`, `marker_glyph_*`), `repeat_change`, whose change
-a graph names instead, one that opens the command line, the menu or the console,
-and a pause; `quit` ends the run. `press` presses a key a scenario captured, as a
+a graph names instead, one that opens or works the command line, the menu, help or
+the console, and a pause; `quit` ends the run, and `escape` leaves a mode, opening no
+menu from Normal. `press` presses a key a scenario captured, as a
 typed key or a click on its button would, and does nothing while the key is not
 captured. The bot lets go of every key it presses, at once, after `hold` ticks,
 or with `hold = true` at a `release` of the key, so each press crosses its own

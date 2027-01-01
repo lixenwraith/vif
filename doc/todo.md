@@ -46,19 +46,6 @@ refile it at its real priority under its area, or delete it.
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Keep a bot's `help` and Normal-mode `escape` out of the overlays
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/bot/mind.go`, `internal/mode/router.go`, `doc/bots.md`
-
-`intentFor` (`mind.go:584`) admits `help` and `escape`, which in Normal opens the
-menu (`router.go:498`), against `doc/bots.md#actions`. Either one leaves the bot in
-an overlay that pauses a solo run and drops all its pointer play (`router.go:247`).
-Refuse `IntentHelp` there and add it to the doc's list. Spare a bot's Escape in
-Normal the way macro playback's is spared (`router.go:302`, keyed on
-`World.Session().Bot`): refusing `escape` would strand a bot in Insert.
-
 ### Color a refusal on the native menus' status line
 
 - Priority: P2, to review
