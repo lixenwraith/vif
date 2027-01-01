@@ -1560,11 +1560,7 @@ func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, er
 	}
 	m.letGo(prior)
 	m.places.keepFor(carried, m.firstTermKey())
-	for _, sys := range m.world.Systems() {
-		if s, ok := sys.(interface{ LeaveSession() }); ok {
-			s.LeaveSession()
-		}
-	}
+	m.onNetworkLocked(networkSystem.LeaveSession)
 	m.reach.Close()
 	if behind {
 		// Before the session is anyone's to dial. A game it routed is over.
@@ -1632,7 +1628,7 @@ func (m *Membership) behindLocked(id link.PeerID) (behind bool) {
 	if !door || id == m.authorityID() || id == m.joinedThrough {
 		return false
 	}
-	m.linksLocked(func(l relayLinks) { behind = l.Carrier(uint32(id)) != 0 || l.Relays(uint32(id)) })
+	m.onNetworkLocked(func(n networkSystem) { behind = n.Carrier(uint32(id)) != 0 || n.Relays(uint32(id)) })
 	return behind
 }
 
@@ -1967,14 +1963,11 @@ func (m *Membership) pendingAt(run, tick uint64) ([][]byte, error) {
 		if at.Run != run || !m.ctx.TimeCtl.Held() {
 			return
 		}
-		for _, sys := range m.world.Systems() {
-			if p, ok := sys.(interface {
-				PendingAfter(uint64) []event.WireBatch
-				AuthorityStandsAt(uint64) bool
-			}); ok && (at.Tick == tick || p.AuthorityStandsAt(tick)) {
-				batches, stood = p.PendingAfter(tick), true
+		m.onNetworkLocked(func(n networkSystem) {
+			if at.Tick == tick || n.AuthorityStandsAt(tick) {
+				batches, stood = n.PendingAfter(tick), true
 			}
-		}
+		})
 	})
 	if !stood {
 		return nil, errors.New("the session resumed while its world was read")
@@ -2079,7 +2072,7 @@ func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	}
 	m.world.PushEventFull(event.EventParticipantJoined, p, event.OriginSession, core.DomainPlayer)
 	if back {
-		m.linksLocked(func(l relayLinks) { l.RelayReturned(uint32(id)) })
+		m.onNetworkLocked(func(n networkSystem) { n.RelayReturned(uint32(id)) })
 	}
 }
 
@@ -2112,7 +2105,7 @@ func (m *Membership) ResumeJoinedSession() error {
 	// A tick-zero lobby has no gap by construction: the host is frozen at tick zero
 	// until every participant is ready, so it has produced nothing, and a probe tick
 	// here would put this instance one tick ahead of a session that has not started.
-	if !m.sessionOffer.CarriesSnapshot() || m.sessionOffer.SnapshotTick == 0 {
+	if o := m.currentOffer(); !o.CarriesSnapshot() || o.SnapshotTick == 0 {
 		m.reportJoinLag(0)
 		return nil
 	}
@@ -2141,12 +2134,13 @@ func (m *Membership) ResumeJoinedSession() error {
 // landHeld holds this run at the world it installed, where its session was held as
 // that world was read: for a new game its host has yet to start, or by a pause.
 func (m *Membership) landHeld() {
-	if !m.sessionOffer.Held {
+	o := m.currentOffer()
+	if !o.Held {
 		return
 	}
 	m.world.RunSafe(func() {
 		switch {
-		case m.sessionOffer.Start:
+		case o.Start:
 			m.ctx.HoldAs(engine.HoldStart)
 		case m.ctx.Hold(true):
 			m.ctx.SetStatusMessage("Paused by the host", parameter.StatusNotice)
@@ -2162,13 +2156,7 @@ func (m *Membership) landHeld() {
 func (m *Membership) awaitSessionTick(local uint64) uint64 {
 	deadline := time.Now().Add(joinEpochWait) // [wall] a link bound, not a game one
 	for {
-		m.world.RunSafe(func() {
-			for _, sys := range m.world.Systems() {
-				if d, ok := sys.(interface{ DrainPeers() }); ok {
-					d.DrainPeers()
-				}
-			}
-		})
+		m.onNetwork(networkSystem.DrainPeers)
 		if observed := m.observedSessionTick(); observed > local {
 			return observed
 		}
@@ -2275,17 +2263,8 @@ func newestHeldEpoch(held []*link.Message) uint64 {
 // observedSessionTick is the newest production epoch any peer has been seen
 // closing. Every tick closes one, empty or not, so it is the session's tick as far
 // as this instance's barrier has observed it.
-func (m *Membership) observedSessionTick() uint64 {
-	var newest uint64
-	m.world.RunSafe(func() {
-		for _, sys := range m.world.Systems() {
-			if e, ok := sys.(interface{ NewestPeerEpoch() uint64 }); ok {
-				if n := e.NewestPeerEpoch(); n > newest {
-					newest = n
-				}
-			}
-		}
-	})
+func (m *Membership) observedSessionTick() (newest uint64) {
+	m.onNetwork(func(n networkSystem) { newest = n.NewestPeerEpoch() })
 	return newest
 }
 
@@ -2301,13 +2280,7 @@ func (m *Membership) sessionLagTicks() uint64 {
 
 // reportJoinLag publishes the measured lag beside the other transport counters.
 func (m *Membership) reportJoinLag(ticks uint64) {
-	m.world.RunSafe(func() {
-		for _, sys := range m.world.Systems() {
-			if r, ok := sys.(interface{ ReportJoinLag(uint64) }); ok {
-				r.ReportJoinLag(ticks)
-			}
-		}
-	})
+	m.onNetwork(func(n networkSystem) { n.ReportJoinLag(ticks) })
 }
 
 // CloseMidRunPort releases a socket this run opened for itself, and the doors it bound

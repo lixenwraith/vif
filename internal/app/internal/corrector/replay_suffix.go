@@ -1,21 +1,29 @@
 package corrector
 
 import (
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/system"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// ReplaySource is the seam the barrier offers the correction path. An interface
-// rather than a concrete type for the same reason AdoptSnapshot is: the system set
-// is assembled from the manifest, and a run without a network system has nothing
-// to project rather than being broken.
-type ReplaySource interface {
+// Barrier is the network system as the correction path asks it, found among the world's
+// systems by this interface (barrierLocked): what a capture is read and installed at,
+// the suffix a projection replays and its schedule on the projection world. A run
+// without one has nothing to project rather than being broken.
+type Barrier interface {
+	AppliedCrossingFences() link.CrossingFences
+	AdoptSnapshot(tick uint64, authority uint32, fences link.CrossingFences) uint64
 	LocalReplaySuffix(fence uint64, fed ...event.ScheduledWireFrame) ([]event.ScheduledWireFrame, []event.Origin, bool)
 	ReplaySuffixSize() (int, int64)
 	RetainedAfter(tick uint64, fences link.CrossingFences, fed uint64) ([]event.ScheduledWireFrame, []uint32, []event.Origin, uint64)
+	ScheduleReplay(fresh bool, frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin)
 }
+
+// One method short, the system would adopt and retain nothing, and nothing would say so.
+var _ Barrier = (*system.NetworkSystem)(nil)
 
 // projectionFeed is what one projection was fed so far, which its next feed leaves out:
 // this instance's own crossings by name, and the retained artifacts up to a place in the
@@ -26,27 +34,17 @@ type projectionFeed struct {
 	holed  bool
 }
 
-// replaySink is the projection world's half of the same seam.
-type replaySink interface {
-	ScheduleReplay(fresh bool, frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin)
-}
-
 // feedProjectionLocked schedules on the projection world what this instance applied after
 // the capture and the capture lacks, its own crossings past its fence and the agreed
 // artifacts due after its tick (multi-player.md §3.3), less what an earlier hold fed. Own
 // ones with a gap are fed no further, and none where the first feed met it. Caller MUST hold
 // updateMutex.
 func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.CaptureHeader, fed *projectionFeed) {
-	src, local := c.replaySourceLocked()
-	if src == nil {
+	src, dst := c.barrierLocked(), staging.Barrier()
+	if src == nil || dst == nil {
 		return // no session barrier: nothing was ever retained
 	}
-	sink, _ := staging.ReplaySource()
-	dst, ok := sink.(replaySink)
-	if !ok {
-		return
-	}
-	tick := header.Tick
+	tick, local := header.Tick, c.world.LocalParticipant()
 	// A capture that names no fence for this source claims nothing about its
 	// stream, so the whole retained suffix is fed — the conservative direction,
 	// because a duplicate is repaired by the next correction and a discarded
@@ -85,20 +83,12 @@ func (c *Corrector) feedProjectionLocked(staging *Corrector, header snapshot.Cap
 	}
 }
 
-// replaySourceLocked finds the barrier that retains the suffix, and this instance's
-// own participant identity. Caller MUST hold updateMutex.
-func (c *Corrector) replaySourceLocked() (ReplaySource, uint32) {
-	local := c.world.LocalParticipant()
-	for _, sys := range c.world.Systems() {
-		if r, ok := sys.(ReplaySource); ok {
-			return r, local
-		}
-	}
-	return nil, local
-}
+// barrierLocked is this world's barrier, nil where it has none. Caller MUST hold
+// updateMutex.
+func (c *Corrector) barrierLocked() Barrier { return engine.SystemOf[Barrier](c.world) }
 
-// ReplaySource is replaySourceLocked for a caller that does not hold the lock.
-func (c *Corrector) ReplaySource() (out ReplaySource, local uint32) {
-	c.world.RunSafe(func() { out, local = c.replaySourceLocked() })
-	return out, local
+// Barrier is barrierLocked for a caller that does not hold the lock.
+func (c *Corrector) Barrier() (b Barrier) {
+	c.world.RunSafe(func() { b = c.barrierLocked() })
+	return b
 }

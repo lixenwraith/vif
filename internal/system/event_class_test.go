@@ -230,37 +230,28 @@ func TestCrossingHelpersPushWhatTheyDeclare(t *testing.T) {
 	}
 }
 
-// parseSystemPushes walks every non-test file and records the event constants it
-// pushes by name. A push whose type is a variable cannot be resolved here and is
-// left to the runtime tap in internal/app.
+// parseSystemPushes records the event constants each system's files push by name. A push
+// whose type is a variable cannot be resolved here and is left to the runtime tap in
+// internal/app.
 func parseSystemPushes(t *testing.T, dir string) []systemPushes {
 	t.Helper()
 
 	domains := parseSystemDomains(t, "../manifest/definition.go")
+	files := systemFiles(t, dir)
 	var out []systemPushes
-	fset := token.NewFileSet()
-	for _, n := range packageFiles(t, dir) {
-		f, err := parser.ParseFile(fset, dir+"/"+n, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", n, err)
-		}
-		name := declaredName(f)
-		if name == "" {
-			continue // a helper file declares no system
-		}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		domain, ok := domains[name]
 		if !ok {
-			continue // unregistered; TestSystemDomainProfiles already reports it
+			continue // a helper, or unregistered, which TestSystemDomainProfiles reports
 		}
-
-		p := systemPushes{name: name, file: n, domain: domain, events: map[string]map[string]bool{}}
+		p := systemPushes{name: name, file: fileNames(files[name]), domain: domain, events: map[string]map[string]bool{}}
 		record := func(ev, method string) {
 			if p.events[ev] == nil {
 				p.events[ev] = map[string]bool{}
 			}
 			p.events[ev][method] = true
 		}
-		ast.Inspect(f, func(node ast.Node) bool {
+		push := func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
 			if !ok || len(call.Args) == 0 {
 				return true
@@ -280,7 +271,10 @@ func parseSystemPushes(t *testing.T, dir string) []systemPushes {
 				record(ev, sel.Sel.Name)
 			}
 			return true
-		})
+		}
+		for _, f := range files[name] {
+			ast.Inspect(f.ast, push)
+		}
 		out = append(out, p)
 	}
 	return out

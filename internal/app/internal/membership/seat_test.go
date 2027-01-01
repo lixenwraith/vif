@@ -101,15 +101,17 @@ type sessionLinks struct {
 	gone    uint32 // whose place waits
 	left    uint32 // whom no link leads to any more, until their departure crosses
 	again   uint32 // who came back last on another run
+	in      uint32 // whose arrival here has applied
 	stopped bool
 }
 
-func (l *sessionLinks) Up() uint32              { return l.up }
-func (l *sessionLinks) WayUp(from uint32) bool  { return from != 0 && from == l.up }
-func (l *sessionLinks) Carries(uint32) bool     { return !l.stopped }
-func (l *sessionLinks) CarriedOn(id, on uint32) { l.carried[id] = on }
-func (l *sessionLinks) Gone(id uint32) bool     { return id == l.gone }
-func (l *sessionLinks) RelayReturned(id uint32) { l.again = id }
+func (l *sessionLinks) Up() uint32               { return l.up }
+func (l *sessionLinks) WayUp(from uint32) bool   { return from != 0 && from == l.up }
+func (l *sessionLinks) Carries(uint32) bool      { return !l.stopped }
+func (l *sessionLinks) CarriedOn(id, on uint32)  { l.carried[id] = on }
+func (l *sessionLinks) Gone(id uint32) bool      { return id == l.gone }
+func (l *sessionLinks) RelayReturned(id uint32)  { l.again = id }
+func (l *sessionLinks) CrossedIn(id uint32) bool { return id == l.in }
 func (l *sessionLinks) LeftBehind(id uint32) (crosses bool) {
 	if crosses = id == l.left; crosses {
 		l.left = 0
@@ -124,7 +126,7 @@ func (l *sessionLinks) Carrier(id uint32) (on uint32) {
 
 // linksOf is the network system relayedSession gave a run.
 func linksOf(m *Membership) (links *sessionLinks) {
-	m.linksLocked(func(l relayLinks) { links = l.(*sessionLinks) })
+	m.onNetworkLocked(func(n networkSystem) { links = n.(*sessionLinks) })
 	return links
 }
 
@@ -362,7 +364,7 @@ func TestARelayedStepIsTakenOnTheLinkItsRelayIsHeardOn(t *testing.T) {
 		"a relay further than an artifact travels": {long, relay, 0},
 	} {
 		host, _, _ := relayedSession(t)
-		linksOf(host).carried[deep] = tt.on
+		linksOf(host).carried[deep], linksOf(host).in = tt.on, held
 		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: held, Slot: 3, Holder: tt.path[0]})
 		_, host.authority, host.reach = converge.New(tickless{}, snapshot.Telemetry{}, host.world.Resources.Status)
 		host.authority.Open(network.SessionOffer{Host: 1, Term: network.FirstTerm, Roster: host.sessionRoster}, 1)

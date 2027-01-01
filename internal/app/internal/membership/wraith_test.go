@@ -19,7 +19,6 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
-	"github.com/lixenwraith/vif/internal/system"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -85,7 +84,7 @@ func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 		component.CursorComponent{Slot: 3, PeerID: 4},
 		component.CursorComponent{Slot: 4, PeerID: 6},
 	)(30*time.Second, 4*time.Second, 9*time.Second, -1, 12*time.Second)
-	m.world.AddSystem(arriving{{Participant: 6, Slot: 4}}, engine.SystemProfile{})
+	m.world.AddSystem(arriving{in: []event.ParticipantJoinedPayload{{Participant: 6, Slot: 4}}}, engine.SystemProfile{})
 	roster := []network.RosterEntry{
 		{ID: 1, Slot: 0}, // not away, whatever its cursor
 		{ID: 2, Slot: 1, Away: true},
@@ -103,13 +102,12 @@ func TestASuccessorOrdersWhoIsAwayByTheirWaits(t *testing.T) {
 }
 
 // arriving is a network system whose barrier holds the arrivals named.
-type arriving []event.ParticipantJoinedPayload
+type arriving struct {
+	behind
+	in []event.ParticipantJoinedPayload
+}
 
-func (arriving) Init()                                        {}
-func (arriving) Priority() int                                { return 0 }
-func (arriving) Name() string                                 { return "arriving" }
-func (arriving) Update()                                      {}
-func (a arriving) Arriving() []event.ParticipantJoinedPayload { return a }
+func (a arriving) Arriving() []event.ParticipantJoinedPayload { return a.in }
 
 // TestASessionARunOpensIsAwayOnlyFromWhomItKept: whom a run kept a place for is who
 // is away from the session it opens, longest first; who was away from the one it
@@ -131,12 +129,9 @@ func TestASessionARunOpensIsAwayOnlyFromWhomItKept(t *testing.T) {
 	}
 }
 
-// The session layer finds the network system by asserting relayLinks at run time, so one
-// method short it would find none and answer every question about paths as if alone.
-var _ relayLinks = (*system.NetworkSystem)(nil)
-
 // behind is a network system that passed on the raw artifacts of the participants named a
-// moment ago, their links gone since.
+// moment ago, their links gone since. What it says of anything else is a run's alone, so
+// the other doubles are it but for what each is for.
 type behind []uint32
 
 func (behind) Init()                   {}
@@ -157,6 +152,25 @@ func (behind) Carrier(uint32) uint32   { return 0 }
 func (behind) RelayReturned(uint32)    {}
 func (behind) LeftBehind(uint32) bool  { return false }
 func (b behind) Relays(id uint32) bool { return slices.Contains(b, id) }
+func (behind) Downstream() []uint32    { return nil }
+func (behind) Departing() []uint32     { return nil }
+func (behind) CrossedIn(uint32) bool   { return false }
+func (behind) RestartWraithWaits()     {}
+func (behind) ForgetSuperseded()       {}
+func (behind) BarrierActive() bool     { return false }
+func (behind) NewestPeerEpoch() uint64 { return 0 }
+func (behind) DrainPeers()             {}
+func (behind) DrainOffTick() bool      { return false }
+func (behind) ActivateSession()        {}
+func (behind) ReportJoinLag(uint64)    {}
+func (behind) FollowThrough(uint32)    {}
+func (behind) ResendUncommitted()      {}
+func (behind) LeaveSession()           {}
+
+func (behind) Arriving() []event.ParticipantJoinedPayload { return nil }
+func (behind) PendingAfter(uint64) []event.WireBatch      { return nil }
+func (behind) PendingStates(uint64) []event.WireBatch     { return nil }
+func (behind) AuthorityStandsAt(uint64) bool              { return false }
 func (behind) HearAuthority(snapshot.CaptureHeader, *engine.TimeControl) (landed, parted bool) {
 	return false, false
 }
@@ -345,7 +359,6 @@ func TestARelayedPlaceNotTakenGoesBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				host, relay, _ := relayedSession(t)
-				host.world.AddSystem(arrivals{}, engine.SystemProfile{})
 				host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: back.ID()})
 				before, sweep := slices.Clone(host.sessionRoster), func() { host.nextDismissal() }
 				if tt.held {
@@ -384,7 +397,7 @@ func TestARelayEndsItsBotsPlaceWhileItIsIn(t *testing.T) {
 	t.Parallel()
 	for _, away := range []bool{false, true} {
 		host, _, _ := relayedSession(t)
-		host.world.AddSystem(arrivals{4}, engine.SystemProfile{})
+		linksOf(host).in = 4
 		host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Holder: 2, Away: away, Key: network.NewKey().ID()})
 		host.abandonRelayedLocked(2, 4)
 		dismissed := slices.ContainsFunc(host.world.Resources.Event.Queue.Consume(), func(ev event.GameEvent) bool {
@@ -395,15 +408,6 @@ func TestARelayEndsItsBotsPlaceWhileItIsIn(t *testing.T) {
 		}
 	}
 }
-
-// arrivals is a network system that has applied the arrival of the participants named.
-type arrivals []uint32
-
-func (arrivals) Init()                      {}
-func (arrivals) Priority() int              { return 0 }
-func (arrivals) Name() string               { return "arrivals" }
-func (arrivals) Update()                    {}
-func (a arrivals) CrossedIn(id uint32) bool { return slices.Contains(a, id) }
 
 // TestARelayedArrivalCrossesOnce: a relay's word that a joiner is in crosses its arrival
 // where the place was given through that relay, and once: no other relay's word does,
@@ -551,7 +555,6 @@ func (p peered) Peers() []uint32 { return p.peers }
 func TestAnIdentityOnALinkHereIsNobodyElsesYet(t *testing.T) {
 	t.Parallel()
 	host, relay, deep := relayedSession(t)
-	host.world.AddSystem(arrivals{}, engine.SystemProfile{})
 	before, own := slices.Clone(host.sessionRoster), relay.SessionTransport().(wire)
 	linked := func(peers ...uint32) {
 		relay.world.Resources.Network = engine.NewNetworkResource(peered{own, peers})
@@ -593,7 +596,6 @@ func TestARelayedJoinEndsWithItsRelay(t *testing.T) {
 		for _, how := range [][2]bool{{false, false}, {false, true}, {true, false}, {true, true}} {
 			final, back := how[0], how[1]
 			host, _, deep := relayedSession(t)
-			host.world.AddSystem(arrivals{}, engine.SystemProfile{})
 			key, kept := network.NewKey(), network.NewKey()
 			host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: kept.ID()})
 			if back {
@@ -622,7 +624,6 @@ func TestARelayedJoinEndsWithItsRelay(t *testing.T) {
 func TestARelaysLinkHasFewJoinsOnTheirWayIn(t *testing.T) {
 	t.Parallel()
 	host, relay, deep := relayedSession(t)
-	host.world.AddSystem(arrivals{}, engine.SystemProfile{})
 	back := network.NewKey()
 	host.sessionRoster = append(host.sessionRoster, network.RosterEntry{ID: 4, Slot: 3, Away: true, Key: back.ID()})
 	var given []link.PeerID
@@ -739,13 +740,12 @@ func TestTheDoorAForkKeptTakesBackPeopleAlone(t *testing.T) {
 	}
 }
 
-// restarts is a system that counts the restarts of every wait it is asked for.
-type restarts struct{ asked int }
+// restarts is a network system that counts the restarts of every wait it is asked for.
+type restarts struct {
+	behind
+	asked int
+}
 
-func (*restarts) Init()                 {}
-func (*restarts) Priority() int         { return 0 }
-func (*restarts) Name() string          { return "restarts" }
-func (*restarts) Update()               {}
 func (r *restarts) RestartWraithWaits() { r.asked++ }
 
 // TestADoorOpenedStartsWaitsOverOnlyForSomebodyAway: the door a run opens on a

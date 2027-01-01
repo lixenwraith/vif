@@ -532,7 +532,7 @@ func (m *Membership) tellAuthorityLocked(req network.RelayJoin) bool {
 // upLinkLocked is the link this run reaches its authority on, zero for no path.
 // Caller MUST hold updateMutex.
 func (m *Membership) upLinkLocked() (up link.PeerID) {
-	m.linksLocked(func(l relayLinks) { up = link.PeerID(l.Up()) })
+	m.onNetworkLocked(func(n networkSystem) { up = link.PeerID(n.Up()) })
 	return up
 }
 
@@ -567,7 +567,7 @@ func (m *Membership) onRelayJoin(kind uint8, from uint32, body []byte) {
 func (m *Membership) receiveRelayAdmit(from link.PeerID, body []byte) {
 	var ans network.RelayAdmit
 	up := false
-	m.linksLocked(func(l relayLinks) { up = l.WayUp(uint32(from)) })
+	m.onNetworkLocked(func(n networkSystem) { up = n.WayUp(uint32(from)) })
 	if !up || json.Unmarshal(body, &ans) != nil {
 		return
 	}
@@ -612,7 +612,7 @@ func (m *Membership) passRelayJoinLocked(from link.PeerID, req network.RelayJoin
 		m.carriedOnLocked(req.Leaf, 0) // given up on the link its joiner is heard on
 	}
 	carried := false
-	m.linksLocked(func(l relayLinks) { carried = l.Carries(uint32(from)) })
+	m.onNetworkLocked(func(n networkSystem) { carried = n.Carries(uint32(from)) })
 	if up := m.upLinkLocked(); carried && up != from && m.askedOnLocked(from, req.Path) &&
 		len(req.Path) < parameter.NetworkRelayHopLimit {
 		pass := req
@@ -636,7 +636,7 @@ func (m *Membership) askedOnLocked(from link.PeerID, path []link.PeerID) (heard 
 	if len(path) == 0 {
 		return true
 	}
-	m.linksLocked(func(l relayLinks) { heard = l.Carrier(uint32(path[0])) == uint32(from) })
+	m.onNetworkLocked(func(n networkSystem) { heard = n.Carrier(uint32(path[0])) == uint32(from) })
 	return heard
 }
 
@@ -857,7 +857,7 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 // hold updateMutex.
 func (m *Membership) carriedOnLocked(leaf, behind link.PeerID) {
 	if leaf != 0 {
-		m.linksLocked(func(l relayLinks) { l.CarriedOn(uint32(leaf), uint32(behind)) })
+		m.onNetworkLocked(func(n networkSystem) { n.CarriedOn(uint32(leaf), uint32(behind)) })
 	}
 }
 
@@ -966,11 +966,11 @@ func (m *Membership) abandonRelayedLocked(relay, leaf link.PeerID) {
 	if m.giveBack(leaf) {
 		return
 	}
-	for _, sys := range m.world.Systems() {
-		if s, ok := sys.(interface{ CrossedIn(uint32) bool }); ok && !s.CrossedIn(uint32(leaf)) {
-			m.leaveRoster(leaf, true)
-			return
-		}
+	crossed := true
+	m.onNetworkLocked(func(n networkSystem) { crossed = n.CrossedIn(uint32(leaf)) })
+	if !crossed {
+		m.leaveRoster(leaf, true)
+		return
 	}
 	m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(leaf), Slot: slot, Dismissed: true},
 		core.DomainPlayer)

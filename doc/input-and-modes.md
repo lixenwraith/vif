@@ -133,7 +133,8 @@ stateDiagram-v2
 | Overlay | Navigate help, about, telemetry, the profiler report, the console (§9) or the [menu](config-menu.md); `/` filters telemetry cards and searches the menu. | Pauses a single-instance game unless `[play] pause_menu` is off; a live network session continues. |
 
 Escape in Normal cancels a pending key sequence, or with none pending opens the
-configuration menu as Ctrl-G does, and a held Escape acts once; from any other
+configuration menu as Ctrl-G does, where a macro's and a bot's do nothing, and a held
+Escape acts once; from any other
 mode it returns to Normal, on the command line opened over the console to the
 console, and in the configuration menu it goes back one level, as Android's Back
 does in the menu the app draws. The router unpauses before it runs a command: an overlay

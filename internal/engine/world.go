@@ -465,6 +465,16 @@ func (w *World) Systems() []System {
 	return result
 }
 
+// SystemOf is w's system that is a T, the zero T where it has none
+func SystemOf[T any](w *World) (found T) {
+	for i := range w.systems {
+		if s, ok := w.systems[i].sys.(T); ok {
+			return s
+		}
+	}
+	return found
+}
+
 // UpdateLocked runs all systems assuming the caller already holds updateMutex
 func (w *World) UpdateLocked() {
 	p := w.Resources.Prof

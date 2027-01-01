@@ -435,11 +435,7 @@ func (m *Membership) restartWaitsLocked() {
 	if !away {
 		return
 	}
-	for _, sys := range m.world.Systems() {
-		if s, ok := sys.(interface{ RestartWraithWaits() }); ok {
-			s.RestartWraithWaits()
-		}
-	}
+	m.onNetworkLocked(networkSystem.RestartWraithWaits)
 }
 
 // LeavePlace gives up the place this run is in its session under, which its key takes

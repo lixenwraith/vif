@@ -310,8 +310,10 @@ func (r *Router) Handle(intent *input.Intent) bool {
 	case input.IntentQuit:
 		return false
 	case input.IntentEscape:
-		if intent.MacroPlayback && r.ctx.IsNormalMode() {
-			return true // recorded leaving a mode: where playback stands in none, it opens no menu
+		// A macro's or a bot's leaves a mode: where it stands in none, it opens no
+		// menu. A bot's viewer asks for that by its own intent (player.offer).
+		if r.ctx.IsNormalMode() && (intent.MacroPlayback || r.ctx.World.DrivenByBot()) {
+			return true
 		}
 		return r.handleEscape()
 	case input.IntentToggleAudioCycle:

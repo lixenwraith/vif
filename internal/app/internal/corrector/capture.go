@@ -10,7 +10,6 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/manifest"
 	"github.com/lixenwraith/vif/internal/snapshot"
-	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // captureStatusLocked reads every shared-surface registry cell through
@@ -162,13 +161,8 @@ func (c *Corrector) CaptureLightLocked() (snapshot.SharedCapture, error) {
 	if err != nil {
 		return snapshot.SharedCapture{}, err
 	}
-	for _, sys := range c.world.Systems() {
-		if fences, ok := sys.(interface {
-			AppliedCrossingFences() link.CrossingFences
-		}); ok {
-			cap.Header.Crossings = fences.AppliedCrossingFences()
-			break
-		}
+	if b := c.barrierLocked(); b != nil {
+		cap.Header.Crossings = b.AppliedCrossingFences()
 	}
 	st := c.run.Position()
 	reg := c.world.Resources.Status
@@ -398,12 +392,8 @@ func (c *Corrector) adoptClockLocked(h snapshot.CaptureHeader) {
 // settled with it: that world held them, or a roster change it is past dropped them. Caller
 // MUST hold updateMutex.
 func (c *Corrector) adoptSnapshotBarrierLocked(header snapshot.CaptureHeader) (settled uint64) {
-	for _, sys := range c.world.Systems() {
-		if b, ok := sys.(interface {
-			AdoptSnapshot(uint64, uint32, link.CrossingFences) uint64
-		}); ok {
-			settled += b.AdoptSnapshot(header.Tick, header.Authority, header.Crossings)
-		}
+	if b := c.barrierLocked(); b != nil {
+		settled = b.AdoptSnapshot(header.Tick, header.Authority, header.Crossings)
 	}
 	return settled
 }

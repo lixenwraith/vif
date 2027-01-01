@@ -609,15 +609,20 @@ func compileIntent(p *intentPayload) (intentChoice, error) {
 // presses tap.
 const releaseAction = "release"
 
-// intentFor is input.IntentFor with the release of a key the bot holds. It refuses the
-// command line, the menu, which offers the same operations, and the console, which
-// opens the command line: a bot plays and issues no commands.
+// intentFor is input.IntentFor with the release of a key the bot holds. It refuses what
+// opens or works the command line and the overlays, whose menu runs the same
+// operations, and the pause: a bot plays and issues no commands.
 func intentFor(name string, count int, char string) (input.Intent, error) {
 	if name != releaseAction {
 		intent, err := input.IntentFor(name, count, char)
-		if err == nil && (intent.Type == input.IntentConfigMenu || intent.Type == input.IntentPause || intent.Type == input.IntentConsole ||
-			intent.Type == input.IntentModeSwitch && intent.ModeTarget == input.ModeTargetCommand) {
-			err = fmt.Errorf("intent %q opens the command line, the menu or the console, or pauses; a bot issues no commands", name)
+		operates := intent.Type == input.IntentModeSwitch && intent.ModeTarget == input.ModeTargetCommand
+		switch intent.Type {
+		case input.IntentConfigMenu, input.IntentHelp, input.IntentConsole, input.IntentPause, input.IntentOverlayFilter,
+			input.IntentOverlayActivate, input.IntentOverlayClose, input.IntentOverlayPageUp, input.IntentOverlayPageDown:
+			operates = true
+		}
+		if operates {
+			err = fmt.Errorf("intent %q works the command line, the menu, help or the console, or pauses; a bot issues no commands", name)
 		}
 		return intent, err
 	}

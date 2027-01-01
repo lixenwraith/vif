@@ -513,9 +513,10 @@ func (d *JoinDial) Abandon(cause error) {
 // seated replies here.
 func (m *Membership) TakeDial(d *JoinDial) error {
 	pending, offer := d.pending, d.offer
-	m.pendingJoin, m.proving = pending, d.proving
-	m.sessionOffer, m.joinCame = offer, d.scenario.Came
-	m.keepOut = slices.Clone(offer.KeepOut)
+	m.pendingJoin, m.proving, m.joinCame = pending, d.proving, d.scenario.Came
+	m.sessionMu.Lock()
+	m.sessionOffer, m.keepOut = offer, slices.Clone(offer.KeepOut)
+	m.sessionMu.Unlock()
 	// Identity now, world and roster at the start gate: a mismatched joiner must be
 	// refused before the host spends a seat or the rest of the lobby on it. The
 	// position is deliberately not checked — the gate carries the host's world, so
@@ -570,10 +571,11 @@ func (m *Membership) PlacesElsewhere() []KeptPlace {
 }
 
 func (m *Membership) placesWaiting(of func(d *proving, key string) (at string, ok bool)) (kept []KeptPlace) {
-	if m.proving == nil || m.sessionOffer.Assigned != 0 {
+	o := m.currentOffer()
+	if m.proving == nil || o.Assigned != 0 {
 		return nil
 	}
-	for _, p := range m.sessionOffer.Roster {
+	for _, p := range o.Roster {
 		if !p.Away || p.Holder != 0 || p.Key == "" {
 			continue
 		}
@@ -620,7 +622,7 @@ func (m *Membership) seatChoice(place config.JoinPlace) (network.SeatChoice, err
 }
 
 // HoldsPlace reports whether this joining run holds its place in its session yet.
-func (m *Membership) HoldsPlace() bool { return m.sessionOffer.Assigned != 0 }
+func (m *Membership) HoldsPlace() bool { return m.AssignedParticipant() != 0 }
 
 // ErrSessionMoved refuses a seat or a start gate in a session that started another
 // game, or moved to another host, after this run built its world: a retry builds
@@ -726,9 +728,10 @@ func (m *Membership) redialSeat(place config.JoinPlace, choice network.SeatChoic
 // this run's listener was chosen for. A map the host has resized since is the gate's
 // to adopt, as it is for any joiner.
 func (m *Membership) preparedFor(o network.SessionOffer) bool {
-	was, now := m.sessionOffer.Anchor.Anchor, o.Anchor.Anchor
+	built := m.currentOffer()
+	was, now := built.Anchor.Anchor, o.Anchor.Anchor
 	return was.Seed == now.Seed && was.Session == now.Session && was.ScenarioDigest == now.ScenarioDigest &&
-		o.Relay == m.sessionOffer.Relay && o.FixedAuthority == m.sessionOffer.FixedAuthority
+		o.Relay == built.Relay && o.FixedAuthority == built.FixedAuthority
 }
 
 // bindSeat makes this run the participant offer assigns: its port takes the join's
@@ -813,7 +816,7 @@ func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.Pen
 // the offer its dial was shown, and where its scenario came from when no root held
 // it.
 func (m *Membership) JoinSteps() []string {
-	o := m.sessionOffer
+	o := m.currentOffer()
 	name := link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
 	if m.pendingJoin == nil || name == "" {
 		return nil
@@ -937,8 +940,8 @@ func (m *Membership) leftBehindLocked(err error) (id uint32) {
 	if !errors.As(err, &s) {
 		return 0
 	}
-	m.linksLocked(func(l relayLinks) {
-		if l.LeftBehind(uint32(s.id)) {
+	m.onNetworkLocked(func(n networkSystem) {
+		if n.LeftBehind(uint32(s.id)) {
 			id = uint32(s.id)
 			m.log.Info("session", "msg", "place nobody carries given up for its returning player", "peer", uint64(s.id))
 		}
@@ -1003,11 +1006,7 @@ func (m *Membership) departingLocked() (departing []uint32) {
 	if !m.ctx.TimeCtl.Held() {
 		return nil
 	}
-	for _, sys := range m.world.Systems() {
-		if d, ok := sys.(interface{ Departing() []uint32 }); ok {
-			departing = d.Departing()
-		}
-	}
+	m.onNetworkLocked(func(n networkSystem) { departing = n.Departing() })
 	return departing
 }
 
@@ -2174,30 +2173,25 @@ func (m *Membership) ActivateNetworkSession() {
 // ActivateNetworkSessionLocked is the same for a caller that already holds the
 // world lock. Caller MUST hold updateMutex.
 func (m *Membership) ActivateNetworkSessionLocked() {
-	for _, sys := range m.world.Systems() {
-		if activator, ok := sys.(interface{ ActivateSession() }); ok {
-			activator.ActivateSession()
-		}
-	}
+	m.onNetworkLocked(networkSystem.ActivateSession)
 }
 
 // AssignedParticipant is the identity the offer assigned this run, which a world it
 // writes before its transport attaches is recorded as.
-func (m *Membership) AssignedParticipant() uint32 {
+func (m *Membership) AssignedParticipant() uint32 { return uint32(m.currentOffer().Assigned) }
+
+// currentOffer is the one this run joined or opened its session on, as it stands now.
+func (m *Membership) currentOffer() network.SessionOffer {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	return uint32(m.sessionOffer.Assigned)
+	return m.sessionOffer
 }
 
 // BarrierLocked reports whether this run's crossing barrier owns its crossings.
 // Caller MUST hold updateMutex.
-func (m *Membership) BarrierLocked() bool {
-	for _, sys := range m.world.Systems() {
-		if b, ok := sys.(interface{ BarrierActive() bool }); ok {
-			return b.BarrierActive()
-		}
-	}
-	return false
+func (m *Membership) BarrierLocked() (active bool) {
+	m.onNetworkLocked(func(n networkSystem) { active = n.BarrierActive() })
+	return active
 }
 
 // logSessionError is where a port reports a dial its run's doors refused or lost, a door

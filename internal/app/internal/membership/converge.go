@@ -14,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	"github.com/lixenwraith/vif/internal/system"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -27,8 +28,8 @@ func (m *Membership) TickInterval() time.Duration { return m.world.TickInterval(
 // Superseding is a run in a place it took back: over the live cursor of the run before it, or
 // off a Wraith, no arrival of its scheduled here. One that played on drives its slot still.
 func (m *Membership) Superseding() (waits bool) {
-	m.links(func(l relayLinks) {
-		waits = m.world.Resources.Player.LocalSlot() == parameter.NoPlayerSlot && l.Waits(m.world.LocalParticipant())
+	m.onNetwork(func(n networkSystem) {
+		waits = m.world.Resources.Player.LocalSlot() == parameter.NoPlayerSlot && n.Waits(m.world.LocalParticipant())
 	})
 	return waits || m.world.Session().Superseding
 }
@@ -50,8 +51,8 @@ func (m *Membership) TakesOver() bool {
 }
 
 func (m *Membership) Arriving() (in []network.RosterEntry) {
-	m.links(func(l relayLinks) {
-		in = slices.DeleteFunc(m.withArrivingLocked(nil), func(p network.RosterEntry) bool { return l.Gone(uint32(p.ID)) })
+	m.onNetwork(func(n networkSystem) {
+		in = slices.DeleteFunc(m.withArrivingLocked(nil), func(p network.RosterEntry) bool { return n.Gone(uint32(p.ID)) })
 	})
 	return in
 }
@@ -117,22 +118,16 @@ func (m *Membership) Transport() engine.NetworkPort {
 
 // Downstream reads the barrier's view of who is behind this instance.
 func (m *Membership) Downstream() (out []uint32) {
-	m.world.RunSafe(func() {
-		for _, sys := range m.world.Systems() {
-			if d, ok := sys.(interface{ Downstream() []uint32 }); ok {
-				out = d.Downstream()
-				return
-			}
-		}
-	})
+	m.onNetwork(func(n networkSystem) { out = n.Downstream() })
 	return out
 }
 
-// relayLinks is the network system as the session layer asks it about paths:
-// whether this run reaches its authority and on which link, how late a tick what that
-// sends may describe, whose artifacts it carries there, and on which link one it holds
-// none to is carried here; and tells it what that authority's headers say.
-type relayLinks interface {
+// networkSystem is the network system as the session layer asks it, found among the
+// world's systems by this interface (onNetworkLocked).
+type networkSystem interface {
+	// The paths: whether this run reaches its authority and on which link, how late a
+	// tick what that sends may describe, whose artifacts it carries there, and on which
+	// link one it holds none to is carried here; and what that authority's headers say.
 	Reaches() bool
 	Up() uint32
 	WayUp(from uint32) bool
@@ -148,21 +143,46 @@ type relayLinks interface {
 	LetGo(id uint32)
 	Gone(id uint32) bool
 	Waits(id uint32) bool
+	Downstream() []uint32
+
+	// The roster changes the barrier holds or has applied
+	Arriving() []event.ParticipantJoinedPayload
+	Departing() []uint32
+	CrossedIn(id uint32) bool
+	RestartWraithWaits()
+	ForgetSuperseded()
+
+	// The barrier: what was crossed past a tick, the newest epoch a peer closed, and
+	// what it drains between ticks
+	BarrierActive() bool
+	PendingAfter(tick uint64) []event.WireBatch
+	PendingStates(tick uint64) []event.WireBatch
+	AuthorityStandsAt(tick uint64) bool
+	NewestPeerEpoch() uint64
+	DrainPeers()
+	DrainOffTick() (landed bool)
+
+	// A session's start, its move to another authority and its end
+	ActivateSession()
+	ReportJoinLag(ticks uint64)
+	FollowThrough(id uint32)
+	ResendUncommitted()
+	LeaveSession()
 }
 
-// links runs fn on the network system under the world lock; a run without one
+// One method short, the system would answer nothing above, and nothing would say so.
+var _ networkSystem = (*system.NetworkSystem)(nil)
+
+// onNetwork runs fn on the network system under the world lock; a run without one
 // has nothing to ask.
-func (m *Membership) links(fn func(relayLinks)) {
-	m.world.RunSafe(func() { m.linksLocked(fn) })
+func (m *Membership) onNetwork(fn func(networkSystem)) {
+	m.world.RunSafe(func() { m.onNetworkLocked(fn) })
 }
 
-// linksLocked is links for a caller that holds the world lock.
-func (m *Membership) linksLocked(fn func(relayLinks)) {
-	for _, sys := range m.world.Systems() {
-		if l, ok := sys.(relayLinks); ok {
-			fn(l)
-			return
-		}
+// onNetworkLocked is onNetwork for a caller that holds the world lock.
+func (m *Membership) onNetworkLocked(fn func(networkSystem)) {
+	if n := engine.SystemOf[networkSystem](m.world); n != nil {
+		fn(n)
 	}
 }
 
@@ -170,45 +190,45 @@ func (m *Membership) linksLocked(fn func(relayLinks)) {
 // nothing that could lose one.
 func (m *Membership) Reaches() bool {
 	reaches := true
-	m.links(func(l relayLinks) { reaches = l.Reaches() })
+	m.onNetwork(func(n networkSystem) { reaches = n.Reaches() })
 	return reaches
 }
 
 func (m *Membership) Carries(id uint32) (carries bool) {
-	m.links(func(l relayLinks) { carries = l.Carries(id) })
+	m.onNetwork(func(n networkSystem) { carries = n.Carries(id) })
 	return carries
 }
 
-func (m *Membership) Carry(id uint32) { m.links(func(l relayLinks) { l.Carry(id) }) }
+func (m *Membership) Carry(id uint32) { m.onNetwork(func(n networkSystem) { n.Carry(id) }) }
 
 // CarriedOn is a survivor's own word of whom it is behind. It is of the run that has its
 // place now, so for a place that waits, or is about to, it names nobody.
 func (m *Membership) CarriedOn(id, on uint32) {
-	m.links(func(l relayLinks) {
-		if !l.Gone(id) {
-			l.CarriedOn(id, on)
+	m.onNetwork(func(n networkSystem) {
+		if !n.Gone(id) {
+			n.CarriedOn(id, on)
 		}
 	})
 }
 
-func (m *Membership) LetGo(id uint32) { m.links(func(l relayLinks) { l.LetGo(id) }) }
+func (m *Membership) LetGo(id uint32) { m.onNetwork(func(n networkSystem) { n.LetGo(id) }) }
 
 func (m *Membership) WayUp(from uint32) (up bool) {
-	m.links(func(l relayLinks) { up = l.WayUp(from) })
+	m.onNetwork(func(n networkSystem) { up = n.WayUp(from) })
 	return up
 }
 
 func (m *Membership) Horizon() (tick uint64) {
-	m.links(func(l relayLinks) { tick = l.Horizon() })
+	m.onNetwork(func(n networkSystem) { tick = n.Horizon() })
 	return tick
 }
 
 // HearAuthority takes what a header of its authority's says of the run and the clock to a
 // run that lost the crossing which said it first, as a drain would have taken that one.
 func (m *Membership) HearAuthority(h snapshot.CaptureHeader) (parted bool) {
-	m.links(func(l relayLinks) {
+	m.onNetwork(func(n networkSystem) {
 		var landed bool
-		landed, parted = l.HearAuthority(h, m.ctx.TimeCtl)
+		landed, parted = n.HearAuthority(h, m.ctx.TimeCtl)
 		m.settleHoldLocked(landed)
 	})
 	return parted
@@ -234,12 +254,7 @@ func (m *Membership) DrainOffTick() {
 	var feed *link.FeedPort
 	m.world.RunSafe(func() {
 		landed := false
-		for _, sys := range m.world.Systems() {
-			if d, ok := sys.(interface{ DrainOffTick() bool }); ok {
-				landed = d.DrainOffTick()
-				break
-			}
-		}
+		m.onNetworkLocked(func(n networkSystem) { landed = n.DrainOffTick() })
 		m.settleHoldLocked(landed)
 		if m.ctx.TimeCtl.Held() && m.world.IsSessionCoordinator() {
 			m.retireRelayedLocked() // no tick of a held session's does (nextDismissal)
@@ -334,7 +349,7 @@ func (m *Membership) participantHeard(id uint32) {
 
 // crossReturnLocked is CrossReturn for a caller that holds the world lock.
 func (m *Membership) crossReturnLocked(id link.PeerID, superseding bool) (back bool) {
-	m.linksLocked(func(l relayLinks) {
+	m.onNetworkLocked(func(n networkSystem) {
 		roster := m.worldRosterLocked()
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
 		m.sessionMu.Lock()
@@ -344,15 +359,15 @@ func (m *Membership) crossReturnLocked(id link.PeerID, superseding bool) (back b
 		if i < 0 || dialed || promised {
 			return
 		}
-		if superseding && !l.Gone(uint32(id)) {
+		if superseding && !n.Gone(uint32(id)) {
 			m.pushDepartureLocked(event.ParticipantDepartedPayload{Participant: uint32(id), Slot: roster[i].Slot}, core.DomainPlayer)
 		}
-		if back = l.Waits(uint32(id)); !back {
+		if back = n.Waits(uint32(id)); !back {
 			return
 		}
 		m.crossArrivalLocked(id, roster[i].Slot)
 		for _, p := range roster {
-			if !superseding && p.Holder == id && m.wentWithLocked(p, roster[i]) && l.Waits(uint32(p.ID)) == p.Away && l.Gone(uint32(p.ID)) == p.Away {
+			if !superseding && p.Holder == id && m.wentWithLocked(p, roster[i]) && n.Waits(uint32(p.ID)) == p.Away && n.Gone(uint32(p.ID)) == p.Away {
 				m.crossArrivalLocked(p.ID, p.Slot)
 			}
 		}
@@ -585,16 +600,9 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 	}
 	// What the lost authority never returned committed goes to its successor,
 	// this instance's own when it is the successor, by the path the record came.
-	m.world.RunSafe(func() {
-		for _, sys := range m.world.Systems() {
-			if r, ok := sys.(interface {
-				FollowThrough(id uint32)
-				ResendUncommitted()
-			}); ok {
-				r.FollowThrough(uint32(via))
-				r.ResendUncommitted()
-			}
-		}
+	m.onNetwork(func(n networkSystem) {
+		n.FollowThrough(uint32(via))
+		n.ResendUncommitted()
 	})
 	if mine {
 		m.corrections.BecomeAuthority(rec)
@@ -614,20 +622,14 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 // participant's cursor and no entry. Caller MUST hold updateMutex.
 func (m *Membership) withArrivingLocked(roster []network.RosterEntry) []network.RosterEntry {
 	out := slices.Clone(roster)
-	for _, sys := range m.world.Systems() {
-		s, ok := sys.(interface {
-			Arriving() []event.ParticipantJoinedPayload
-		})
-		if !ok {
-			continue
-		}
-		for _, p := range s.Arriving() {
+	m.onNetworkLocked(func(n networkSystem) {
+		for _, p := range n.Arriving() {
 			out = slices.DeleteFunc(out, func(e network.RosterEntry) bool { return e.ID == link.PeerID(p.Participant) })
 			out = append(out, network.RosterEntry{ID: link.PeerID(p.Participant), Slot: p.Slot,
 				Holder: link.PeerID(p.Holder), Bot: p.Bot, Key: p.Key,
 				Name: link.PlainLine(p.Name, parameter.ParticipantNameMax)}) // as its cursor will have it
 		}
-	}
+	})
 	return out
 }
 
@@ -752,11 +754,7 @@ func (m *Membership) takeOwnPlaceLocked() {
 	if !m.world.Session().Superseding {
 		return
 	}
-	for _, sys := range m.world.Systems() {
-		if s, ok := sys.(interface{ ForgetSuperseded() }); ok {
-			s.ForgetSuperseded()
-		}
-	}
+	m.onNetworkLocked(networkSystem.ForgetSuperseded)
 	m.world.Supersede(false)
 }
 

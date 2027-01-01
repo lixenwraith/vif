@@ -79,6 +79,22 @@ func (c *crossingSink) Cross(ev event.GameEvent) bool {
 func (c *crossingSink) CrossingApplied(uint64) {}
 func (c *crossingSink) Flush(uint64)           {}
 
+// TestASystemIsFoundWithNoCopyOfTheList: a world's system is found by its type or by
+// what it answers, nil where none does, and the look, which a tick makes several of,
+// allocates nothing.
+func TestASystemIsFoundWithNoCopyOfTheList(t *testing.T) {
+	w := NewWorld()
+	order, push := &orderProbe{w: w}, &pushProbe{w: w}
+	w.AddSystem(order, SystemProfile{})
+	w.AddSystem(push, SystemProfile{})
+	if SystemOf[*pushProbe](w) != push || SystemOf[event.Handler](w) != event.Handler(order) || SystemOf[*resetProbe](w) != nil {
+		t.Fatal("a system was not found by its type, or by the interface the first answers, or one the world lacks was")
+	}
+	if n := testing.AllocsPerRun(50, func() { SystemOf[*pushProbe](w) }); n != 0 {
+		t.Fatalf("%v allocations to find a system", n)
+	}
+}
+
 // pushProbe is a system of a declared profile making one push, from its Update or,
 // once a status message dispatches, from its handler
 type pushProbe struct {

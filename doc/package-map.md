@@ -248,8 +248,11 @@ timer slot's `armTimer` and `timerRunning` aside. Shared mechanics move downward
 into focused packages, or into a file that declares no system and takes the world
 it works on: `blast.go`, `interaction.go`, `speakers.go`, `sweep.go`, `targeting.go`
 and `telemetry.go`, the list `helperFiles` in `internal/system/domain_test.go`
-pins. Systems otherwise communicate through ECS data and events: a species that
-must refuse hits sets a ward status combat reads, rather than calling combat.
+pins. A system that takes more than one file names the others after the one that
+declares it (`<file>_<part>.go`), by which the suite there credits them
+(`systemFiles`). Systems otherwise communicate through ECS data and events: a
+species that must refuse hits sets a ward status combat reads, rather than calling
+combat.
 
 ## 3. Presentation and interaction topology
 

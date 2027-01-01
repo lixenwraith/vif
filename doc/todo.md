@@ -46,19 +46,6 @@ refile it at its real priority under its area, or delete it.
 `max = 4` to the round's `DivideVar` and drop the stray's `max = 7`, which no longer
 takes effect; or, if the climb is meant, say so in both.
 
-### Keep a bot's `help` and Normal-mode `escape` out of the overlays
-
-- Priority: P2, to review
-- Status: open to contribution
-- Affected files: `internal/bot/mind.go`, `internal/mode/router.go`, `doc/bots.md`
-
-`intentFor` (`mind.go:584`) admits `help` and `escape`, which in Normal opens the
-menu (`router.go:498`), against `doc/bots.md#actions`. Either one leaves the bot in
-an overlay that pauses a solo run and drops all its pointer play (`router.go:247`).
-Refuse `IntentHelp` there and add it to the doc's list. Spare a bot's Escape in
-Normal the way macro playback's is spared (`router.go:302`, keyed on
-`World.Session().Bot`): refusing `escape` would strand a bot in Insert.
-
 ### Color a refusal on the native menus' status line
 
 - Priority: P2, to review
@@ -2085,9 +2072,9 @@ its late counts to a bound.
 - Priority: P3
 - Status: on hold, until a pause between waves of netcode work
 - Affected files: `internal/system/network.go`, `pkg/network`, `internal/event`
-  (the wire batch), `internal/system/domain_test.go`
+  (the wire batch)
 
-`NetworkSystem` is one file of about 4,000 lines: the roster and departures,
+`NetworkSystem` is one file of about 5,000 lines: the roster and departures,
 crossings and the barrier, the relay tree, the lead and pacing, owner syncs, the
 replay suffix and the snapshot's adoption, and telemetry. The netcode is meant to
 plug into other projects, so the first step moves every part that is not this
@@ -2101,11 +2088,10 @@ and a small interface where it reads the world, the log or the status registry.
 What stays is the game's: a cursor's owner syncs (`readCursorState`, D-13), the
 actor a crossing may name (`actsAsOwn`), the status cells and the ECS hooks.
 
-Then what stays splits by concern, as pure moves. The domain suite credits a file
-to the system whose `Name` it declares (`declaredName`), so it must first credit a
-file by its methods' receiver, or each new file is an unchecked helper that
-`TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
-the file, so they wait for a pause between waves of netcode work.
+Then what stays splits by concern, as pure moves, each part in a file named after
+the system's (`network_<part>.go`), by which the domain suite credits it
+(`systemFiles`). Both steps conflict with every open branch on the file, so they
+wait for a pause between waves of netcode work.
 
 ## Session membership
 
@@ -3124,7 +3110,7 @@ over the tempo. The candidates not taken, each a few lines there:
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/system/interaction.go`, `internal/engine/store.go`,
-  `internal/engine/world.go`, `internal/event/queue.go`
+  `internal/event/queue.go`
 - Guide: [Position §5](position-package.md#5-costs)
 
 A td tick with sixteen cursors on its 500×250 map (`TestTickProfileTD16`, sixteen
@@ -3139,6 +3125,5 @@ share is measured and none of its code changed:
 - The route graph (`RouteSolver.Compute`), 12%, and the maze a reset lays again
   (`executeBatchSpawn`), 15%. A reset's tick takes about 20 ms, 15 of them the wall
   system's event.
-- Three allocations every tick: a `Stamp` in `EventQueue.BeginTick`, one in
-  `NextBoundary`, and the system list the membership's off-tick drain copies
-  (`World.Systems`).
+- Two allocations every tick: a `Stamp` in `EventQueue.BeginTick` and one in
+  `NextBoundary`.

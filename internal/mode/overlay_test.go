@@ -963,6 +963,26 @@ func TestEscapeInNormalOpensTheMenuAndAHoldOutlastsIt(t *testing.T) {
 	}
 }
 
+// TestABotsEscapeOnlyLeavesAMode: Escape in a run its bot plays leaves Insert and, in
+// Normal, opens no menu, which the run's viewer opens by the menu's own intent.
+func TestABotsEscapeOnlyLeavesAMode(t *testing.T) {
+	w := engine.NewWorld()
+	w.DriveByBot()
+	ctx := engine.NewGameContext(w, 80, 24)
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
+	r.Handle(&input.Intent{Type: input.IntentModeSwitch, ModeTarget: input.ModeTargetInsert, Count: 1})
+	inserting := ctx.IsInsertMode()
+	for range 2 {
+		r.Handle(&input.Intent{Type: input.IntentEscape, Count: 1})
+	}
+	if !inserting || !ctx.IsNormalMode() || ctx.IsOverlayActive() {
+		t.Fatalf("a bot's Escapes from Insert (%v) left mode %v, an overlay open %v", inserting, ctx.GetMode(), ctx.IsOverlayActive())
+	}
+	if r.Handle(&input.Intent{Type: input.IntentConfigMenu, Count: 1}); configMenu(ctx) == nil {
+		t.Fatal("the menu is closed to a bot's viewer")
+	}
+}
+
 func TestConfigMenuKeyCanBeRemapped(t *testing.T) {
 	custom, err := input.LoadKeyConfig([]byte("[normal_keys]\nctrl_g = \"none\"\nf2 = \"config_menu\"\n"))
 	if err != nil {

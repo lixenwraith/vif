@@ -13,7 +13,7 @@ import (
 // rewinding, so the viewer's preference and the conductor's state go with it; the
 // gates the copy replayed then decide what sounds.
 func HandOverAudio(to, from *engine.World) {
-	ta, fa := systemOf[*AudioSystem](to), systemOf[*AudioSystem](from)
+	ta, fa := engine.SystemOf[*AudioSystem](to), engine.SystemOf[*AudioSystem](from)
 	if ta == nil || fa == nil {
 		return
 	}
@@ -21,20 +21,9 @@ func HandOverAudio(to, from *engine.World) {
 	if !ok {
 		return
 	}
-	if tm, fm := systemOf[*MusicSystem](to), systemOf[*MusicSystem](from); tm != nil && fm != nil {
+	if tm, fm := engine.SystemOf[*MusicSystem](to), engine.SystemOf[*MusicSystem](from); tm != nil && fm != nil {
 		tm.takeOver(fm, m&parameter.AudioChanMusic != 0)
 	}
-}
-
-// systemOf finds a world's system of type T, nil when it has none.
-func systemOf[T engine.System](w *engine.World) T {
-	var none T
-	for _, s := range w.Systems() {
-		if t, ok := s.(T); ok {
-			return t
-		}
-	}
-	return none
 }
 
 // publishAudioMask writes what the device sounds to the status registry. Audio and
