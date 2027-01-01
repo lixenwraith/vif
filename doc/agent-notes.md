@@ -338,6 +338,10 @@ Tests · Locks · Docs · Git and branches.
   the state the step needs (`Session().SeatsOnly`, the run past the tick its world
   was installed at), and rerun the package under `-race` after any change to what
   an App costs.
+- A test that holds one run's count of stepped time (`rewind`) to another's fails when
+  the machine is slow under one of them alone: run it in a `testing/synctest` bubble. A
+  delay in every step moves both counts and hides it; one under a random half of the runs
+  shows it, by `syscall.Nanosleep`, as the bubble's `time.Sleep` takes no real time.
 - A fuzz target's seeds pass whether or not they reach what they were written for, as
   a script that leaves out an opening frame ends at the first read: print how each
   one's run ends before trusting a corpus. A `-fuzz` run that shows `0/sec` past its

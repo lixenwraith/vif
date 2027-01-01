@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/engine"
@@ -3977,6 +3978,11 @@ func TestAGuestJudgesItsRelayByThatOnesOwnTick(t *testing.T) {
 // told nothing yet stands on, since nobody answers it until its arrival applies.
 func TestAStandAfterARecordEnds(t *testing.T) {
 	t.Parallel()
+	// On the wall, a slow stretch under one of the runs compared would end it a step early
+	synctest.Test(t, aStandAfterARecordEnds)
+}
+
+func aStandAfterARecordEnds(t *testing.T) {
 	const next, relay, step = 2, 4, parameter.NetworkRejoinPassInterval / 2
 	joined := false
 	closes := func(relay link.PeerID, each func(r *run, far *linkpace.Metrics, in time.Duration)) time.Duration {
