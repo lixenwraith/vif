@@ -56,7 +56,7 @@ func takingOver() paths.Play {
 func hostMigrating(t *testing.T, a *App) {
 	t.Helper()
 	var err error
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "") })
+	a.World().RunSafe(func() { err = a.session().BeginHosting("127.0.0.1:0", AuthorityMigrate, "") })
 	if err != nil {
 		t.Fatalf("begin hosting: %v", err)
 	}
@@ -84,7 +84,7 @@ func portOf(t *testing.T, a *App) *link.SocketPort {
 // tell it: :host, which nothing opens while one is, says so first.
 func dialing(a *App) (busy bool) {
 	a.World().RunSafe(func() {
-		err := a.ctx.SessionCtl.HostError()
+		err := a.session().HostError()
 		busy = err != nil && strings.Contains(err.Error(), "being dialed")
 	})
 	return busy

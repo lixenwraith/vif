@@ -15,7 +15,6 @@ import (
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -574,7 +573,7 @@ func TestAPressIntoAGameItsSessionReplacedJoinsTheNewOne(t *testing.T) {
 	guest, screen := waitingJoiner(t, host.HostAddr(), "default")
 	// The session's next game, crossing at the playout lead while this run waits.
 	was := host.JoinAnchor().Anchor.Session
-	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
+	host.World().RunSafe(func() { host.router.Execute("n") })
 	waitUntil(t, func() bool { return host.JoinAnchor().Anchor.Session != was }, "the host's next game")
 
 	screen.events <- press
@@ -605,7 +604,7 @@ func TestAPlaceAPressNamedIsAskedForInTheNextGame(t *testing.T) {
 	left := leavePlaces(t, host, seed, user, 2)
 	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
 	was := host.JoinAnchor().Anchor.Session
-	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
+	host.World().RunSafe(func() { host.router.Execute("n") })
 	waitUntil(t, func() bool { return host.JoinAnchor().Anchor.Session != was }, "the host's next game")
 	next, err := pressGate(waiting, screen, rune(fmt.Sprintf("%x", left[1].slot)[0])).answer(t)
 	if err != nil || next == nil {
@@ -646,7 +645,7 @@ func TestANewGameLandingInAGateJoinsTheNewOne(t *testing.T) {
 	t.Cleanup(leave)
 
 	was := host.JoinAnchor().Anchor.Session
-	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
+	host.World().RunSafe(func() { host.router.Execute("n") })
 	host.Tick(10)
 	if host.JoinAnchor().Anchor.Session == was {
 		t.Fatal("the host started no new game")
@@ -698,7 +697,7 @@ func TestARelayRefusesAGateItsSessionsNewGameOutran(t *testing.T) {
 	waitForCursors(t, host, 3)
 	waitListening(t, relayAddr)
 	pending, offered := dialSession(t, relayAddr)
-	host.World().RunSafe(func() { mode.ExecuteCommand(host.Context(), "n") })
+	host.World().RunSafe(func() { host.router.Execute("n") })
 	waitUntil(t, func() bool { return relay.JoinAnchor().Anchor.Session != offered.Anchor.Anchor.Session }, "the relay's next game")
 	if err := pending.Complete(nil, network.JoinerReport{Width: 120, Height: 40, Identity: offered.Identity}); err != nil {
 		t.Fatalf("the joiner's reply: %v", err)
@@ -815,7 +814,7 @@ func TestAJoinerLandsInAGameWaitingForItsHostsStart(t *testing.T) {
 		t.Fatalf("begin hosting: %v", err)
 	}
 	host.Context().WaitStart.Store(true)
-	mode.ExecuteCommand(host.Context(), "n")
+	host.router.Execute("n")
 	host.Settle()
 	for range parameter.NetworkBarrierMaxDelayTicks + 4 {
 		host.Tick(1) // a session's new game crosses at the playout lead

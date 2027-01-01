@@ -285,7 +285,6 @@ func (a *App) init() error {
 	if err := a.initScheduler(); err != nil {
 		return err
 	}
-	a.ctx.SessionCtl = sessionControl{a.membership.Control(), a}
 
 	a.log.Info("app", "msg", "init completed",
 		"width", a.ctx.Width,
@@ -610,7 +609,7 @@ func (a *App) initInput() error {
 	if err := a.loadKeymap(); err != nil {
 		return err
 	}
-	a.router = mode.NewRouter(a.ctx, a.inputMachine)
+	a.router = mode.NewRouter(a.ctx, a.inputMachine, a.session())
 	if a.cfg.Mode.OwnsInput() {
 		a.router.SetMouseModeApplier(a.applyMouseMode)
 		a.router.SetKeyReportApplier(a.keyReportApplier())

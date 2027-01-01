@@ -5,7 +5,7 @@ import "github.com/lixenwraith/vif/internal/input"
 // topics is the documentation source of truth. Key columns come from the live
 // key table wherever an action owns them; literals cover input the table does
 // not describe — counts, prefixed sequences, pointer buttons and commands.
-// Command entries mirror the ExecuteCommand switch in internal/mode/commands.go.
+// Command entries mirror the switch of Router.Execute in internal/mode/commands.go.
 var topics = []topicDef{
 	{
 		Key: "general", Title: "GENERAL",

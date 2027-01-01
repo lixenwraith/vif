@@ -20,7 +20,6 @@ import (
 	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -574,7 +573,7 @@ func ex(a *App, line string) string {
 	a.World().RunSafe(func() {
 		was := a.cfg.Mode
 		a.cfg.Mode = ModePlay
-		mode.ExecuteCommand(a.Context(), line)
+		a.router.Execute(line)
 		a.cfg.Mode = was
 	})
 	return a.Context().GetStatusMessage()
@@ -654,7 +653,7 @@ func TestADoorTakesThePassphraseSetForIt(t *testing.T) {
 		tickUntilCursor(t, a)
 		stop := tickInBackground(a)
 		t.Cleanup(func() { stop(); a.Close() })
-		a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("default") })
+		a.World().RunSafe(func() { err = a.session().AddBot("default") })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -748,7 +747,7 @@ func TestPassphraseOffOpensTheDoorsAPhraseGated(t *testing.T) {
 			if phrase, _ := a.membership.Passphrase(); phrase != "" {
 				t.Fatalf("%s: after :%s the run shows its dials' doors %q", came, line, phrase)
 			}
-			waitForSeats(t, a, len(a.ctx.SessionCtl.Bots())) // a bot's join reads the mode askLeave sets
+			waitForSeats(t, a, len(a.session().Bots())) // a bot's join reads the mode askLeave sets
 			leaveAs(t, a)
 		}
 	}
@@ -801,7 +800,7 @@ func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
 	a.World().RunSafe(func() { // the one hold a door cannot open in
 		a.cfg.Mode = ModePlay
 		say := func(line string) string {
-			mode.ExecuteCommand(a.Context(), line)
+			a.router.Execute(line)
 			return a.Context().GetStatusMessage()
 		}
 		if got := say("host " + at + " passphrase " + doorPhrase); got != "Opening this run's doors..." || a.HostAddr() != "" {
@@ -815,7 +814,7 @@ func TestAGatedDoorOpensOnceItsCredentialStands(t *testing.T) {
 				t.Errorf(":%s before the door opened reads %q; want it refused", line, got)
 			}
 		}
-		if err := a.ctx.SessionCtl.SetPassphrase(otherPhrase); err == nil {
+		if err := a.session().SetPassphrase(otherPhrase); err == nil {
 			t.Error("a passphrase was set while the door of another was on its way")
 		}
 		a.cfg.Mode = ModeHeadless

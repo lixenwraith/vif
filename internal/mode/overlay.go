@@ -213,7 +213,7 @@ func (r *Router) endOverlayFilter() {
 func (r *Router) setOverlayFilter(query string) {
 	r.ctx.SetOverlayFilter(query)
 	if m := configMenu(r.ctx); m != nil {
-		showConfigMenu(r.ctx, m.Page)
+		r.showConfigMenu(m.Page)
 		return
 	}
 	r.ctx.PushLocalOrigin(event.EventMetaTelemetryRequest, nil, event.OriginDevice)

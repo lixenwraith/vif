@@ -16,7 +16,7 @@ func TestSearchBackspaceDeletesARune(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	for _, ch := range "/aé" {
 		press(machine, r, terminal.KeyRune, ch)
 	}
@@ -40,7 +40,7 @@ func TestTheLineEditsAtItsCursor(t *testing.T) {
 		w.Resources.Player.Entity = w.CreateEntity(core.DomainPlayer)
 		w.Positions.SetPosition(w.Resources.Player.Entity, component.PositionComponent{X: 3, Y: 0})
 		machine := input.NewMachine()
-		r := NewRouter(ctx, machine)
+		r := NewRouter(ctx, machine, &menuSession{})
 		for _, ch := range string(open) + "abcé" {
 			press(machine, r, terminal.KeyRune, ch)
 		}

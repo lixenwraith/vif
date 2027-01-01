@@ -16,7 +16,6 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
@@ -54,7 +53,7 @@ func intentMarkerShow(op input.MotionOp) *input.Intent {
 }
 
 // intentCommandBody types cmd into command mode and executes it. The leading colon
-// is the mode switch, not part of the text ExecuteCommand parses.
+// is the mode switch, not part of the text Router.Execute parses.
 func intentCommandBody(cmd string) []*input.Intent {
 	out := make([]*input.Intent, 0, len(cmd)+1)
 	for _, c := range cmd {
@@ -613,7 +612,7 @@ func TestAJoinIntoAHeldSessionReplaysHeld(t *testing.T) {
 		t.Fatalf("begin hosting: %v", err)
 	}
 	say := func(cmd string) {
-		mode.ExecuteCommand(host.Context(), cmd)
+		host.router.Execute(cmd)
 		host.Settle()
 	}
 	say("pause")
@@ -984,7 +983,7 @@ func TestAJournalReplaysAcrossALeave(t *testing.T) {
 			leaver, bots := host, 0
 			if side != "guest" {
 				var err error
-				host.World().RunSafe(func() { err = host.ctx.SessionCtl.AddBot("default") })
+				host.World().RunSafe(func() { err = host.session().AddBot("default") })
 				if err != nil {
 					t.Fatalf("bot: %v", err)
 				}
@@ -1195,7 +1194,7 @@ func TestARunThatTookItsPlaceBackHeldReplaysAsItRan(t *testing.T) {
 			}
 			play(5)
 			held := back.Position().Tick
-			mode.ExecuteCommand(h.host.Context(), "pause off")
+			h.host.router.Execute("pause off")
 			h.host.Settle()
 			if ahead > 0 {
 				// The host alone, then its world before the run's next tick: the arrival is
@@ -1364,7 +1363,7 @@ func TestAReplayStandsWhereTheRunsWriteLeftIt(t *testing.T) {
 	var hosted, opened left
 	unsettled()
 	a.World().RunSafe(func() {
-		if err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", ""); err == nil {
+		if err = a.session().BeginHosting("127.0.0.1:0", "", ""); err == nil {
 			hosted = left{a.Position(), a.barrierLocked()}
 		}
 	})
@@ -1456,8 +1455,8 @@ func TestAReplayShowsNoInputTheRunPausedFor(t *testing.T) {
 	a.ctx.SetOverlaySelection("developer/#Recording/journal")
 	inject(t, a, &input.Intent{Type: input.IntentOverlayScroll, Motion: input.MotionRight, Count: 1})
 	a.scribe.ServeJournal()
-	if a.scribe.Recorder() == nil || a.ctx.SessionCtl.Journaling() {
-		t.Fatalf("with the menu up after its stop, journal open %v, reported %v", a.scribe.Recorder() != nil, a.ctx.SessionCtl.Journaling())
+	if a.scribe.Recorder() == nil || a.session().Journaling() {
+		t.Fatalf("with the menu up after its stop, journal open %v, reported %v", a.scribe.Recorder() != nil, a.session().Journaling())
 	}
 	// Back to the menu's pages, then out of it
 	inject(t, a, &input.Intent{Type: input.IntentOverlayClose, Count: 1}, &input.Intent{Type: input.IntentOverlayClose, Count: 1})
@@ -1621,7 +1620,7 @@ func TestAStoppedJournalEndsWhereTheRunStands(t *testing.T) {
 	if n := len(rec.Records()) - before; n != 0 {
 		t.Fatalf("%d records after the stop", n)
 	}
-	if emitted, _ := a.JournalStats(); emitted != 0 || a.ctx.SessionCtl.Journaling() {
+	if emitted, _ := a.JournalStats(); emitted != 0 || a.session().Journaling() {
 		t.Fatal("a stopped journal is still reported")
 	}
 	a.World().RunSafe(func() { stopErr = a.scribe.StopJournalLocked(-1) })

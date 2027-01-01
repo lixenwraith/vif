@@ -63,6 +63,7 @@ type heldInput struct {
 // Authoritative owner of game mode state
 type Router struct {
 	ctx        *engine.GameContext
+	session    Session
 	machine    *input.Machine
 	configForm *configForm
 	// formDone is the row of a form whose submit succeeded and left the menu open,
@@ -156,9 +157,10 @@ type Router struct {
 }
 
 // NewRouter creates a router with LUTs initialized
-func NewRouter(ctx *engine.GameContext, machine *input.Machine) *Router {
+func NewRouter(ctx *engine.GameContext, machine *input.Machine, session Session) *Router {
 	r := &Router{
 		ctx:           ctx,
+		session:       session,
 		machine:       machine,
 		macro:         NewMacroManager(),
 		cmdHistBrowse: -1,
@@ -1253,7 +1255,7 @@ func (r *Router) handleTextConfirm() bool {
 
 		var result CommandResult
 		r.ctx.WithOrigin(event.OriginCommand, func() {
-			result = ExecuteCommand(r.ctx, commandText)
+			result = r.Execute(commandText)
 		})
 
 		r.setLine("")

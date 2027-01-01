@@ -21,7 +21,6 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -317,7 +316,7 @@ func TestAViewerIsNobodyInItsSession(t *testing.T) {
 	}
 
 	inject(t, viewer, intentMotion(input.MotionRight, 3), &input.Intent{Type: input.IntentFireMain, Count: 1})
-	mode.ExecuteCommand(viewer.Context(), "pause")
+	viewer.router.Execute("pause")
 	viewer.Settle()
 	if got := viewer.Context().GetStatusMessage(); got != "Unavailable while spectating: :pause" {
 		t.Fatalf("a viewer's :pause was told %q", got)
@@ -341,7 +340,7 @@ func TestAViewerFollowsANewGame(t *testing.T) {
 	applied := tel.Applied.Load()
 	host.Context().WaitStart.Store(true)
 	run := host.Position().Run
-	mode.ExecuteCommand(host.Context(), "n")
+	host.router.Execute("n")
 	host.Settle()
 	play(parameter.NetworkBarrierMaxDelayTicks+4, guest, host)
 	if at := host.Position(); at.Run != run+1 || !host.Context().TimeCtl.Holds(engine.HoldStart) {
@@ -378,7 +377,7 @@ func TestAViewerFollowsANewGame(t *testing.T) {
 func TestAHoldReachesAViewer(t *testing.T) {
 	t.Parallel()
 	host, guest, first := watchedSession(t)
-	mode.ExecuteCommand(host.Context(), "pause")
+	host.router.Execute("pause")
 	host.Settle()
 	play(parameter.NetworkBarrierMaxDelayTicks+2, guest, host)
 	if !host.Context().TimeCtl.Held() {
@@ -395,7 +394,7 @@ func TestAHoldReachesAViewer(t *testing.T) {
 			t.Fatalf("viewer %d was told %q", i+1, got)
 		}
 	}
-	mode.ExecuteCommand(host.Context(), "pause off")
+	host.router.Execute("pause off")
 	host.Settle()
 	play(2*parameter.FeedRecordTicks, guest, host)
 	for i, v := range viewers {

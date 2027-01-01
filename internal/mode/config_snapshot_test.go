@@ -24,9 +24,8 @@ func nativeMenu(tb testing.TB) (*engine.GameContext, *Router, *awaySession) {
 	ctx := engine.NewGameContext(w, 80, 24)
 	session := &awaySession{menuSession: menuSession{bots: []engine.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}, {ID: 12, Slot: 5, Graph: "default", Stopping: true}}},
 		participants: []engine.SessionParticipant{{Entity: 7, Slot: 1}, {Entity: 8, Slot: 4, Holder: 1, Bot: true}, {Entity: 9, Slot: 6, Away: true}}}
-	ctx.SessionCtl = session
-	r := NewRouter(ctx, input.NewMachine())
-	ExecuteCommand(ctx, "g")
+	r := NewRouter(ctx, input.NewMachine(), session)
+	r.Execute("g")
 	return ctx, r, session
 }
 
@@ -79,7 +78,7 @@ func TestAHostsOpReachesTheStateAKeyDoes(t *testing.T) {
 	if ctx.MouseFreeMode.Load() || ctx.GetStatusMessage() != "marker" {
 		t.Fatalf("a set to the value shown, to a word the node lacks, or a step on a toggle acted: follow mouse %v, status %q", ctx.MouseFreeMode.Load(), ctx.GetStatusMessage())
 	}
-	showConfigMenu(ctx, "settings")
+	r.showConfigMenu("settings")
 	ctx.SetOverlaySelection("settings/#Controls/free")
 	r.changeConfigMenu(1, false)
 	if !ctx.MouseFreeMode.Load() {
@@ -148,7 +147,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		"binaural 7-27":             {Slowest: 7, Fastest: 27},
 		"binaural dynamic 10-10Hz":  {Mode: parameter.BinauralDynamic, Slowest: 10, Fastest: 10},
 	} {
-		if ExecuteCommand(ctx, line); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
+		if r.Execute(line); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
 			t.Errorf(":%s did not ask for %+v", line, want)
 		}
 	}
@@ -159,7 +158,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 	for _, line := range []string{"binaural", "binaural loud", "binaural fixed focus dynamic", "binaural 101%", "binaural 40% 50%", "binaural e3 e4",
 		"binaural " + parameter.NoteName(parameter.BinauralPitchHighest+1), "binaural h3", "binaural 27-7", "binaural 0-27", "binaural 7-27 8-20",
 		"binaural 7-" + strconv.Itoa(parameter.BinauralBeatMost+1)} {
-		if ExecuteCommand(ctx, line); asked() != nil {
+		if r.Execute(line); asked() != nil {
 			t.Errorf(":%s changed the beat", line)
 		}
 	}
@@ -175,7 +174,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 			t.Errorf("with no beat the %s row is live: %+v", key, row)
 		}
 	}
-	row, _ := configNodeFor(ctx, "settings/#Audio/binaural_volume")
+	row, _ := r.configNodeFor("settings/#Audio/binaural_volume")
 	if row.change(ctx, 1); volume.Value != "0%" || *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != (event.MusicBinauralPayload{Volume: parameter.VolumeStep}) {
 		t.Errorf("the volume row reads %q, and a step up from it did not ask for %d%%", volume.Value, parameter.VolumeStep)
 	}
@@ -186,7 +185,7 @@ func TestTheBinauralBeatIsAskedAsTheMuteIs(t *testing.T) {
 		"binaural_slowest": {Slowest: 1, Fastest: 1},
 		"binaural_fastest": {Slowest: 1, Fastest: 1},
 	} {
-		row, _ = configNodeFor(ctx, "settings/#Audio/"+key)
+		row, _ = r.configNodeFor("settings/#Audio/" + key)
 		if row.change(ctx, 1); *cmp.Or(asked(), &event.MusicBinauralPayload{Mode: 255}) != want {
 			t.Errorf("a step up the %s row did not ask for %+v", key, want)
 		}
@@ -305,12 +304,11 @@ func TestCloseResumesAGameTheMenuPaused(t *testing.T) {
 func TestTheSnapshotChangesOnlyWithTheMenu(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	if r.MenuSnapshot() != nil {
 		t.Fatal("a closed menu has a snapshot")
 	}
-	ExecuteCommand(ctx, "g")
+	r.Execute("g")
 	a, b := r.MenuSnapshot(), r.MenuSnapshot()
 	if a == nil || string(a) != string(b) {
 		t.Fatalf("two frames of one menu differ:\n%s\n%s", a, b)
@@ -388,8 +386,8 @@ func BenchmarkMenuSnapshot(b *testing.B) {
 // BenchmarkRefreshConfigMenu is the tui menu's refresh of its Multiplayer page every
 // frame, which the snapshot's build replaces on a host that draws its own menu.
 func BenchmarkRefreshConfigMenu(b *testing.B) {
-	ctx, r, _ := nativeMenu(b)
-	showConfigMenu(ctx, "multiplayer")
+	_, r, _ := nativeMenu(b)
+	r.showConfigMenu("multiplayer")
 	for b.Loop() {
 		r.RefreshConfigMenu()
 	}

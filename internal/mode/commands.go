@@ -46,9 +46,10 @@ var commandNames = []string{
 // CommandNames returns the recognized command names and aliases
 func CommandNames() []string { return commandNames }
 
-// ExecuteCommand parses and executes a command string
+// Execute parses and executes a command string
 // Returns CommandResult indicating whether game should continue and pause state
-func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
+func (r *Router) Execute(command string) CommandResult {
+	ctx := r.ctx
 	command = strings.TrimSpace(command)
 	if command == "" {
 		return CommandResult{Continue: true}
@@ -76,7 +77,7 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 	// Execute based on command
 	switch cmd {
 	case "menu", "g", "config":
-		return handleConfigCommand(ctx, args)
+		return r.handleConfigCommand(args)
 	case "flow":
 		return handleFlowCommand(ctx, args)
 	case "graph":
@@ -90,9 +91,9 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 	case "p", "pause":
 		return handlePauseCommand(ctx, args)
 	case "new", "n":
-		return handleNewCommand(ctx, args, false)
+		return handleNewCommand(ctx, r.session, args, false)
 	case "new!", "n!":
-		return handleNewCommand(ctx, args, true)
+		return handleNewCommand(ctx, r.session, args, true)
 	case "f", "free":
 		return handleFreeCommand(ctx, args)
 	case "a", "auto":
@@ -152,33 +153,33 @@ func ExecuteCommand(ctx *engine.GameContext, command string) CommandResult {
 	case "dust":
 		return handleDustCommand(ctx)
 	case "host":
-		return handleHostCommand(ctx, args)
+		return handleHostCommand(ctx, r.session, args)
 	case "join":
-		return handleJoinCommand(ctx, args)
+		return handleJoinCommand(ctx, r.session, args)
 	case "spectate":
-		return handleSpectateCommand(ctx, args)
+		return handleSpectateCommand(ctx, r.session, args)
 	case "leave":
-		return handleLeaveCommand(ctx, args)
+		return handleLeaveCommand(ctx, r.session, args)
 	case "identity":
-		return handleIdentityCommand(ctx, args)
+		return handleIdentityCommand(ctx, r.session, args)
 	case "relay":
 		return handleRelayCommand(ctx, args)
 	case "takeover":
 		return handleTakeoverCommand(ctx, args)
 	case "lan":
-		return handleLanCommand(ctx, args)
+		return handleLanCommand(ctx, r.session, args)
 	case "domain":
 		return handleDomainCommand(ctx, args)
 	case "session":
-		return handleSessionCommand(ctx)
+		return handleSessionCommand(ctx, r.session)
 	case "register", "login", "logout":
-		return handleAccountCommand(ctx, cmd, args)
+		return handleAccountCommand(ctx, r.session, cmd, args)
 	case "journal":
-		return handleJournalCommand(ctx, args)
+		return handleJournalCommand(ctx, r.session, args)
 	case "bot":
-		return handleBotCommand(ctx, args)
+		return handleBotCommand(ctx, r.session, args)
 	case "player":
-		return handlePlayerCommand(ctx, args)
+		return handlePlayerCommand(ctx, r.session, args)
 	default:
 		setCommandError(ctx, fmt.Sprintf("Unknown command: %s", cmd))
 		return CommandResult{Continue: true}
@@ -451,10 +452,6 @@ func echoed(command string) string {
 	return strings.Join(parts, " ")
 }
 
-// sessionsUnavailable refuses a session, scenario or journal command in a run
-// built without the controller, as a test harness is
-const sessionsUnavailable = "Session controls unavailable in this run"
-
 // unavailable is why a feature this platform or build lacks is refused, the one
 // phrase its menu row and its command both show: a browser has no files to write,
 // and a build may leave a part out
@@ -481,27 +478,24 @@ func handleQuitCommand(ctx *engine.GameContext) CommandResult {
 // event; purge also clears operator session state. Named, it restarts the run on
 // that scenario, because a scenario's regions are what register the metric set the
 // run froze. Purge says nothing on that path: what comes back is a fresh run.
-func handleNewCommand(ctx *engine.GameContext, args []string, purge bool) CommandResult {
+func handleNewCommand(ctx *engine.GameContext, s scenarios, args []string, purge bool) CommandResult {
 	if len(args) > 1 {
 		setCommandError(ctx, "Usage: :n [scenario]")
 		return CommandResult{Continue: true}
 	}
 	if len(args) == 1 {
-		return changeScenario(ctx, args[0])
+		return changeScenario(ctx, s, args[0])
 	}
-	if !resetGame(ctx, purge) {
-		return CommandResult{Continue: true}
-	}
+	resetGame(ctx, purge)
 	return CommandResult{Continue: true}
 }
 
 // resetGame requests a new game on the run as it stands, crossing it in a live
-// session so every participant resets from one artifact. False means the request
-// was refused and the caller has already been told why.
-func resetGame(ctx *engine.GameContext, purge bool) bool {
+// session so every participant resets from one artifact, or says why it is refused.
+func resetGame(ctx *engine.GameContext, purge bool) {
 	if ctx.World.LiveSession() && !ctx.World.IsSessionCoordinator() {
 		setCommandError(ctx, "Only the host can reset a live session")
-		return false
+		return
 	}
 	// A reset crossed in a held session would wait for a tick nobody reaches, so the
 	// hold ends first; a new game that waits holds again as it starts
@@ -515,7 +509,6 @@ func resetGame(ctx *engine.GameContext, purge bool) bool {
 		ctx.PushEvent(event.EventGameResetRequest, reset)
 	}
 	ctx.MacroClearFlag.Store(true) // Signal macro reset
-	return true
 }
 
 // handlePauseCommand starts, ends or toggles a hold: the pause only another :pause
@@ -577,10 +570,10 @@ func pauseRefusedFor(ctx *engine.GameContext, held bool) string {
 }
 
 // changeScenario asks the runtime to rebuild this run on another scenario. The
-// controller validates before it latches, so a name that does not resolve is
+// session validates before it latches, so a name that does not resolve is
 // reported here with the game still running.
-func changeScenario(ctx *engine.GameContext, name string) CommandResult {
-	if err := startScenario(ctx, name); err != nil {
+func changeScenario(ctx *engine.GameContext, s scenarios, name string) CommandResult {
+	if err := startScenario(ctx, s, name); err != nil {
 		setCommandError(ctx, sentence(err))
 	}
 	return CommandResult{Continue: true}
@@ -588,11 +581,8 @@ func changeScenario(ctx *engine.GameContext, name string) CommandResult {
 
 // startScenario is changeScenario's work, the error unreported: the menu's text box
 // keeps it beside the name typed
-func startScenario(ctx *engine.GameContext, name string) error {
-	if ctx.SessionCtl == nil {
-		return errors.New(sessionsUnavailable)
-	}
-	changed, err := ctx.SessionCtl.ChangeScenario(name)
+func startScenario(ctx *engine.GameContext, s scenarios, name string) error {
+	changed, err := s.ChangeScenario(name)
 	if err != nil {
 		return err
 	}
@@ -1333,11 +1323,7 @@ func handleHelpCommand(ctx *engine.GameContext) CommandResult {
 }
 
 // Opening a session uses its own admission check, before the live-session guard applies.
-func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return CommandResult{Continue: true}
-	}
+func handleHostCommand(ctx *engine.GameContext, s hosting, args []string) CommandResult {
 	const usage = "Usage: :host <doors> [host|migrate] [public|private] [passphrase [<phrase>|off]]  (e.g. :host :7777 migrate, :host :7777,wss://:7778 passphrase, :host vifs://lixen.com:7777 public)"
 	if len(args) < 1 || len(args) > 5 {
 		setCommandError(ctx, usage)
@@ -1360,16 +1346,16 @@ func handleHostCommand(ctx *engine.GameContext, args []string) CommandResult {
 			phrase = rest[1]
 		}
 		// A :host this run refuses sets no phrase: its doors keep the one they took.
-		err := ctx.SessionCtl.HostError()
+		err := s.HostError()
 		if err == nil {
-			err = ctx.SessionCtl.SetPassphrase(phrase)
+			err = s.SetPassphrase(phrase)
 		}
 		if err != nil {
 			setCommandError(ctx, sentence(err))
 			return CommandResult{Continue: true}
 		}
 	}
-	if err := ctx.SessionCtl.BeginHosting(args[0], authority, listing); err != nil {
+	if err := s.BeginHosting(args[0], authority, listing); err != nil {
 		setCommandError(ctx, sentence(err))
 	}
 	return CommandResult{Continue: true}
@@ -1409,17 +1395,15 @@ var takeoverUnavailable = lacking(paths.ExternalFiles(), "Taking over as host")
 // handleLanCommand sets whether this run announces the games it hosts to its local
 // network, and with no argument reports the games found there.
 // Usage: :lan [on|off]
-func handleLanCommand(ctx *engine.GameContext, args []string) CommandResult {
+func handleLanCommand(ctx *engine.GameContext, s neighbors, args []string) CommandResult {
 	switch reason := lanUnavailable(ctx); {
 	case reason != "":
 		setCommandError(ctx, reason)
-	case ctx.SessionCtl == nil:
-		setCommandError(ctx, sessionsUnavailable)
 	case len(args) == 0:
-		ctx.SessionCtl.ReportNearby()
+		s.ReportNearby()
 	default:
 		result := applyToggle(ctx, &ctx.Lan, args, "lan", "Visible on this network")
-		ctx.SessionCtl.Announce()
+		s.Announce()
 		return result
 	}
 	return CommandResult{Continue: true}
@@ -1457,11 +1441,7 @@ var domainUnavailable = lacking(paths.ExternalFiles(), "Spectate domain")
 
 // handleJoinCommand replaces this solo run with one joined to a session.
 // Usage: :join <target>   the same forms -join takes
-func handleJoinCommand(ctx *engine.GameContext, args []string) CommandResult {
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return CommandResult{Continue: true}
-	}
+func handleJoinCommand(ctx *engine.GameContext, s joining, args []string) CommandResult {
 	if len(args) != 1 && len(args) != 2 {
 		setCommandError(ctx, "Usage: :join <target> [passphrase]  (e.g. :join host:7777, a ws(s):// URL, or an https:// site for a new session)")
 		return CommandResult{Continue: true}
@@ -1470,7 +1450,7 @@ func handleJoinCommand(ctx *engine.GameContext, args []string) CommandResult {
 	if len(args) == 2 {
 		phrase = args[1]
 	}
-	if err := ctx.SessionCtl.Join(args[0], phrase); err != nil {
+	if err := s.Join(args[0], phrase); err != nil {
 		setCommandError(ctx, "Join: "+err.Error())
 		return CommandResult{Continue: true}
 	}
@@ -1484,12 +1464,8 @@ const spectatingUnavailable = "Unavailable while spectating"
 // handleSpectateCommand replaces this run with one that only watches a session, from
 // the slot named first, or moves a spectator's view to another of its session's players.
 // Usage: :spectate <target> [slot]   the forms -join takes; :spectate [slot] while spectating
-func handleSpectateCommand(ctx *engine.GameContext, args []string) CommandResult {
+func handleSpectateCommand(ctx *engine.GameContext, s Session, args []string) CommandResult {
 	result := CommandResult{Continue: true}
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return result
-	}
 	slot, named := 0, false
 	if n := len(args); n > 0 {
 		if at, err := ParsePlayerSlot(args[n-1]); err == nil {
@@ -1498,13 +1474,13 @@ func handleSpectateCommand(ctx *engine.GameContext, args []string) CommandResult
 	}
 	switch watching := ctx.World.Watches(); {
 	case len(args) == 0 && watching && !named:
-		ctx.SetStatusMessage(ctx.SessionCtl.SessionSummary(), parameter.StatusNotice)
+		ctx.SetStatusMessage(s.SessionSummary(), parameter.StatusNotice)
 	case len(args) == 0 && watching:
 		reportSpectated(ctx, uint8(slot), 0)
 	case len(args) != 1:
 		setCommandError(ctx, "Usage: :spectate <target> [slot]  (e.g. :spectate host:7777, or a ws(s):// URL); :spectate <slot> while spectating")
 	default:
-		if err := ctx.SessionCtl.Spectate(args[0], uint8(slot)); err != nil {
+		if err := s.Spectate(args[0], uint8(slot)); err != nil {
 			setCommandError(ctx, "Spectate: "+err.Error())
 			return result
 		}
@@ -1529,16 +1505,12 @@ func reportSpectated(ctx *engine.GameContext, slot uint8, step int) {
 
 // handleLeaveCommand takes this run out of its session into one of its own, the
 // world as it stands. The run's loop serves it; the status line says how it went.
-func handleLeaveCommand(ctx *engine.GameContext, args []string) CommandResult {
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return CommandResult{Continue: true}
-	}
+func handleLeaveCommand(ctx *engine.GameContext, s joining, args []string) CommandResult {
 	if len(args) != 0 {
 		setCommandError(ctx, "Usage: :leave")
 		return CommandResult{Continue: true}
 	}
-	if err := ctx.SessionCtl.Leave(); err != nil {
+	if err := s.Leave(); err != nil {
 		setCommandError(ctx, "Leave: "+err.Error())
 	}
 	return CommandResult{Continue: true}
@@ -1547,18 +1519,13 @@ func handleLeaveCommand(ctx *engine.GameContext, args []string) CommandResult {
 // handleIdentityCommand has the join waiting for its press give up the place its game
 // kept for this run, as the start screen's button asks to: the press then joins under
 // a new identity. Usage: :identity reset
-func handleIdentityCommand(ctx *engine.GameContext, args []string) CommandResult {
-	switch {
-	case ctx.SessionCtl == nil:
-		setCommandError(ctx, sessionsUnavailable)
-	case len(args) != 1 || args[0] != "reset":
+func handleIdentityCommand(ctx *engine.GameContext, s joining, args []string) CommandResult {
+	if len(args) != 1 || args[0] != "reset" {
 		setCommandError(ctx, "Usage: :identity reset")
-	default:
-		if err := ctx.SessionCtl.ResetIdentity(); err != nil {
-			setCommandError(ctx, "Identity: "+err.Error())
-		} else {
-			ctx.SetStatusMessage("Identity reset: the press joins under a new one", parameter.StatusNotice)
-		}
+	} else if err := s.ResetIdentity(); err != nil {
+		setCommandError(ctx, "Identity: "+err.Error())
+	} else {
+		ctx.SetStatusMessage("Identity reset: the press joins under a new one", parameter.StatusNotice)
 	}
 	return CommandResult{Continue: true}
 }
@@ -1567,14 +1534,10 @@ func handleIdentityCommand(ctx *engine.GameContext, args []string) CommandResult
 // closes one: this instance's, or with a slot the one of the bot seat this run
 // holds there. The run's loop serves either later; the status line says how it went.
 // Usage: :journal [start|stop] [slot]
-func handleJournalCommand(ctx *engine.GameContext, args []string) CommandResult {
+func handleJournalCommand(ctx *engine.GameContext, s journals, args []string) CommandResult {
 	const usage = "Usage: :journal [start|stop] [slot]"
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return CommandResult{Continue: true}
-	}
 	if len(args) == 0 {
-		ctx.SetStatusMessage(ctx.SessionCtl.JournalSummary(), parameter.StatusNotice)
+		ctx.SetStatusMessage(s.JournalSummary(), parameter.StatusNotice)
 		return CommandResult{Continue: true}
 	}
 	slot := -1
@@ -1597,9 +1560,9 @@ func handleJournalCommand(ctx *engine.GameContext, args []string) CommandResult 
 			setCommandError(ctx, unavailable("Journal"))
 			return CommandResult{Continue: true}
 		}
-		err = ctx.SessionCtl.StartJournal(slot)
+		err = s.StartJournal(slot)
 	case "stop", "off":
-		err = ctx.SessionCtl.StopJournal(slot)
+		err = s.StopJournal(slot)
 	default:
 		setCommandError(ctx, usage)
 		return CommandResult{Continue: true}
@@ -1611,28 +1574,20 @@ func handleJournalCommand(ctx *engine.GameContext, args []string) CommandResult 
 }
 
 // handleSessionCommand reports what this run is part of.
-func handleSessionCommand(ctx *engine.GameContext) CommandResult {
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return CommandResult{Continue: true}
-	}
-	ctx.SetStatusMessage(ctx.SessionCtl.SessionSummary(), parameter.StatusNotice)
+func handleSessionCommand(ctx *engine.GameContext, s Session) CommandResult {
+	ctx.SetStatusMessage(s.SessionSummary(), parameter.StatusNotice)
 	return CommandResult{Continue: true}
 }
 
 // handleAccountCommand runs a site's account exchange in the background: a register
 // or a login takes the site, the name and the password, a logout the site alone.
 // Usage: :register <site> <name> <password> | :login <site> <name> <password> | :logout <site>
-func handleAccountCommand(ctx *engine.GameContext, cmd string, args []string) CommandResult {
+func handleAccountCommand(ctx *engine.GameContext, s accounts, cmd string, args []string) CommandResult {
 	result := CommandResult{Continue: true}
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return result
-	}
 	var err error
 	switch {
 	case cmd == "logout" && len(args) == 1:
-		err = ctx.SessionCtl.Logout(args[0])
+		err = s.Logout(args[0])
 	case cmd == "logout":
 		setCommandError(ctx, "Usage: :logout <site>")
 		return result
@@ -1640,9 +1595,9 @@ func handleAccountCommand(ctx *engine.GameContext, cmd string, args []string) Co
 		setCommandError(ctx, "Usage: :"+cmd+" <site> <name> <password>  (e.g. :"+cmd+" https://example.com alice ...)")
 		return result
 	case cmd == "register":
-		err = ctx.SessionCtl.Register(args[0], args[1], args[2])
+		err = s.Register(args[0], args[1], args[2])
 	default:
-		err = ctx.SessionCtl.Login(args[0], args[1], args[2])
+		err = s.Login(args[0], args[1], args[2])
 	}
 	if err != nil {
 		setCommandError(ctx, sentence(err))
@@ -1653,21 +1608,17 @@ func handleAccountCommand(ctx *engine.GameContext, cmd string, args []string) Co
 // handleBotCommand seats or drops the bots this run holds, or keeps bot files,
 // by the verb engine.BotVerbs names. Outside the live-session guard, like :host:
 // a bot joins the session as any participant does.
-func handleBotCommand(ctx *engine.GameContext, args []string) CommandResult {
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return CommandResult{Continue: true}
-	}
+func handleBotCommand(ctx *engine.GameContext, s seats, args []string) CommandResult {
 	var err error
 	switch verb, rest := engine.BotVerb(args); {
 	case verb == "add" && len(rest) <= 1:
-		if err = ctx.SessionCtl.AddBot(strings.Join(rest, "")); err == nil {
+		if err = s.AddBot(strings.Join(rest, "")); err == nil {
 			ctx.SetStatusMessage("Bot joining; :bot list names this run's bots", parameter.StatusNotice)
 		}
 	case verb == "drop" && len(rest) == 1:
 		slot, perr := ParsePlayerSlot(rest[0])
 		if err = perr; err == nil {
-			err = ctx.SessionCtl.DropBot(slot)
+			err = s.DropBot(slot)
 			if err == nil {
 				ctx.SetStatusMessage(fmt.Sprintf("Bot %X leaving", slot), parameter.StatusNotice)
 			}
@@ -1675,7 +1626,7 @@ func handleBotCommand(ctx *engine.GameContext, args []string) CommandResult {
 	case verb == "add" || verb == "drop":
 		setCommandError(ctx, "Usage: :bot "+engine.BotUsage(verb))
 	default:
-		err = botFiles(ctx, args)
+		err = botFiles(ctx, s, args)
 	}
 	if err != nil {
 		setCommandError(ctx, sentence(err))
@@ -1686,11 +1637,11 @@ func handleBotCommand(ctx *engine.GameContext, args []string) CommandResult {
 // botFiles runs a :bot verb that keeps bot files and posts what it says, a line
 // a message: the console lists them all. A browser has no files: it lists, and
 // clears what its page keeps of what a bot learned.
-func botFiles(ctx *engine.GameContext, words []string) error {
+func botFiles(ctx *engine.GameContext, s seats, words []string) error {
 	if len(words) > 0 && words[0] != "list" && words[0] != "clear" && !paths.ExternalFiles() {
 		return errors.New(unavailable("Bot files"))
 	}
-	lines, err := ctx.SessionCtl.BotFiles(words)
+	lines, err := s.BotFiles(words)
 	for _, line := range lines {
 		ctx.SetStatusMessage(line, parameter.StatusNotice)
 	}
@@ -1713,14 +1664,10 @@ func ParsePlayerSlot(value string) (int, error) {
 	return int(n), nil
 }
 
-func handlePlayerCommand(ctx *engine.GameContext, args []string) CommandResult {
+func handlePlayerCommand(ctx *engine.GameContext, s players, args []string) CommandResult {
 	result := CommandResult{Continue: true}
-	if ctx.SessionCtl == nil {
-		setCommandError(ctx, sessionsUnavailable)
-		return result
-	}
 	if len(args) == 0 {
-		participants := ctx.SessionCtl.Participants()
+		participants := s.Participants()
 		slots := make(map[uint32]uint8, len(participants)) // participant to slot, to name a bot's holder
 		for _, p := range participants {
 			if c, ok := ctx.World.Components.Cursor.GetComponent(p.Entity); ok {
@@ -1753,7 +1700,7 @@ func handlePlayerCommand(ctx *engine.GameContext, args []string) CommandResult {
 	}
 	slot, err := ParsePlayerSlot(args[1])
 	if err == nil {
-		err = ctx.SessionCtl.DropPlayer(slot)
+		err = s.DropPlayer(slot)
 	}
 	if err != nil {
 		setCommandError(ctx, sentence(err))

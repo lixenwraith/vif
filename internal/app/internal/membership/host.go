@@ -27,9 +27,9 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// Control is the membership's half of the operator's engine.SessionController:
-// hosting, joining and leaving, the scenario, the bots this run holds and the
-// players its host may drop. Its caller holds the world lock.
+// Control is the membership's half of the operator's mode.Session: hosting, joining
+// and leaving, the scenario, the bots this run holds and the players its host may
+// drop. Its caller holds the world lock.
 type Control struct{ m *Membership }
 
 // BeginHosting opens this run's doors. Those that wait for a passphrase's credential
@@ -65,7 +65,6 @@ func (c Control) DropBot(slot int) error {
 	return c.m.dropPlayerLocked(e)
 }
 func (c Control) RemoveBot(id uint64) error { return c.m.removeSeat(id) }
-func (c Control) BotSummary() string        { return c.m.seatsSummary() }
 func (c Control) Bots() []engine.BotSeat    { return c.m.botSeats() }
 
 // BotFiles keeps bot files for this run's scenario; list ends with the run's seats

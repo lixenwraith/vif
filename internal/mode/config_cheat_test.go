@@ -19,7 +19,7 @@ func cheatMenu(t *testing.T) (*engine.GameContext, *Router, func(terminal.Key, r
 	event.EnsureRegistry()
 	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := menuKeys(t, machine, r)
 	key(terminal.KeyCtrlG, 0)
 	ctx.SetOverlaySelection("game")

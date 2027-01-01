@@ -27,7 +27,6 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -65,7 +64,7 @@ func TestAllocatorRequestForwardsOptionsAndPreservesRunOnRefusal(t *testing.T) {
 	tickUntilCursor(t, a)
 	before := a.Position()
 	a.World().RunSafe(func() {
-		ctl := a.ctx.SessionCtl
+		ctl := a.session()
 		for _, n := range []int{-1, parameter.MaxPlayers + 1} {
 			if err := ctl.RequestSession(site.URL, n, 0, "tower"); err == nil {
 				t.Errorf("accepted players=%d", n)
@@ -280,7 +279,7 @@ func TestAJoinerLandsInAHeldSessionHeld(t *testing.T) {
 	if err := host.BeginHosting("127.0.0.1:0"); err != nil {
 		t.Fatalf("begin hosting: %v", err)
 	}
-	mode.ExecuteCommand(host.Context(), "pause")
+	host.router.Execute("pause")
 	host.Settle()
 	for range parameter.NetworkBarrierMaxDelayTicks + 2 {
 		// A move made as the hold lands applies after it, so the world at the held
@@ -307,7 +306,7 @@ func TestAJoinerLandsInAHeldSessionHeld(t *testing.T) {
 	}
 	assertSharedParity(t, host, guest, 0)
 
-	mode.ExecuteCommand(host.Context(), "pause off")
+	host.router.Execute("pause off")
 	host.Settle()
 	waitForRosterPair(t, host, guest)
 	if guest.Context().TimeCtl.Held() || guest.Position().Tick <= at {
@@ -388,7 +387,7 @@ func relayPastItsHold(t *testing.T) (host, relay *App, relayAddr string, at even
 		}
 		relay.Tick(1)
 	}
-	mode.ExecuteCommand(host.Context(), "pause")
+	host.router.Execute("pause")
 	host.Settle()
 	waitUntil(t, func() bool {
 		host.Tick(1)
@@ -430,7 +429,7 @@ func TestAJoinThroughARelayPastTheHeldTickLandsAtIt(t *testing.T) {
 			person.ctx.TimeCtl.Held(), got.Tick, host.Position().Tick, at.Tick)
 	}
 
-	mode.ExecuteCommand(host.Context(), "pause off")
+	host.router.Execute("pause off")
 	host.Settle()
 	moved := cursorOf(t, host, relay.membership.LocalParticipant())
 	stood := cursorPosition(host, moved)
@@ -452,7 +451,7 @@ func TestAJoinThroughARelayPastTheHeldTickLandsAtIt(t *testing.T) {
 func TestAJoinWaitsForARelayToHearItsHostWentOn(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
 	host, relay, relayAddr, at := relayPastItsHold(t)
-	mode.ExecuteCommand(host.Context(), "pause off")
+	host.router.Execute("pause off")
 	host.Settle()
 	host.Tick(1)
 	relay.ApplyPendingCorrections()
@@ -693,10 +692,10 @@ func pumpHost(t *testing.T, host *App, ticks int) {
 }
 
 // TestHostCommandRunsUnderTheWorldLock is the regression for a deadlock. The router
-// path runs inside App.handleIntent's critical section, so a SessionController method
-// that took the world lock wedges the instance at the moment the operator presses
-// enter. Calling BeginHosting or seating a bot directly cannot see that; only the
-// real input path can.
+// path runs inside App.handleIntent's critical section, so a mode.Session method that
+// took the world lock wedges the instance at the moment the operator presses enter.
+// Calling BeginHosting or seating a bot directly cannot see that; only the real input
+// path can.
 func TestHostCommandRunsUnderTheWorldLock(t *testing.T) {
 	// Not parallel: this drives a real socket against wall-clock deadlines.
 	a := mustHeadless(t, 0x301A, 120, 40)
@@ -717,9 +716,10 @@ func TestHostCommandRunsUnderTheWorldLock(t *testing.T) {
 	injectExCommand(t, a, "bot add")
 	stopTicking := tickInBackground(a)
 	defer stopTicking()
-	for deadline := time.Now().Add(socketWait); !strings.Contains(a.ctx.SessionCtl.BotSummary(), "slot 1 default"); {
+	seated := func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 && b.Graph == "default" }
+	for deadline := time.Now().Add(socketWait); !slices.ContainsFunc(a.session().Bots(), seated); {
 		if time.Now().After(deadline) {
-			t.Fatalf("the bot was not seated: %q", a.ctx.SessionCtl.BotSummary())
+			t.Fatalf("the bot was not seated: %+v", a.session().Bots())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -785,7 +785,7 @@ func TestARefusedJoinLeavesTheRunPlaying(t *testing.T) {
 		{"/that", "", "Join failed: join " + host.HostAddr()},
 		{"/this", doorPhrase, "this door takes no passphrase"},
 	} {
-		a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr()+join.name, join.phrase) })
+		a.World().RunSafe(func() { err = a.session().Join(host.HostAddr()+join.name, join.phrase) })
 		if err != nil {
 			t.Fatalf("join refused before dialing: %v", err)
 		}
@@ -812,7 +812,7 @@ func TestOnlyTheHostChangesALiveSessionsScenario(t *testing.T) {
 
 	guest := apps[1]
 	var err error
-	guest.World().RunSafe(func() { _, err = guest.ctx.SessionCtl.ChangeScenario("blank") })
+	guest.World().RunSafe(func() { _, err = guest.session().ChangeScenario("blank") })
 	if err == nil || !strings.Contains(err.Error(), "only the host") {
 		t.Fatalf("a guest's change = %v; want a refusal naming the host", err)
 	}
@@ -842,11 +842,11 @@ func TestAReceivedScenarioAnswersOnlyItsOwnName(t *testing.T) {
 	a.cfg.Mode = ModePlay
 
 	var changed bool
-	a.World().RunSafe(func() { changed, err = a.ctx.SessionCtl.ChangeScenario("duel") })
+	a.World().RunSafe(func() { changed, err = a.session().ChangeScenario("duel") })
 	if err != nil || changed {
 		t.Fatalf("its own name: changed %v, %v; want a reset", changed, err)
 	}
-	a.World().RunSafe(func() { changed, err = a.ctx.SessionCtl.ChangeScenario("other") })
+	a.World().RunSafe(func() { changed, err = a.session().ChangeScenario("other") })
 	if err != nil || !changed || a.restart.Load().Scenario != "other" {
 		t.Fatalf("another name: changed %v, %v; want a restart on it", changed, err)
 	}
@@ -869,7 +869,7 @@ func TestTheFirstRestartAskedForStands(t *testing.T) {
 		t.Fatal("the first restart was refused")
 	}
 	var changed bool
-	a.World().RunSafe(func() { changed, err = a.ctx.SessionCtl.ChangeScenario("other") })
+	a.World().RunSafe(func() { changed, err = a.session().ChangeScenario("other") })
 	if !errors.Is(err, scribe.ErrRunReplaced) || changed || a.restart.Load() != first {
 		t.Fatalf("a later change: changed %v, %v; want it refused and the first restart kept", changed, err)
 	}
@@ -893,12 +893,12 @@ func TestAScenarioChangeReopensTheDoorUnderTheSessionsPolicy(t *testing.T) {
 			defer a.Close()
 			a.cfg.Mode = ModePlay
 			tickUntilCursor(t, a)
-			a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", word, "") })
+			a.World().RunSafe(func() { err = a.session().BeginHosting("127.0.0.1:0", word, "") })
 			if err != nil {
 				t.Fatalf("begin hosting: %v", err)
 			}
 			var changed bool
-			a.World().RunSafe(func() { changed, err = a.ctx.SessionCtl.ChangeScenario("other") })
+			a.World().RunSafe(func() { changed, err = a.session().ChangeScenario("other") })
 			req := a.restart.Load()
 			if err != nil || !changed || req == nil || req.Host == "" {
 				t.Fatalf("changed %v, %v, restart %+v; want one that reopens the door", changed, err, req)
@@ -919,14 +919,14 @@ func TestABotToldToLeaveIsNotSeatedAgain(t *testing.T) {
 	stop := tickInBackground(a)
 	t.Cleanup(func() { stop(); a.Close() })
 	var err error
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("default") })
+	a.World().RunSafe(func() { err = a.session().AddBot("default") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForSeats(t, a, 1)
 	req := &restartRequest{}
 	a.World().RunSafe(func() {
-		if err = a.ctx.SessionCtl.DropBot(int(a.ctx.SessionCtl.Bots()[0].Slot)); err == nil {
+		if err = a.session().DropBot(int(a.session().Bots()[0].Slot)); err == nil {
 			a.replaceWith(req)
 		}
 	})
@@ -955,18 +955,18 @@ func TestARunWithOnlyItsBotsChangesToAScenarioThatHoldsThem(t *testing.T) {
 	tickUntilCursor(t, a)
 	stop := tickInBackground(a)
 	t.Cleanup(func() { stop(); a.Close() })
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("default") })
+	a.World().RunSafe(func() { err = a.session().AddBot("default") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForCursors(t, a, 2)
 	waitForSeats(t, a, 1)
 	var changed bool
-	a.World().RunSafe(func() { changed, err = a.ctx.SessionCtl.ChangeScenario("solo") })
+	a.World().RunSafe(func() { changed, err = a.session().ChangeScenario("solo") })
 	if err == nil || !strings.Contains(err.Error(), "at most 1") || changed || a.restart.Load() != nil {
 		t.Fatalf("a one-player scenario over a run and its bot: changed %v, %v; want it refused", changed, err)
 	}
-	a.World().RunSafe(func() { changed, err = a.ctx.SessionCtl.ChangeScenario("other") })
+	a.World().RunSafe(func() { changed, err = a.session().ChangeScenario("other") })
 	if req := a.restart.Load(); err != nil || !changed || req.Host != "" || !slices.Equal(req.Bots, []string{"default"}) {
 		t.Fatalf("changed %v, %v, restart %+v; want one with no address that seats default again", changed, err, req)
 	}
@@ -982,16 +982,16 @@ func TestARunWithOnlyItsBotsOpensTheirSessionToOthers(t *testing.T) {
 	stop := tickInBackground(a)
 	t.Cleanup(func() { stop(); a.Close() })
 	var err error
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("default") })
+	a.World().RunSafe(func() { err = a.session().AddBot("default") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForSeats(t, a, 1)
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "") })
+	a.World().RunSafe(func() { err = a.session().BeginHosting("127.0.0.1:0", AuthorityMigrate, "") })
 	if err != nil {
 		t.Fatalf(":host beside its own bot: %v", err)
 	}
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", "") })
+	a.World().RunSafe(func() { err = a.session().BeginHosting("127.0.0.1:0", "", "") })
 	if err == nil || !strings.Contains(err.Error(), "already hosting") {
 		t.Fatalf("a second :host = %v; want it refused as hosting", err)
 	}
@@ -1024,12 +1024,12 @@ func TestARunWithOnlyItsBotsJoinsAnotherSessionWithThem(t *testing.T) {
 	replaced := sync.OnceFunc(func() { stop(); a.Close() })
 	t.Cleanup(replaced)
 	var err error
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("default") })
+	a.World().RunSafe(func() { err = a.session().AddBot("default") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForSeats(t, a, 1)
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.Join(host.HostAddr(), "") })
+	a.World().RunSafe(func() { err = a.session().Join(host.HostAddr(), "") })
 	if err != nil {
 		t.Fatalf(":join beside its own bot: %v", err)
 	}
@@ -1054,12 +1054,12 @@ func TestARunWithOnlyItsBotsJoinsAnotherSessionWithThem(t *testing.T) {
 func waitForSeats(t *testing.T, a *App, n int) {
 	t.Helper()
 	seated := func() bool {
-		b := a.ctx.SessionCtl.Bots()
+		b := a.session().Bots()
 		return len(b) == n && !slices.ContainsFunc(b, func(s engine.BotSeat) bool { return s.Joining })
 	}
 	for deadline := time.Now().Add(socketWait); !seated(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("seats %+v; want %d admitted", a.ctx.SessionCtl.Bots(), n)
+			t.Fatalf("seats %+v; want %d admitted", a.session().Bots(), n)
 		}
 	}
 }
@@ -1177,12 +1177,12 @@ func TestHostCarriesItsAuthorityPolicy(t *testing.T) {
 			var err error
 			a.World().RunSafe(func() {
 				a.cfg.Membership.Migrate = tt.migrate
-				err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "leader", "")
+				err = a.session().BeginHosting("127.0.0.1:0", "leader", "")
 			})
 			if err == nil {
 				t.Fatal("an unknown authority policy was accepted")
 			}
-			a.World().RunSafe(func() { err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", tt.word, "") })
+			a.World().RunSafe(func() { err = a.session().BeginHosting("127.0.0.1:0", tt.word, "") })
 			if err != nil {
 				t.Fatalf("begin hosting: %v", err)
 			}
@@ -1587,7 +1587,7 @@ func TestLiveSessionRefusesAnInstanceLocalPause(t *testing.T) {
 // unless all stand at one tick, which it returns.
 func holdSession(t *testing.T, apps []*App) uint64 {
 	t.Helper()
-	mode.ExecuteCommand(apps[0].Context(), "pause")
+	apps[0].router.Execute("pause")
 	apps[0].Settle()
 	for range parameter.NetworkBarrierMaxDelayTicks + 2 {
 		tickAll(apps)
@@ -1648,7 +1648,7 @@ func TestAHoldComeLateLandsWhereItsGuestStands(t *testing.T) {
 		} else {
 			host.Tick(parameter.NetworkHoldTicks + 1)
 		}
-		mode.ExecuteCommand(host.Context(), "pause")
+		host.router.Execute("pause")
 		host.Settle()
 		if tt.lost {
 			transportOf(t, guest).SetShape(link.LinkShape{LossEvery: 1})
@@ -1695,7 +1695,7 @@ func TestAGuestFollowsItsHostIntoTheNextGame(t *testing.T) {
 		}
 		if held {
 			guest.Tick(2 + int(statOf(host, "network.barrier_delay_ticks"))) // a tick past where the hold lands
-			mode.ExecuteCommand(host.Context(), "pause")
+			host.router.Execute("pause")
 			host.Settle()
 			for range parameter.NetworkBarrierMaxDelayTicks + 2 {
 				host.Tick(1)
@@ -1706,7 +1706,7 @@ func TestAGuestFollowsItsHostIntoTheNextGame(t *testing.T) {
 			}
 		}
 		was := host.Position().Run
-		mode.ExecuteCommand(host.Context(), "n")
+		host.router.Execute("n")
 		host.Settle()
 		if !held {
 			port.SetShape(link.LinkShape{LossEvery: 1})
@@ -1772,7 +1772,7 @@ func TestAGuestThatLostWhatCrossedOnceHearsItFromItsHostsHeader(t *testing.T) {
 		step(20)
 		transportOf(t, guest).SetShape(link.LinkShape{LossEvery: 1})
 		for i, line := range tc.does {
-			mode.ExecuteCommand(host.Context(), line)
+			host.router.Execute(line)
 			host.Settle()
 			host.Tick(1) // the epoch that carries it, which the guest's link loses
 			if i < len(tc.does)-1 {
@@ -1791,7 +1791,7 @@ func TestAGuestThatLostWhatCrossedOnceHearsItFromItsHostsHeader(t *testing.T) {
 			assertMeshParity(t, apps, 0) // the world that came ahead of the guest's own reset
 			startPress(host)
 		} else if host.ctx.TimeCtl.Held() {
-			mode.ExecuteCommand(host.Context(), "pause off")
+			host.router.Execute("pause off")
 			host.Settle()
 		}
 		if step(parameter.NetworkBarrierDelayTicks); host.ctx.TimeCtl.Held() || guest.ctx.TimeCtl.Held() {
@@ -1865,7 +1865,7 @@ func TestAGuestThatMissedGamesFollowsItsHostIntoTheLast(t *testing.T) {
 		step(20)
 		transportOf(t, guest).SetShape(link.LinkShape{LossEvery: 1})
 		for range 3 {
-			mode.ExecuteCommand(host.Context(), "n")
+			host.router.Execute("n")
 			host.Settle()
 			step(10)
 		}
@@ -1891,7 +1891,7 @@ func TestOnlyTheHostHoldsALiveSession(t *testing.T) {
 	apps := meshSession(t, 0xA1A3, 2, [][2]int{{1, 2}})
 	localCursors(t, apps)
 	guest := apps[1]
-	mode.ExecuteCommand(guest.Context(), "pause")
+	guest.router.Execute("pause")
 	guest.Settle()
 	if got := guest.Context().GetStatusMessage(); got != "Only the host can pause a live session" {
 		t.Fatalf("a guest's :pause was told %q", got)
@@ -1905,7 +1905,7 @@ func TestOnlyTheHostHoldsALiveSession(t *testing.T) {
 		}
 	}
 	holdSession(t, apps)
-	mode.ExecuteCommand(guest.Context(), "pause off")
+	guest.router.Execute("pause off")
 	guest.Settle()
 	if got := guest.Context().GetStatusMessage(); got != "Only the host can resume a live session" {
 		t.Fatalf("a guest's :pause off was told %q", got)
@@ -1923,12 +1923,12 @@ func TestASessionsRateIsItsHosts(t *testing.T) {
 	apps := meshSession(t, 0xA1A9, 2, [][2]int{{1, 2}})
 	localCursors(t, apps)
 	host, guest := apps[0], apps[1]
-	mode.ExecuteCommand(guest.Context(), "speed 2")
+	guest.router.Execute("speed 2")
 	guest.Settle()
 	if got := guest.Context().GetStatusMessage(); got != "Only the host can change the speed in a live session" {
 		t.Fatalf("a guest's :speed was told %q", got)
 	}
-	mode.ExecuteCommand(host.Context(), "speed 2")
+	host.router.Execute("speed 2")
 	host.Settle()
 	took := make([]uint64, len(apps))
 	for range parameter.NetworkBarrierMaxDelayTicks + 2 {
@@ -2014,7 +2014,7 @@ func TestTheHostsNextTickResumesItsGuests(t *testing.T) {
 	apps := meshSession(t, 0xA1A4, 2, [][2]int{{1, 2}})
 	localCursors(t, apps)
 	at := holdSession(t, apps)
-	mode.ExecuteCommand(apps[0].Context(), "pause off")
+	apps[0].router.Execute("pause off")
 	apps[0].Settle()
 	if apps[0].Context().TimeCtl.Held() || !apps[1].Context().TimeCtl.Held() {
 		t.Fatalf("after :pause off the host holds %v and the guest %v, want the host alone running",
@@ -2046,7 +2046,7 @@ func TestAPauseOffBeforeTheHoldLandsEndsItAtTheLanding(t *testing.T) {
 	localCursors(t, apps)
 	host, guest := apps[0], apps[1]
 	say := func(cmd string) {
-		mode.ExecuteCommand(host.Context(), cmd)
+		host.router.Execute(cmd)
 		host.Settle()
 	}
 	say("pause")
@@ -2086,7 +2086,7 @@ func TestANewGameEndsAHold(t *testing.T) {
 	localCursors(t, apps)
 	holdSession(t, apps)
 	run := apps[0].Position().Run
-	mode.ExecuteCommand(apps[0].Context(), "n")
+	apps[0].router.Execute("n")
 	apps[0].Settle()
 	for range parameter.NetworkBarrierMaxDelayTicks + 4 {
 		tickAll(apps)
@@ -2120,7 +2120,7 @@ func TestANewGameWaitsForItsHostsPress(t *testing.T) {
 	host, guest := apps[0], apps[1]
 	host.Context().WaitStart.Store(true)
 	run := host.Position().Run
-	mode.ExecuteCommand(host.Context(), "n")
+	host.router.Execute("n")
 	host.Settle()
 	for range parameter.NetworkBarrierMaxDelayTicks + 4 {
 		tickAll(apps)
@@ -2183,7 +2183,7 @@ func TestAScenariosResetNeverWaits(t *testing.T) {
 	if p := a.Position(); a.Context().TimeCtl.Held() || p.Run != run+1 || p.Tick == 0 {
 		t.Fatalf("held %v at %+v after the scenario's reset, want run %d running", a.Context().TimeCtl.Held(), p, run+1)
 	}
-	mode.ExecuteCommand(a.Context(), "n")
+	a.router.Execute("n")
 	a.Settle()
 	a.Tick(2)
 	if p := a.Position(); !a.Context().TimeCtl.Holds(engine.HoldStart) || p.Run != run+2 || p.Tick != 0 {
@@ -2223,7 +2223,7 @@ func TestASuccessorKeepsTheHoldTheLostHostSet(t *testing.T) {
 							i+2, a.Context().TimeCtl.Held(), a.Position().Tick, at)
 					}
 				}
-				mode.ExecuteCommand(survivors[0].Context(), "pause off")
+				survivors[0].router.Execute("pause off")
 				survivors[0].Settle()
 			}
 			for range 4 {
@@ -2249,7 +2249,7 @@ func TestAProjectionRunsPastAHold(t *testing.T) {
 	tickAll(apps)
 	before := mustCaptureShared(t, apps[0])
 	holdSession(t, apps)
-	mode.ExecuteCommand(apps[0].Context(), "pause off")
+	apps[0].router.Execute("pause off")
 	apps[0].Settle()
 	for range 4 {
 		tickAll(apps)
@@ -2267,7 +2267,7 @@ func TestCoordinatorResetCrossesAndPreservesRoster(t *testing.T) {
 	localCursors(t, apps)
 
 	// The same command on a guest is operator-local refusal, not an artifact.
-	mode.ExecuteCommand(apps[1].Context(), "n")
+	apps[1].router.Execute("n")
 	apps[1].Settle()
 	if got := apps[1].Position().Run; got != 0 {
 		t.Fatalf("guest :new changed run to %d", got)
@@ -2277,7 +2277,7 @@ func TestCoordinatorResetCrossesAndPreservesRoster(t *testing.T) {
 	for range 100 {
 		tickAll(apps)
 	}
-	mode.ExecuteCommand(apps[0].Context(), "n")
+	apps[0].router.Execute("n")
 	apps[0].Settle()
 	for range parameter.NetworkBarrierDelayTicks + 8 {
 		tickAll(apps)
@@ -2334,7 +2334,7 @@ func TestAResetKeepsAWraithWaiting(t *testing.T) {
 		t.Fatalf("before the reset the departed participant's cursor is away %t, waiting %v", away, before)
 	}
 
-	mode.ExecuteCommand(apps[0].Context(), "n")
+	apps[0].router.Execute("n")
 	apps[0].Settle()
 	for range parameter.NetworkBarrierDelayTicks + 8 {
 		tickAll(survivors)
@@ -2365,7 +2365,7 @@ func TestAResetKeepsADepartureItInterrupted(t *testing.T) {
 		for range 10 {
 			tickAll(apps)
 		}
-		mode.ExecuteCommand(apps[0].Context(), "n")
+		apps[0].router.Execute("n")
 		apps[0].Settle()
 		for range shape.ticks {
 			tickAll(apps)
@@ -2413,7 +2413,7 @@ func TestAResetKeepsAnArrivalItInterrupted(t *testing.T) {
 		if shape.ahead {
 			arrive()
 		}
-		mode.ExecuteCommand(apps[0].Context(), "n")
+		apps[0].router.Execute("n")
 		if !shape.ahead {
 			if shape.ticks > 0 {
 				apps[0].Settle()
@@ -2716,7 +2716,7 @@ func TestASessionCommandIsGatedByTheRoleARunHolds(t *testing.T) {
 	}
 	withBot := func(a *App) *App {
 		var err error
-		a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("default") })
+		a.World().RunSafe(func() { err = a.session().AddBot("default") })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2780,10 +2780,10 @@ func TestASessionCommandIsGatedByTheRoleARunHolds(t *testing.T) {
 		a.World().RunSafe(func() {
 			mode := a.cfg.Mode
 			a.cfg.Mode = ModePlay // :join and :leave serve Run's loop, which a headless run lacks
-			join, leaveErr = a.ctx.SessionCtl.JoinError(), a.ctx.SessionCtl.LeaveError()
+			join, leaveErr = a.session().JoinError(), a.session().LeaveError()
 			a.cfg.Mode = mode
-			hostErr = a.ctx.SessionCtl.HostError()
-			line = a.ctx.SessionCtl.SessionSummary()
+			hostErr = a.session().HostError()
+			line = a.session().SessionSummary()
 		})
 		for _, c := range []struct {
 			command string
@@ -2809,7 +2809,7 @@ func askLeave(t *testing.T, a *App) {
 	a.World().RunSafe(func() {
 		mode := a.cfg.Mode
 		a.cfg.Mode = ModePlay
-		err = a.ctx.SessionCtl.Leave()
+		err = a.session().Leave()
 		a.cfg.Mode = mode
 	})
 	if err != nil {
@@ -2858,9 +2858,9 @@ func TestALeavingGuestPlaysOnInASessionOfItsOwn(t *testing.T) {
 		left, kept = guest.world.Resources.Player.Slot(0), guest.world.Resources.Player.Slot(1)
 		mode := guest.cfg.Mode
 		guest.cfg.Mode = ModePlay
-		joinErr, leaveErr = guest.ctx.SessionCtl.JoinError(), guest.ctx.SessionCtl.LeaveError()
+		joinErr, leaveErr = guest.session().JoinError(), guest.session().LeaveError()
 		guest.cfg.Mode = mode
-		hostErr = guest.ctx.SessionCtl.HostError()
+		hostErr = guest.session().HostError()
 	})
 	if !authoring || guest.membership.LocalParticipant() != id || guest.authority.Term() != term+1 {
 		t.Fatalf("after leaving, participant %d authoring %t at term %d; want it authoring as %d at term %d",
@@ -2927,7 +2927,7 @@ func guestOfAHost(t *testing.T, policy string) (host, guest *App, store *keptPla
 	tickUntilCursor(t, host)
 	stopTicking := tickInBackground(host)
 	t.Cleanup(stopTicking)
-	host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", policy, "") })
+	host.World().RunSafe(func() { err = host.session().BeginHosting("127.0.0.1:0", policy, "") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3051,7 +3051,7 @@ func aGuestWhosePlaceIsGoneSaysSo(t *testing.T, dropped bool) {
 		}
 		if dropped && wraithIn(host, slot) {
 			var err error
-			if host.World().RunSafe(func() { err = host.ctx.SessionCtl.DropPlayer(int(slot)) }); err != nil {
+			if host.World().RunSafe(func() { err = host.session().DropPlayer(int(slot)) }); err != nil {
 				t.Fatal(err)
 			}
 			dropped = false // once
@@ -3115,7 +3115,7 @@ func TestLeaveEndsARedialsFreeze(t *testing.T) {
 	_, guest, _ := guestOfAHost(t, AuthorityHost)
 	guest.membership.Freeze() // as its session asks while it redials its host
 	var err error
-	guest.World().RunSafe(func() { err = guest.ctx.SessionCtl.Leave() })
+	guest.World().RunSafe(func() { err = guest.session().Leave() })
 	if err != nil || !guest.membership.Leaving() {
 		t.Fatalf(":leave under a redial's freeze: %v, leaving %t", err, guest.membership.Leaving())
 	}
@@ -3143,8 +3143,8 @@ func TestAForkGoesOnInASessionOfItsOwn(t *testing.T) {
 	var hostErr, joinErr, leaveErr error
 	guest.World().RunSafe(func() {
 		authoring = guest.world.IsSessionCoordinator()
-		joinErr, leaveErr = guest.ctx.SessionCtl.JoinError(), guest.ctx.SessionCtl.LeaveError()
-		hostErr = guest.ctx.SessionCtl.HostError()
+		joinErr, leaveErr = guest.session().JoinError(), guest.session().LeaveError()
+		hostErr = guest.session().HostError()
 	})
 	if !authoring || guest.membership.LocalParticipant() != id || guest.authority.Term() != term+1 {
 		t.Fatalf("after its fork, participant %d authoring %t at term %d; want it authoring as %d at term %d",
@@ -3224,7 +3224,7 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	tickUntilCursor(t, host)
 	stopHost := tickInBackground(host)
 	t.Cleanup(stopHost)
-	host.World().RunSafe(func() { err = host.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityHost, "") })
+	host.World().RunSafe(func() { err = host.session().BeginHosting("127.0.0.1:0", AuthorityHost, "") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3289,7 +3289,7 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 		t.Fatalf("the relay's fork holds %v (entity, participant by slot); want itself, its bot and the person, %v", got, brought)
 	}
 	var joinErr error
-	relay.World().RunSafe(func() { joinErr = relay.ctx.SessionCtl.JoinError() })
+	relay.World().RunSafe(func() { joinErr = relay.session().JoinError() })
 	if joinErr == nil || !strings.Contains(joinErr.Error(), "already in a session") {
 		t.Fatalf("with the person it kept on the way back, the relay takes :join %v; want it refused", joinErr)
 	}
@@ -3368,14 +3368,14 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	// session to leave.
 	var hostErr, leaveErr error
 	relay.World().RunSafe(func() {
-		joinErr, hostErr, leaveErr = relay.ctx.SessionCtl.JoinError(), relay.ctx.SessionCtl.HostError(), relay.ctx.SessionCtl.LeaveError()
+		joinErr, hostErr, leaveErr = relay.session().JoinError(), relay.session().HostError(), relay.session().LeaveError()
 	})
 	if joinErr == nil || !strings.Contains(joinErr.Error(), "already in a session") || hostErr != nil || leaveErr != nil {
 		t.Fatalf("with the players it relayed back, the relay takes :join %v, :host %v, :leave %v; want :join refused and the others taken",
 			joinErr, hostErr, leaveErr)
 	}
 	addBot := func() (err error) {
-		back.World().RunSafe(func() { err = back.ctx.SessionCtl.AddBot("default") })
+		back.World().RunSafe(func() { err = back.session().AddBot("default") })
 		return err
 	}
 	if err := addBot(); err != nil {
@@ -3389,9 +3389,9 @@ func TestAPinnedForkTakesThePeopleItRelayedAlong(t *testing.T) {
 	var hosting string
 	var moved error
 	relay.World().RunSafe(func() {
-		moved = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", AuthorityMigrate, "")
+		moved = relay.session().BeginHosting("127.0.0.1:0", AuthorityMigrate, "")
 		relay.ctx.ClearStatusMessage() // the fork's alert, which a notice does not replace
-		err = relay.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", "")
+		err = relay.session().BeginHosting("127.0.0.1:0", "", "")
 		hosting = relay.ctx.GetStatusMessage()
 	})
 	// The person came back to a session that ends with its host, and holds it so.
@@ -3536,7 +3536,7 @@ func TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest(t *testing.T) {
 	injectExCommand(t, a, "bot add")
 	stopTicking := tickInBackground(a)
 	defer stopTicking()
-	ctl := a.ctx.SessionCtl
+	ctl := a.session()
 	// A seat learns its slot from its own gate, which can finish after the holder
 	// has applied its arrival; dropped before, :bot drop would dismiss its cursor.
 	waitUntil(t, func() bool {
@@ -3720,7 +3720,7 @@ func TestAForkKeepsTheHoldItsLostHostSet(t *testing.T) {
 		tickUntilCursor(t, a)
 		var err error
 		a.World().RunSafe(func() {
-			if err = a.ctx.SessionCtl.BeginHosting("127.0.0.1:0", "", ""); err == nil {
+			if err = a.session().BeginHosting("127.0.0.1:0", "", ""); err == nil {
 				tt.stop(a.ctx)
 			}
 		})
@@ -3799,12 +3799,12 @@ func TestALeavingHostTakesItsBotsAndShutsItsDoor(t *testing.T) {
 	}
 	addr := host.HostAddr()
 	var err error
-	host.World().RunSafe(func() { err = host.ctx.SessionCtl.AddBot("default") })
+	host.World().RunSafe(func() { err = host.session().AddBot("default") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitForSeats(t, host, 1)
-	seated := host.ctx.SessionCtl.Bots()[0]
+	seated := host.session().Bots()[0]
 	_, port := mustSocketJoiner(t, addr, fixtureSeed, BotWidth, BotHeight)
 	waitForCursors(t, host, 3)
 	itsBots := heldBy(host.membership.LocalParticipant())
@@ -3812,7 +3812,7 @@ func TestALeavingHostTakesItsBotsAndShutsItsDoor(t *testing.T) {
 
 	leaveAs(t, host)
 	waitForSeats(t, host, 1)
-	if again := host.ctx.SessionCtl.Bots()[0]; again.ID == seated.ID {
+	if again := host.session().Bots()[0]; again.ID == seated.ID {
 		t.Fatalf("the bot kept seat %d through the leave; want it seated again", again.ID)
 	}
 	waitForCursors(t, host, 2) // its own and its bot's: the guest is not in its world
@@ -3926,7 +3926,7 @@ func TestNoCheatsHoldsItsRunAndEveryGuestTillItLeaves(t *testing.T) {
 	// godSays is what a's :god answers and what its menu's God row reads
 	godSays := func(a *App) (answer, row string) {
 		ctx := a.Context()
-		a.World().RunSafe(func() { mode.ExecuteCommand(ctx, "god") })
+		a.World().RunSafe(func() { a.router.Execute("god") })
 		answer = ctx.GetStatusMessage()
 		a.Inject(&input.Intent{Type: input.IntentConfigMenu})
 		ctx.SetOverlaySelection("game")
@@ -4570,7 +4570,7 @@ func TestAPlayerWhoLeftAsANewGameBeganComesBack(t *testing.T) {
 		id, slot := arrival(t, host, guest)
 		stop()
 		run := host.Position().Run
-		mode.ExecuteCommand(host.Context(), "n")
+		host.router.Execute("n")
 		host.Settle()
 		host.Tick(shape.ticks)
 		_ = port.Close()
@@ -4645,9 +4645,9 @@ func heldAwayOf(t *testing.T, cfg Membership, start, witnessed bool) heldAway {
 	waitUntil(t, func() bool { h.step(1, guest); _, energy := h.cursor(h.host); return energy > 4000 }, "the guest's energy reaching its host")
 	if start {
 		h.host.Context().WaitStart.Store(true)
-		mode.ExecuteCommand(h.host.Context(), "n")
+		h.host.router.Execute("n")
 	} else {
-		mode.ExecuteCommand(h.host.Context(), "pause")
+		h.host.router.Execute("pause")
 	}
 	h.host.Settle()
 	// Crossed before the hold lands, the guest's own moves wait on the barrier with it
@@ -4715,7 +4715,7 @@ func (h heldAway) back(t *testing.T, opts ...func(*Config)) (*App, *link.SocketP
 
 // resume ends the host's pause and ticks everyone until what it held has applied.
 func (h heldAway) resume(others ...*App) {
-	mode.ExecuteCommand(h.host.Context(), "pause off")
+	h.host.router.Execute("pause off")
 	h.host.Settle()
 	h.step(2*parameter.NetworkBarrierMaxDelayTicks, others...)
 }
@@ -4738,7 +4738,7 @@ func TestAHeldSessionTakesBackAPlayerWhoseLinkDropped(t *testing.T) {
 			switch {
 			case shape.newGame:
 				h.host.Context().WaitStart.Store(false)
-				mode.ExecuteCommand(h.host.Context(), "n")
+				h.host.router.Execute("n")
 				h.host.Settle()
 				h.step(2*parameter.NetworkBarrierMaxDelayTicks, back)
 			case shape.start:
