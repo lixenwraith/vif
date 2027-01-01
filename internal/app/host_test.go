@@ -716,7 +716,7 @@ func TestHostCommandRunsUnderTheWorldLock(t *testing.T) {
 	injectExCommand(t, a, "bot add")
 	stopTicking := tickInBackground(a)
 	defer stopTicking()
-	seated := func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 && b.Graph == "default" }
+	seated := func(b parameter.BotSeat) bool { return !b.Joining && b.Slot == 1 && b.Graph == "default" }
 	for deadline := time.Now().Add(socketWait); !slices.ContainsFunc(a.session().Bots(), seated); {
 		if time.Now().After(deadline) {
 			t.Fatalf("the bot was not seated: %+v", a.session().Bots())
@@ -1055,7 +1055,7 @@ func waitForSeats(t *testing.T, a *App, n int) {
 	t.Helper()
 	seated := func() bool {
 		b := a.session().Bots()
-		return len(b) == n && !slices.ContainsFunc(b, func(s engine.BotSeat) bool { return s.Joining })
+		return len(b) == n && !slices.ContainsFunc(b, func(s parameter.BotSeat) bool { return s.Joining })
 	}
 	for deadline := time.Now().Add(socketWait); !seated(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -3540,7 +3540,7 @@ func TestADoorOpenedWhereNobodyCouldDialWaitsForItsFirstGuest(t *testing.T) {
 	// A seat learns its slot from its own gate, which can finish after the holder
 	// has applied its arrival; dropped before, :bot drop would dismiss its cursor.
 	waitUntil(t, func() bool {
-		return slices.ContainsFunc(ctl.Bots(), func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 })
+		return slices.ContainsFunc(ctl.Bots(), func(b parameter.BotSeat) bool { return !b.Joining && b.Slot == 1 })
 	}, "the bot on slot 1 to learn its slot")
 	waitUntil(t, func() bool { return statOf(a, "network.peers") == 1 }, "the bot's link")
 	var err error

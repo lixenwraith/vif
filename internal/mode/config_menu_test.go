@@ -5,6 +5,7 @@ import (
 
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/input"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn: a node's kind matches what
@@ -16,8 +17,8 @@ import (
 func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	r := NewRouter(ctx, input.NewMachine(), &awaySession{menuSession: menuSession{bots: []engine.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}},
-		graphs: []engine.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "default", Owner: "shipped"}},
+	r := NewRouter(ctx, input.NewMachine(), &awaySession{menuSession: menuSession{bots: []parameter.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}},
+		graphs: []parameter.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "default", Owner: "shipped"}},
 		near:   []engine.NearbySession{{ID: "aa/10.0.0.5", Target: "vif://10.0.0.5:7777"}}},
 		participants: []engine.SessionParticipant{{Entity: 7, Slot: 1}, {Entity: 8, Slot: 4, Holder: 1, Bot: true}}})
 	r.Execute("g")

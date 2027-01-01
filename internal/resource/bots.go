@@ -13,7 +13,7 @@ import (
 
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/vif/internal/bot"
-	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 )
 
@@ -58,7 +58,7 @@ func (o Options) Population(graph, scenario, network string) bot.Store {
 	return nil
 }
 
-// BotFiles runs one of engine.BotVerbs that keeps bot files, its word first, for a
+// BotFiles runs one of parameter.BotVerbs that keeps bot files, its word first, for a
 // run of sc, and returns what it tells the operator, a line each. A player's
 // graphs are the user root's bot/<name>.toml, and what every graph learned its
 // populations; a word names a graph, some of its networks and the scenario its
@@ -95,7 +95,7 @@ func BotFiles(o Options, sc Scenario, words []string) ([]string, error) {
 	case verb == "clear" && len(rest) == 1:
 		told, err = clearBot(kept, sc, rest[0])
 	default:
-		return nil, errors.New("usage: bot " + cmp.Or(engine.BotUsage(verb), engine.BotUsage("")))
+		return nil, errors.New("usage: bot " + cmp.Or(parameter.BotUsage(verb), parameter.BotUsage("")))
 	}
 	if err != nil {
 		return nil, err
@@ -197,11 +197,11 @@ func stems(dir, ext string) []string {
 // a root's first, the player's own among them, then the scenario's and the
 // shipped, each with what it has learned in sc: a population's rounds, their
 // recent mean and the member it fields
-func BotGraphs(o Options, sc Scenario) []engine.BotGraph {
-	var graphs []engine.BotGraph
+func BotGraphs(o Options, sc Scenario) []parameter.BotGraph {
+	var graphs []parameter.BotGraph
 	add := func(name, owner string) {
-		if !slices.ContainsFunc(graphs, func(g engine.BotGraph) bool { return g.Name == name }) {
-			graphs = append(graphs, engine.BotGraph{Name: name, Owner: owner})
+		if !slices.ContainsFunc(graphs, func(g parameter.BotGraph) bool { return g.Name == name }) {
+			graphs = append(graphs, parameter.BotGraph{Name: name, Owner: owner})
 		}
 	}
 	dir := paths.PopulationDir()
@@ -271,7 +271,7 @@ func listBots(o Options, sc Scenario) []string {
 // with the weights of the networks it names alone
 func createBot(o Options, sc Scenario, dir, name, source string, taking bool) (string, error) {
 	path := filepath.Join(dir, name+".toml")
-	if _, err := strconv.Atoi(name); !paths.IsKeymapName(name) || engine.BotUsage(name) != "" || err == nil {
+	if _, err := strconv.Atoi(name); !paths.IsKeymapName(name) || parameter.BotUsage(name) != "" || err == nil {
 		return "", fmt.Errorf("bot %q: a bot's name is one word that is no path, no count and no word of :bot", name)
 	}
 	if _, err := os.Lstat(path); err == nil {

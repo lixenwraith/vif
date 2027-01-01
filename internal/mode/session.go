@@ -3,6 +3,7 @@ package mode
 import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // Session is the run's session as its operator acts on it. The Router alone is given
@@ -82,12 +83,12 @@ type seats interface {
 	BotError() error
 	DropBot(slot int) error
 	RemoveBot(id uint64) error
-	Bots() []engine.BotSeat
-	// BotFiles runs one of BotVerbs that keeps bot files, its word first, and
-	// returns what it tells the operator, a line each.
+	Bots() []parameter.BotSeat
+	// BotFiles runs one of parameter.BotVerbs that keeps bot files, its word first,
+	// and returns what it tells the operator, a line each.
 	BotFiles(words []string) ([]string, error)
 	// BotGraphs names the graphs a seat of this run can play and whose each is
-	BotGraphs() []engine.BotGraph
+	BotGraphs() []parameter.BotGraph
 }
 
 // players is who is in the session, and the host's drop of one.

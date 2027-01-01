@@ -909,7 +909,7 @@ func TestAHoldersBotsComeAndGoAsParticipants(t *testing.T) {
 	// has applied its arrival; dropped before, :bot drop would dismiss its cursor.
 	ctl := holder.session()
 	waitUntil(t, func() bool {
-		return slices.ContainsFunc(ctl.Bots(), func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 })
+		return slices.ContainsFunc(ctl.Bots(), func(b parameter.BotSeat) bool { return !b.Joining && b.Slot == 1 })
 	}, "the seat on slot 1 to learn its slot")
 	var err error
 	holder.World().RunSafe(func() { err = ctl.DropBot(1) })
@@ -1688,7 +1688,7 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 		guest, leave := driveRun(t, "bot", cfg, "default", nil)
 		seated := func(run *App) bool {
 			bots := run.session().Bots()
-			return len(bots) > 0 && !slices.ContainsFunc(bots, func(b engine.BotSeat) bool { return b.Joining })
+			return len(bots) > 0 && !slices.ContainsFunc(bots, func(b parameter.BotSeat) bool { return b.Joining })
 		}
 		waitForCursors(t, host, 2+len(bots))
 		left := places(host, everyone)

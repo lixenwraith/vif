@@ -51,8 +51,8 @@ func TestSelectedCardScrollDeltaTraversesClippedCard(t *testing.T) {
 
 type menuSession struct {
 	Session
-	bots   []engine.BotSeat
-	graphs []engine.BotGraph
+	bots   []parameter.BotSeat
+	graphs []parameter.BotGraph
 	near   []engine.NearbySession
 	sites  []engine.SiteScenario // what every site offers a requested session
 	asked  []string              // the sites asked for what they offer
@@ -80,7 +80,7 @@ func (s *menuSession) ResetIdentity() error {
 func (s *menuSession) ResetIdentityError() error                 { return s.identityErr }
 func (s *menuSession) BotError() error                           { return s.botErr }
 func (s *menuSession) SessionSummary() string                    { return "Test session" }
-func (s *menuSession) Bots() []engine.BotSeat                    { return s.bots }
+func (s *menuSession) Bots() []parameter.BotSeat                 { return s.bots }
 func (s *menuSession) Participants() []engine.SessionParticipant { return nil }
 func (s *menuSession) Scenarios() ([]string, string)             { return []string{"fighter", "tower"}, "fighter" }
 func (s *menuSession) Journaling() bool                          { return false }
@@ -127,7 +127,7 @@ func (s *menuSession) DropBot(slot int) error {
 	s.calls = append(s.calls, fmt.Sprintf("drop %d", slot))
 	return nil
 }
-func (s *menuSession) BotGraphs() []engine.BotGraph { return s.graphs }
+func (s *menuSession) BotGraphs() []parameter.BotGraph { return s.graphs }
 func (s *menuSession) BotFiles(words []string) ([]string, error) {
 	s.calls = append(s.calls, "files "+strings.Join(words, "|"))
 	return []string{"first", "last"}, nil
@@ -473,7 +473,7 @@ func TestConfigFormsPreserveEditsOnFailureAndCancelWithoutSubmitting(t *testing.
 func TestConfigSessionActionsRevalidateAndForwardFormValues(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &menuSession{bots: []engine.BotSeat{{ID: 10, Slot: 2, Graph: "default"}}}
+	session := &menuSession{bots: []parameter.BotSeat{{ID: 10, Slot: 2, Graph: "default"}}}
 	r := NewRouter(ctx, input.NewMachine(), session)
 	for _, tt := range []struct {
 		page, key string
@@ -561,7 +561,7 @@ func TestABotIsSeatedFromItsGraphsRow(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	const learned = "raid 814 rounds, recent 51440, fields 140138 over 12"
-	session := &menuSession{graphs: []engine.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "cave", Owner: "scenario cave's", Learned: learned}, {Name: "default", Owner: "shipped"}}}
+	session := &menuSession{graphs: []parameter.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "cave", Owner: "scenario cave's", Learned: learned}, {Name: "default", Owner: "shipped"}}}
 	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()
 	r.showConfigMenu("multiplayer")
@@ -586,7 +586,7 @@ func TestABotIsSeatedFromItsGraphsRow(t *testing.T) {
 func TestABotRowSaysWhyTheRunTakesNoBot(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &menuSession{graphs: []engine.BotGraph{{Name: "default", Owner: "shipped"}},
+	session := &menuSession{graphs: []parameter.BotGraph{{Name: "default", Owner: "shipped"}},
 		botErr: errors.New("scenario tutorial seats one player, so no bot joins it")}
 	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()

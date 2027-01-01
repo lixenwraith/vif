@@ -15,7 +15,6 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -365,12 +364,12 @@ func (m *Membership) SeatGraphs() []string {
 	return specs
 }
 
-func (m *Membership) botSeats() []engine.BotSeat {
+func (m *Membership) botSeats() []parameter.BotSeat {
 	m.seatsMu.Lock()
 	defer m.seatsMu.Unlock()
-	bots := make([]engine.BotSeat, 0, len(m.seats))
+	bots := make([]parameter.BotSeat, 0, len(m.seats))
 	for _, s := range m.seats {
-		bots = append(bots, engine.BotSeat{ID: s.number, Joining: s.id.Load() == 0, Slot: uint8(s.slot.Load()),
+		bots = append(bots, parameter.BotSeat{ID: s.number, Joining: s.id.Load() == 0, Slot: uint8(s.slot.Load()),
 			Graph: s.graph.Name, Stopping: s.halted()})
 	}
 	return bots

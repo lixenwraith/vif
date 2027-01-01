@@ -65,7 +65,7 @@ func (c Control) DropBot(slot int) error {
 	return c.m.dropPlayerLocked(e)
 }
 func (c Control) RemoveBot(id uint64) error { return c.m.removeSeat(id) }
-func (c Control) Bots() []engine.BotSeat    { return c.m.botSeats() }
+func (c Control) Bots() []parameter.BotSeat { return c.m.botSeats() }
 
 // BotFiles keeps bot files for this run's scenario; list ends with the run's seats
 func (c Control) BotFiles(words []string) ([]string, error) {
@@ -78,7 +78,7 @@ func (c Control) BotFiles(words []string) ([]string, error) {
 
 // BotGraphs reads each graph's populations at most once a second: the menu asks
 // each frame it shows them
-func (c Control) BotGraphs() []engine.BotGraph {
+func (c Control) BotGraphs() []parameter.BotGraph {
 	if now := time.Now(); now.Sub(c.m.botGraphsAt) >= time.Second { // [wall] a menu's refresh
 		c.m.botGraphs, c.m.botGraphsAt = resource.BotGraphs(c.m.run.Resources(), *c.m.scenario), now
 	}

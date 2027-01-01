@@ -63,7 +63,7 @@ func (r *Router) Execute(command string) CommandResult {
 	cmd := parts[0]
 	args := parts[1:]
 	if cmd == "bot" {
-		args = engine.BotWords(command[len(cmd):]) // a path it names may hold a space
+		args = parameter.BotWords(command[len(cmd):]) // a path it names may hold a space
 	}
 	if cmd == "r" && ctx.ReplaySeek != nil {
 		cmd = "replay" // a replay's regions are the recording's, so :r is the replay's own
@@ -1606,11 +1606,11 @@ func handleAccountCommand(ctx *engine.GameContext, s accounts, cmd string, args 
 }
 
 // handleBotCommand seats or drops the bots this run holds, or keeps bot files,
-// by the verb engine.BotVerbs names. Outside the live-session guard, like :host:
+// by the verb parameter.BotVerbs names. Outside the live-session guard, like :host:
 // a bot joins the session as any participant does.
 func handleBotCommand(ctx *engine.GameContext, s seats, args []string) CommandResult {
 	var err error
-	switch verb, rest := engine.BotVerb(args); {
+	switch verb, rest := parameter.BotVerb(args); {
 	case verb == "add" && len(rest) <= 1:
 		if err = s.AddBot(strings.Join(rest, "")); err == nil {
 			ctx.SetStatusMessage("Bot joining; :bot list names this run's bots", parameter.StatusNotice)
@@ -1624,7 +1624,7 @@ func handleBotCommand(ctx *engine.GameContext, s seats, args []string) CommandRe
 			}
 		}
 	case verb == "add" || verb == "drop":
-		setCommandError(ctx, "Usage: :bot "+engine.BotUsage(verb))
+		setCommandError(ctx, "Usage: :bot "+parameter.BotUsage(verb))
 	default:
 		err = botFiles(ctx, s, args)
 	}

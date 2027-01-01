@@ -84,7 +84,7 @@ var configForms = map[string]configFormSpec{
 		description: "List the graphs this run can seat with what each has learned, or keep your own, as :bot does: " + strings.Join(botFileVerbs(), "; ") + ".",
 		fields:      []configFormField{{label: "Verb", value: "list", help: "A verb of :bot and what follows it.", input: inputText}},
 		submit: func(r *Router, f *tui.FormState) error {
-			return botFiles(r.ctx, r.session, engine.BotWords(f.Value(0)))
+			return botFiles(r.ctx, r.session, parameter.BotWords(f.Value(0)))
 		},
 	},
 	"host": {
@@ -538,9 +538,9 @@ func (r *Router) nearbyConfigOptions() []configNode {
 // botFileVerbs spells each verb of :bot that keeps bot files with what follows it
 func botFileVerbs() []string {
 	var spelled []string
-	for _, v := range engine.BotVerbs {
+	for _, v := range parameter.BotVerbs {
 		if v[0] != "add" && v[0] != "drop" {
-			spelled = append(spelled, engine.BotUsage(v[0]))
+			spelled = append(spelled, parameter.BotUsage(v[0]))
 		}
 	}
 	return spelled
