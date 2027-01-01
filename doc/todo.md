@@ -564,7 +564,7 @@ second of game time later. What that leaves:
 
 - No status key says which slots are bots', so a scenario's guard cannot ask.
 - A defeat a bot's owner crossed inside its lead of the bot's return latches
-  the bot again, and it comes back a second time (`NetworkSystem.settles`).
+  the bot again, and it comes back a second time (`barrier.settles`).
   Refuse a report produced before the slot's last spawn.
 - `recall` arms every cursor again at any cursor's spawn, a bot's return among
   them (`PlayerActive`'s `EventCursorSpawned` transition).
@@ -1655,7 +1655,7 @@ behind. What those rules leave:
   the owner's to widen (Tighten what a relay and a successor are trusted with). The walk's
   fuzz meets it once in some seventy thousand random parties.
 - **A peer link to the relay whose own link went** reads as the way up again, by its
-  participant alone (`NetworkSystem.up`), though that relay carries only whom it served or
+  participant alone (`relayTree.up`), though that relay carries only whom it served or
   its player offers to: the run looks for no other and is behind nobody until its place
   lapses. Letting the relay go as that link opens would have a run that stands find none
   (Settle what a hold leaves; read, not run).

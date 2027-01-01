@@ -31,108 +31,54 @@ import (
 // remote cursor's owner-authored cells, which makes the synced value their single
 // authority (D-13).
 type NetworkSystem struct {
-	world *engine.World
+	toggle
+	station
 
-	// Barrier state is written from the push path, on the world lock or off it, and
-	// drained under the tick.
-	mu        sync.Mutex
-	crossings []event.ScheduledWireFrame
-	// scheduled holds artifacts not yet admitted, applied (below) the admitted ones:
-	// admissibleFromSource runs as each applies, so code acting on what is scheduled
-	// checks admission itself (keepLost). Each source's stand in the order it made
-	// them, which is the order they apply in.
-	scheduled      []barrierArtifact
-	scheduledBytes int
-	epochs         [participantSlots]window
-	// rawEpochs dedupes the raw epochs this instance only passes on toward the
-	// authority; the committed copy shares their key and must still be admitted.
-	// seqs takes each source's crossing sequences once, whatever epoch carries
-	// them; ownCommitted is the own epochs returned committed, for the handoff.
-	rawEpochs       [participantSlots]window
-	seqs            [participantSlots]window
-	ownCommitted    window
-	productionEpoch uint64
-	crossSeq        uint64
-	// appliedCrossSeq is the contiguous source-local sequence through which every
-	// ordinary local crossing has completed dispatch, or an install discarded as
-	// held by the world it wrote. Barrier-bound sequences are closed when scheduled
-	// because snapshots classify those by their agreed ApplyTick. appliedAhead holds
-	// completions that raced an earlier publisher; a capture exposes the prefix.
-	appliedCrossSeq uint64
-	appliedAhead    map[uint64]struct{}
-	localSource     uint32
-	delayTicks      uint64
-
-	// lastApplyTick is the newest apply tick this source has assigned, held until the
-	// production epoch catches it: a shrinking lead would otherwise number the next
-	// artifact below one already scheduled, and a receiver orders by (ApplyTick,
-	// Source, Seq), so two of its crossings would arrive in the other order.
-	// lastApplyCount is how many it has assigned that tick, of its share of one.
-	lastApplyTick  uint64
-	lastApplyCount int
-	encodeErr      int64
-	barrierActive  atomic.Bool
-
-	// settling holds an own cursor's defeat until the crossings its owner made by the
-	// close of its tick have applied here, and drops it if its undoing comes first: a
-	// hit already on its way pays its energy back before anyone hears of the defeat it
-	// undoes, as one tick settles both in solo play.
-	settling []settlingDefeat
-
-	// appliedPeerSeq is each remote source's highest applied sequence. Unlike the
-	// local contiguous prefix, a remote fence advances past refused frames because
-	// they will not arrive again; relay reordering is repaired by correction.
-	appliedPeerSeq [participantSlots]uint64
-
-	// snapshotFloor and snapshotFences are the tick and fences the last installed
-	// capture was read at, which a projection may have carried the world past.
-	// Barrier-bound membership uses ApplyTick; ordinary crossings use source
-	// sequence because the authority may have applied them late.
-	snapshotFloor     uint64
-	snapshotAuthority uint32
-	snapshotFences    link.CrossingFences
-
-	// ahead is the epochs and syncs of the run after this one that came before this
-	// instance's own reset, kept for aheadRun in the order they came, from tick
-	// aheadSince. aheadAt is the tick the authority's first one came at, zero with
-	// none: its word that this run has ended, whatever became of the reset (leaveRun).
-	ahead      []aheadMessage
-	aheadRun   uint64
-	aheadSince uint64
-	aheadAt    uint64
-
-	// What the authority's headers are held against (HearAuthority): startRun is the run one
-	// named as waiting for its host's start, zero for none, rateAt the tick the last rate
-	// to apply here crossed for, and ended the last tick known of an earlier run than this one,
-	// the one it left as it entered this.
-	startRun uint64
-	rateAt   uint64
-	ended    event.Stamp
+	// The parts, each with the state it owns. What is left below is the roster's changes,
+	// which reach into all of them, and the tick's.
+	barrier
+	relayTree
+	ownerSync
+	pacer
+	playoutLead
+	runEdge
 
 	buf [parameter.NetworkDrainWindow]link.Inbound // per-tick drain window
 
-	syncSeq  uint64
-	lastSync [parameter.MaxPlayers]uint64 // last applied sync per slot, for reordering
-	// states are owner-authored syncs waiting for the tick the authority committed
-	// them to, and stateSeen the newest sequence scheduled per slot, which is what
-	// stops a flood from scheduling one twice.
-	states       []pendingState
-	stateSeen    [parameter.MaxPlayers]uint64
-	rawStateSeen [parameter.MaxPlayers]uint64
-	departed     [participantSlots]bool       // participants already announced or noticed
-	expiring     [participantSlots]bool       // Wraiths whose dismissal this authority has crossed
-	lost         [participantSlots]lostChange // roster changes a reset interrupted, for the new game to announce again
-	rosterDue    [participantSlots]rosterDue  // roster changes pushed for this tick that no handler has taken
-	closed       [participantSlots]bool       // links this instance closed as their departure applied, their loss unnoticed yet
-	arriveAt     uint64                       // the tick this run's own arrival applies at, once it is scheduled
-	placeAt      uint64                       // the tick the last change to its own place applies at, that arrival or a departure
-	settleOwed   uint64                       // own placements dropped with no install to report them, which the next settles
-	restart      waitRestart                  // the restart of every Wraith's wait this authority owes a door's opening
-	ticks        uint64
-	statSent     *atomic.Int64
-	statRecv     *atomic.Int64
-	statState    *atomic.Int64
-	statDrop     *atomic.Int64
+	departed  [participantSlots]bool       // participants already announced or noticed
+	expiring  [participantSlots]bool       // Wraiths whose dismissal this authority has crossed
+	lost      [participantSlots]lostChange // roster changes a reset interrupted, for the new game to announce again
+	rosterDue [participantSlots]rosterDue  // roster changes pushed for this tick that no handler has taken
+	closed    [participantSlots]bool       // links this instance closed as their departure applied, their loss unnoticed yet
+	restart   waitRestart                  // the restart of every Wraith's wait this authority owes a door's opening
+	ticks     uint64
+
+	// snapshot reassembles the authority's correction, which is the only message
+	// whose size is a function of the world and so the only one that arrives in
+	// pieces. One per node rather than one per peer: the flood terminates because a
+	// node relays only chunks it admitted, and an assembly per peer admits the same
+	// chunk once per path instead, which is a cycle the mesh closes.
+	snapshot link.SnapshotAssembly
+
+	// Last reported transport loss, so a new one is logged once rather than per tick.
+	lastLostIn  uint64
+	lastLostOut uint64
+}
+
+// station is where this run stands in its session, read off the world: its tick, run and
+// term, the authority it follows and its port. Every part of the network system embeds
+// it, and it holds nothing of its own to change.
+type station struct {
+	*netCells
+	world *engine.World
+}
+
+// netCells is every status cell the network system publishes, and what Init clears of them.
+type netCells struct {
+	statSent  *atomic.Int64
+	statRecv  *atomic.Int64
+	statState *atomic.Int64
+	statDrop  *atomic.Int64
 
 	statDeferred      *atomic.Int64
 	statAppliedLocal  *atomic.Int64
@@ -200,17 +146,89 @@ type NetworkSystem struct {
 	// only reason the report says anything about the world at all.
 	statMagnitude *atomic.Int64
 
-	// snapshot reassembles the authority's correction, which is the only message
-	// whose size is a function of the world and so the only one that arrives in
-	// pieces. One per node rather than one per peer: the flood terminates because a
-	// node relays only chunks it admitted, and an assembly per peer admits the same
-	// chunk once per path instead, which is a cycle the mesh closes.
-	snapshot link.SnapshotAssembly
+	statPaceLate  *atomic.Int64
+	statPaceTrim  *atomic.Int64
+	statPaceSteps *atomic.Int64
 
-	// authorityTick is the newest tick of this run the authority is known to have
-	// closed, by its epochs, and farTick what the last one past the apply window named;
-	// see noteAuthorityTick.
-	authorityTick, farTick uint64
+	// The feed this run serves its audience, or follows as a viewer (publishFeed)
+	statFeedViewers, statFeedPlayers, statFeedData, statFeedExtra, statFeedStart, statFeedPlain *atomic.Int64
+	statFeedOut, statFeedDropped, statFeedRefused, statFeedIn, statFeedBacklog                  *atomic.Int64
+
+	// Every counter this system publishes, collected as it is registered. Init
+	// clears the session by ranging these rather than by restating each name, so a
+	// counter added to the constructor cannot be left carrying the previous run.
+	resetInts    []*atomic.Int64
+	resetBools   []*atomic.Bool
+	resetStrings []*status.AtomicString
+}
+
+// barrier is every crossing this instance holds: made and yet to be sent, scheduled for its
+// tick, applied and kept for a projection, with the windows and the fences that take each
+// once. A crossing is pushed on the world lock or off it, so mu guards what a push touches,
+// and nothing is locked under it; the world lock guards the rest.
+type barrier struct {
+	station
+
+	mu        sync.Mutex
+	crossings []event.ScheduledWireFrame
+	// scheduled holds artifacts not yet admitted, applied (below) the admitted ones:
+	// admissibleFromSource runs as each applies, so code acting on what is scheduled
+	// checks admission itself (keepLost). Each source's stand in the order it made
+	// them, which is the order they apply in.
+	scheduled      []barrierArtifact
+	scheduledBytes int
+	epochs         [participantSlots]window
+	// rawEpochs dedupes the raw epochs this instance only passes on toward the
+	// authority; the committed copy shares their key and must still be admitted.
+	// seqs takes each source's crossing sequences once, whatever epoch carries
+	// them; ownCommitted is the own epochs returned committed, for the handoff.
+	rawEpochs       [participantSlots]window
+	seqs            [participantSlots]window
+	ownCommitted    window
+	productionEpoch uint64
+	crossSeq        uint64
+	// appliedCrossSeq is the contiguous source-local sequence through which every
+	// ordinary local crossing has completed dispatch, or an install discarded as
+	// held by the world it wrote. Barrier-bound sequences are closed when scheduled
+	// because snapshots classify those by their agreed ApplyTick. appliedAhead holds
+	// completions that raced an earlier publisher; a capture exposes the prefix.
+	appliedCrossSeq uint64
+	appliedAhead    map[uint64]struct{}
+	localSource     uint32
+	delayTicks      uint64
+
+	// lastApplyTick is the newest apply tick this source has assigned, held until the
+	// production epoch catches it: a shrinking lead would otherwise number the next
+	// artifact below one already scheduled, and a receiver orders by (ApplyTick,
+	// Source, Seq), so two of its crossings would arrive in the other order.
+	// lastApplyCount is how many it has assigned that tick, of its share of one.
+	lastApplyTick  uint64
+	lastApplyCount int
+	encodeErr      int64
+	barrierActive  atomic.Bool
+
+	// settling holds an own cursor's defeat until the crossings its owner made by the
+	// close of its tick have applied here, and drops it if its undoing comes first: a
+	// hit already on its way pays its energy back before anyone hears of the defeat it
+	// undoes, as one tick settles both in solo play.
+	settling []settlingDefeat
+
+	// appliedPeerSeq is each remote source's highest applied sequence. Unlike the
+	// local contiguous prefix, a remote fence advances past refused frames because
+	// they will not arrive again; relay reordering is repaired by correction.
+	appliedPeerSeq [participantSlots]uint64
+
+	// snapshotFloor and snapshotFences are the tick and fences the last installed
+	// capture was read at, which a projection may have carried the world past.
+	// Barrier-bound membership uses ApplyTick; ordinary crossings use source
+	// sequence because the authority may have applied them late.
+	snapshotFloor     uint64
+	snapshotAuthority uint32
+	snapshotFences    link.CrossingFences
+
+	arriveAt   uint64 // the tick this run's own arrival applies at, once it is scheduled
+	placeAt    uint64 // the tick the last change to its own place applies at, that arrival or a departure
+	settleOwed uint64 // own placements dropped with no install to report them, which the next settles
 
 	// suffix retains ordinary crossings for projection; barrier-bound artifacts
 	// are retained in applied instead. lostSeq marks the newest evicted sequence:
@@ -228,33 +246,24 @@ type NetworkSystem struct {
 	applied  []barrierArtifact
 	retained uint64
 
-	// due, retain and dueStates are applyDue's per-tick scratch, reused: one tick
-	// runs at a time, and what a tick applied is dead by the next.
+	// due and retain are applyDue's per-tick scratch, reused: one tick runs at a
+	// time, and what a tick applied is dead by the next.
 	due, retain []barrierArtifact
-	dueStates   []pendingState
 
 	// tickLoad is a commit's scratch: its source's scheduled crossings by apply tick.
 	tickLoad map[uint64]int
 
-	// paceSamples holds the newest arrival offsets of the authority's epochs, or on
-	// a viewer the closed ticks it had in hand (paceViewer), and paceCount how many
-	// are live; paceSettled is the first local tick sampled after the last step is
-	// served. See observeAuthorityEpoch.
-	paceSamples [parameter.NetworkPaceWindow]int64
-	paceCount   int
-	paceLatest  int64
-	paceKnown   bool
-	// paceStale is pacing's verdict that this instance is out of step: its last
-	// decision stepped, or the latest arrival was late beyond the band.
-	paceStale   bool
-	paceSettled uint64
+	// places is, per participant, what each roster change here and each world installed said
+	// of its place, which a world past the next change no longer shows (passLocked).
+	places [participantSlots]placeRecord
+}
 
-	// pathAge is the age at which the authority committed the newest of this
-	// instance's own epochs, pathEpoch which one, and pathWorst the worst age a copy
-	// returned since the lead last read one; see noteOwnCommit.
-	pathAge   int64
-	pathWorst int64
-	pathEpoch uint64
+// relayTree is this instance's place among its relays: the link that leads to the authority,
+// and the participants behind it, whose artifacts it carries up and to whom it passes the
+// authority's down. The world lock guards it.
+type relayTree struct {
+	station
+	barrier *barrier
 
 	// downAt is, per link, the tick a raw artifact was last taken on it or the
 	// participant on it joined through this instance: the links behind this one.
@@ -273,37 +282,96 @@ type NetworkSystem struct {
 	// carriers is, per participant with no link here, whom it is behind: the one the
 	// session layer named, or whose link its last raw epoch was taken on (lead).
 	carriers [participantSlots]carrierRecord
+}
 
-	// places is, per participant, what each roster change here and each world installed said
-	// of its place, which a world past the next change no longer shows (passLocked).
-	places [participantSlots]placeRecord
+// ownerSync is the owner-authored state of the cursors (D-13): what this instance says of its
+// own, and what others said of theirs, each waiting for its tick. The world lock guards it.
+type ownerSync struct {
+	station
+	barrier   *barrier
+	relayTree *relayTree
+
+	syncSeq  uint64
+	lastSync [parameter.MaxPlayers]uint64 // last applied sync per slot, for reordering
+	// states are owner-authored syncs waiting for the tick the authority committed
+	// them to, and stateSeen the newest sequence scheduled per slot, which is what
+	// stops a flood from scheduling one twice.
+	states       []pendingState
+	stateSeen    [parameter.MaxPlayers]uint64
+	rawStateSeen [parameter.MaxPlayers]uint64
+
+	dueStates []pendingState // writeDueStates' per-tick scratch, reused as the barrier's due is
+}
+
+// pacer keeps a guest's clock by its authority's epochs, or a viewer's by its feed. The world
+// lock guards it.
+type pacer struct {
+	station
+	barrier *barrier
+
+	// paceSamples holds the newest arrival offsets of the authority's epochs, or on
+	// a viewer the closed ticks it had in hand (paceViewer), and paceCount how many
+	// are live; paceSettled is the first local tick sampled after the last step is
+	// served. See observeAuthorityEpoch.
+	paceSamples [parameter.NetworkPaceWindow]int64
+	paceCount   int
+	paceLatest  int64
+	paceKnown   bool
+	// paceStale is pacing's verdict that this instance is out of step: its last
+	// decision stepped, or the latest arrival was late beyond the band.
+	paceStale   bool
+	paceSettled uint64
+}
+
+// playoutLead reads the lead this instance stamps its crossings with, off the age at which
+// the authority commits its epochs. The world lock guards it.
+type playoutLead struct {
+	station
+	barrier *barrier
+
+	// pathAge is the age at which the authority committed the newest of this
+	// instance's own epochs, pathEpoch which one, and pathWorst the worst age a copy
+	// returned since the lead last read one; see noteOwnCommit.
+	pathAge   int64
+	pathWorst int64
+	pathEpoch uint64
 
 	// leadWindow holds the own lead's reading at each of the last
 	// NetworkBarrierRenegotiateTicks ticks, leadCount how many have been read, and
 	// leadPushed the change already pushed and not yet dispatched.
-	leadWindow    [parameter.NetworkBarrierRenegotiateTicks]uint64
-	leadCount     uint64
-	leadPushed    uint64
-	statPaceLate  *atomic.Int64
-	statPaceTrim  *atomic.Int64
-	statPaceSteps *atomic.Int64
+	leadWindow [parameter.NetworkBarrierRenegotiateTicks]uint64
+	leadCount  uint64
+	leadPushed uint64
+}
 
-	// The feed this run serves its audience, or follows as a viewer (publishFeed)
-	statFeedViewers, statFeedPlayers, statFeedData, statFeedExtra, statFeedStart, statFeedPlain *atomic.Int64
-	statFeedOut, statFeedDropped, statFeedRefused, statFeedIn, statFeedBacklog                  *atomic.Int64
+// runEdge is what passes between one run and the next: what came ahead of this instance's
+// reset, the authority's word that this run is over, and how far that one's clock is known to
+// have come. The world lock guards it.
+type runEdge struct {
+	station
+	barrier *barrier
 
-	// Last reported transport loss, so a new one is logged once rather than per tick.
-	lastLostIn  uint64
-	lastLostOut uint64
+	// ahead is the epochs and syncs of the run after this one that came before this
+	// instance's own reset, kept for aheadRun in the order they came, from tick
+	// aheadSince. aheadAt is the tick the authority's first one came at, zero with
+	// none: its word that this run has ended, whatever became of the reset (leaveRun).
+	ahead      []aheadMessage
+	aheadRun   uint64
+	aheadSince uint64
+	aheadAt    uint64
 
-	// Every counter this system publishes, collected as it is registered. Init
-	// clears the session by ranging these rather than by restating each name, so a
-	// counter added to the constructor cannot be left carrying the previous run.
-	resetInts    []*atomic.Int64
-	resetBools   []*atomic.Bool
-	resetStrings []*status.AtomicString
+	// What the authority's headers are held against (HearAuthority): startRun is the run one
+	// named as waiting for its host's start, zero for none, rateAt the tick the last rate
+	// to apply here crossed for, and ended the last tick known of an earlier run than this one,
+	// the one it left as it entered this.
+	startRun uint64
+	rateAt   uint64
+	ended    event.Stamp
 
-	toggle
+	// authorityTick is the newest tick of this run the authority is known to have
+	// closed, by its epochs, and farTick what the last one past the apply window named;
+	// see noteAuthorityTick.
+	authorityTick, farTick uint64
 }
 
 // localCrossing retains the wire representation so projection, authority
@@ -324,19 +392,19 @@ type localCrossing struct {
 
 // intStat, boolStat and textStat register one counter and enroll it in the set Init
 // clears, so registration and reset cannot drift apart.
-func (s *NetworkSystem) intStat(reg *status.Registry, key string) *atomic.Int64 {
+func (s *netCells) intStat(reg *status.Registry, key string) *atomic.Int64 {
 	c := reg.Ints.Get(key)
 	s.resetInts = append(s.resetInts, c)
 	return c
 }
 
-func (s *NetworkSystem) boolStat(reg *status.Registry, key string) *atomic.Bool {
+func (s *netCells) boolStat(reg *status.Registry, key string) *atomic.Bool {
 	c := reg.Bools.Get(key)
 	s.resetBools = append(s.resetBools, c)
 	return c
 }
 
-func (s *NetworkSystem) textStat(reg *status.Registry, key string) *status.AtomicString {
+func (s *netCells) textStat(reg *status.Registry, key string) *status.AtomicString {
 	c := reg.Strings.Get(key)
 	s.resetStrings = append(s.resetStrings, c)
 	return c
@@ -531,7 +599,13 @@ type barrierArtifact struct {
 func frameBytes(f event.WireFrame) int { return len(f.Payload) }
 
 func NewNetworkSystem(world *engine.World) engine.System {
-	s := &NetworkSystem{world: world, tickLoad: map[uint64]int{}}
+	at := station{world: world, netCells: &netCells{}}
+	s := &NetworkSystem{station: at, barrier: barrier{station: at, tickLoad: map[uint64]int{}}}
+	s.relayTree = relayTree{station: at, barrier: &s.barrier}
+	s.ownerSync = ownerSync{station: at, barrier: &s.barrier, relayTree: &s.relayTree}
+	s.pacer = pacer{station: at, barrier: &s.barrier}
+	s.playoutLead = playoutLead{station: at, barrier: &s.barrier}
+	s.runEdge = runEdge{station: at, barrier: &s.barrier}
 
 	reg := world.Resources.Status
 	s.statSent = s.intStat(reg, "network.crossings_sent")
@@ -732,7 +806,7 @@ func (s *NetworkSystem) keepLost() {
 // port returns the live endpoint, nil when no transport is attached. Read per tick
 // rather than cached at construction: an embedder or a harness may attach one after
 // the system set is sealed.
-func (s *NetworkSystem) port() engine.NetworkPort {
+func (s *station) port() engine.NetworkPort {
 	if s.world.Resources.Network == nil {
 		return nil
 	}
@@ -838,7 +912,7 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 
 // openSlot starts a slot's owner syncs over for the run an arrival at tick at gives it, whose
 // own count from one, and drops what waits of the last run's by then.
-func (s *NetworkSystem) openSlot(slot uint8, at uint64) {
+func (s *ownerSync) openSlot(slot uint8, at uint64) {
 	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
 	s.states = slices.DeleteFunc(s.states, func(st pendingState) bool { return st.payload.Slot == slot && st.applyTick <= at })
 }
@@ -867,7 +941,7 @@ func (s *NetworkSystem) holderGone(holder uint32) (gone, dismissed bool) {
 }
 
 // participantID is this instance's canonical identity in the session.
-func (s *NetworkSystem) participantID() uint32 {
+func (s *barrier) participantID() uint32 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.localSource
@@ -876,20 +950,20 @@ func (s *NetworkSystem) participantID() uint32 {
 // localTick is this instance's completed tick, which an arriving apply tick is
 // judged against: the count a tick in progress has not advanced, so the two drain
 // paths, a tick's body and a join's between ticks, read alike.
-func (s *NetworkSystem) localTick() uint64 {
+func (s *station) localTick() uint64 {
 	return s.world.Resources.Game.State.GetGameTicks()
 }
 
 // localRun is the run this instance's ticks count in, which every batch it
 // sends names and every batch it takes must name: a reset applies at one agreed
 // tick, and what a guest sent a round trip before it arrives after.
-func (s *NetworkSystem) localRun() uint64 {
+func (s *station) localRun() uint64 {
 	return s.world.Resources.Event.Queue.Stamp().Run
 }
 
 // term is the authority's generation this instance follows or authors, which every batch
 // names beside its run and that authority.
-func (s *NetworkSystem) term() uint64 {
+func (s *station) term() uint64 {
 	if r := s.world.Resources.Network; r != nil {
 		return r.Term.Load()
 	}
@@ -920,7 +994,7 @@ func (s *NetworkSystem) adoptDelay(ticks uint64) {
 }
 
 // barrierDelayTicks returns this instance's own lead.
-func (s *NetworkSystem) barrierDelayTicks() uint64 {
+func (s *barrier) barrierDelayTicks() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.delayTicks
@@ -1134,7 +1208,7 @@ func (s *NetworkSystem) Waits(participant uint32) bool {
 // arrivalScheduled reports that the last roster change scheduled for participant is
 // its arrival, and that arrival: a link it loses from here on is a departure of its
 // own, from the slot it arrives in while its cursor is still to make.
-func (s *NetworkSystem) arrivalScheduled(participant uint32) (arrival scheduledChange, last bool) {
+func (s *barrier) arrivalScheduled(participant uint32) (arrival scheduledChange, last bool) {
 	s.eachRosterScheduled(func(c scheduledChange) {
 		if c.participant == participant {
 			arrival, last = c, c.arrives
@@ -1160,7 +1234,7 @@ func (s *NetworkSystem) seat(participant uint32) bool {
 // departure that keeps its place: away already to a door that takes its key back,
 // since a held session reaches no tick to apply it at. One a dismissal is scheduled
 // for is not coming back. Caller MUST hold updateMutex.
-func (s *NetworkSystem) Departing() (out []uint32) {
+func (s *barrier) Departing() (out []uint32) {
 	var dismissed []uint32
 	s.eachRosterScheduled(func(c scheduledChange) {
 		out = slices.DeleteFunc(out, func(was uint32) bool { return was == c.participant })
@@ -1176,7 +1250,7 @@ func (s *NetworkSystem) Departing() (out []uint32) {
 
 // Arriving is each arrival scheduled here, in the order they crossed. Caller MUST hold
 // updateMutex.
-func (s *NetworkSystem) Arriving() (out []event.ParticipantJoinedPayload) {
+func (s *barrier) Arriving() (out []event.ParticipantJoinedPayload) {
 	s.eachRosterScheduled(func(c scheduledChange) {
 		if c.arrival != nil {
 			out = append(out, *c.arrival)
@@ -1196,7 +1270,7 @@ type scheduledChange struct {
 
 // eachRosterScheduled visits, in the order they crossed, the roster changes this
 // barrier holds for a later tick: the authority's alone.
-func (s *NetworkSystem) eachRosterScheduled(visit func(scheduledChange)) {
+func (s *barrier) eachRosterScheduled(visit func(scheduledChange)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range s.scheduled {
@@ -1216,7 +1290,7 @@ func (s *NetworkSystem) eachRosterScheduled(visit func(scheduledChange)) {
 
 // numberOnLocked has a superseding run number on from the one it replaced, whose fence a
 // capture read before now still names. Caller holds s.mu, its own identity in range.
-func (s *NetworkSystem) numberOnLocked() {
+func (s *barrier) numberOnLocked() {
 	if s.superseding() {
 		s.crossSeq = max(s.crossSeq, s.seqs[s.localSource].newest(), s.snapshotFences.Seq(link.PeerID(s.localSource)))
 		s.appliedCrossSeq = max(s.appliedCrossSeq, s.crossSeq)
@@ -1228,7 +1302,7 @@ func (s *NetworkSystem) numberOnLocked() {
 // session. What waits here committed past that tick is that run's, and is admitted again, or
 // a second path's copy would be scheduled twice; what a run heard again had committed ahead
 // of it stays scheduled under numbers the next may use. Caller holds s.mu.
-func (s *NetworkSystem) startOverLocked(id uint32, at uint64) {
+func (s *barrier) startOverLocked(id uint32, at uint64) {
 	if id == s.localSource {
 		s.numberOnLocked()
 	}
@@ -1243,7 +1317,7 @@ func (s *NetworkSystem) startOverLocked(id uint32, at uint64) {
 }
 
 // unsentLocked reports an own crossing no epoch has carried yet. Caller holds s.mu.
-func (s *NetworkSystem) unsentLocked(seq uint64) bool {
+func (s *barrier) unsentLocked(seq uint64) bool {
 	return slices.ContainsFunc(s.crossings, func(f event.ScheduledWireFrame) bool { return f.Frame.Seq == seq })
 }
 
@@ -1251,7 +1325,7 @@ func (s *NetworkSystem) unsentLocked(seq uint64) bool {
 // sent, alone: every instance starts its fence over as its arrival applies, so a capture
 // read from there on holds what applied and names no fence for it, and a projection would
 // apply it again. Caller holds s.mu.
-func (s *NetworkSystem) unretainLocked(participant uint32) {
+func (s *barrier) unretainLocked(participant uint32) {
 	s.applied = slices.DeleteFunc(s.applied, func(a barrierArtifact) bool {
 		return a.source == participant && !barrierBound(a.frame.Event)
 	})
@@ -1295,7 +1369,7 @@ func (s *NetworkSystem) LeaveSession() {
 
 // dropFencesLocked drops what the last capture named of the sources gone names, whose next
 // crossings number from one or were made since. Caller holds s.mu.
-func (s *NetworkSystem) dropFencesLocked(gone func(uint32) bool) {
+func (s *barrier) dropFencesLocked(gone func(uint32) bool) {
 	// The list is shared with the capture header
 	s.snapshotFences = slices.DeleteFunc(slices.Clone(s.snapshotFences), func(f link.CrossingFence) bool { return gone(uint32(f.Source)) })
 }
@@ -1357,7 +1431,7 @@ func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
 // retained, and its sequences and fence start over. What a run heard again crossed since
 // stays, as does an own one yet to be committed, or one a projection is fed, which applied on
 // its run. Reports the own placements in flight among what went. Caller holds s.mu.
-func (s *NetworkSystem) departLocked(id uint32, at uint64) (settled uint64) {
+func (s *barrier) departLocked(id uint32, at uint64) (settled uint64) {
 	if id == s.localSource {
 		s.numberOnLocked()
 	}
@@ -1380,7 +1454,7 @@ func (s *NetworkSystem) departLocked(id uint32, at uint64) (settled uint64) {
 // dropPassedLocked drops the scheduled ordinary crossings of a participant that gone names of
 // those its authority has committed, an own one's fence closed over it and none kept for a
 // projection. Reports the own placements in flight among them. Caller holds s.mu.
-func (s *NetworkSystem) dropPassedLocked(id uint32, gone func(barrierArtifact) bool) (settled uint64) {
+func (s *barrier) dropPassedLocked(id uint32, gone func(barrierArtifact) bool) (settled uint64) {
 	own := id == s.localSource && !s.superseding()
 	s.scheduled = slices.DeleteFunc(s.scheduled, func(a barrierArtifact) bool {
 		if a.source != id || a.committed == 0 || barrierBound(a.frame.Event) || !gone(a) {
@@ -1408,7 +1482,7 @@ func (s *NetworkSystem) dropPassedLocked(id uint32, gone func(barrierArtifact) b
 // passedLocked reports a committed crossing that comes behind its source's departure, or a
 // world past its arrival, which every instance dropped at the one or applied ahead of the
 // other. Caller holds s.mu.
-func (s *NetworkSystem) passedLocked(a barrierArtifact) bool {
+func (s *barrier) passedLocked(a barrierArtifact) bool {
 	p := &s.places[a.source]
 	return !barrierBound(a.frame.Event) && (a.committed <= p.left || p.back != 0 && max(a.applyTick, a.committed) <= p.back)
 }
@@ -1443,11 +1517,11 @@ func (s *NetworkSystem) Cross(ev event.GameEvent) (taken bool) {
 
 // superseding reports that this run's identity is still the run's it took its place
 // back from: what that run crossed is a peer's here, and this one crosses nothing.
-func (s *NetworkSystem) superseding() bool { return s.world.Session().Superseding }
+func (s *station) superseding() bool { return s.world.Session().Superseding }
 
 // noteOwnRoster keeps the tick this run's own arrival applies at: the last among the
 // authority's frames with no departure of its identity behind it.
-func (s *NetworkSystem) noteOwnRoster(frames []event.ScheduledWireFrame) {
+func (s *barrier) noteOwnRoster(frames []event.ScheduledWireFrame) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range frames {
@@ -1494,7 +1568,7 @@ func (s *NetworkSystem) ForgetSuperseded() {
 
 // settles holds a defeat and drops a held one its undoing reaches first, reporting
 // whether it took the event; an undoing with nothing held crosses as it is.
-func (s *NetworkSystem) settles(ev event.GameEvent) bool {
+func (s *barrier) settles(ev event.GameEvent) bool {
 	p, ok := ev.Payload.(*event.CursorDefeatStatePayload)
 	if !ok {
 		return false
@@ -1618,7 +1692,7 @@ func (s *NetworkSystem) schedule(ev event.GameEvent) {
 // went to is gone and its successor never saw them. The successor commits them
 // late and refuses by sequence what it already holds. A successor itself settles what the
 // next install would have, by a record of that alone. Caller MUST hold updateMutex.
-func (s *NetworkSystem) ResendUncommitted() {
+func (s *barrier) ResendUncommitted() {
 	owed, hosts := uint64(0), s.isCoordinator()
 	s.mu.Lock()
 	if hosts {
@@ -1665,7 +1739,7 @@ func (s *NetworkSystem) ResendUncommitted() {
 // its local copy has run through every handler. A correction capture reads only
 // the contiguous prefix: a producer that assigned an earlier sequence but has
 // not published it yet cannot make the capture claim that event's effect.
-func (s *NetworkSystem) CrossingApplied(sequence uint64) {
+func (s *barrier) CrossingApplied(sequence uint64) {
 	if sequence == 0 {
 		return
 	}
@@ -1677,7 +1751,7 @@ func (s *NetworkSystem) CrossingApplied(sequence uint64) {
 // closeAppliedCrossingLocked advances the contiguous applied prefix, retaining
 // completions that arrived ahead of a lower sequence until the gap closes.
 // Caller MUST hold mu.
-func (s *NetworkSystem) closeAppliedCrossingLocked(sequence uint64) {
+func (s *barrier) closeAppliedCrossingLocked(sequence uint64) {
 	if sequence <= s.appliedCrossSeq {
 		return
 	}
@@ -1701,7 +1775,7 @@ func (s *NetworkSystem) closeAppliedCrossingLocked(sequence uint64) {
 
 // Remote fences use a maximum so a refused frame cannot stall replay forever.
 // A lower frame overtaken across a relay is recovered by the next correction.
-func (s *NetworkSystem) noteAppliedFrom(source uint32, seq uint64) {
+func (s *barrier) noteAppliedFrom(source uint32, seq uint64) {
 	if seq == 0 || source == 0 || int(source) < 0 || int(source) >= len(s.appliedPeerSeq) {
 		return
 	}
@@ -1714,7 +1788,7 @@ func (s *NetworkSystem) noteAppliedFrom(source uint32, seq uint64) {
 
 // AppliedCrossingFences reads the local contiguous prefix and remote maxima
 // under the world lock, so world changes and their containment evidence agree.
-func (s *NetworkSystem) AppliedCrossingFences() link.CrossingFences {
+func (s *barrier) AppliedCrossingFences() link.CrossingFences {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make(link.CrossingFences, 0, len(s.appliedPeerSeq))
@@ -1753,7 +1827,7 @@ func barrierBound(et event.EventType) bool {
 // records bound a fast producer and bytes a pathological payload. lostSeq refuses a
 // suffix with a hole past the correction fence: that is a different history, not a
 // shorter one. Caller holds mu.
-func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick uint64, origin event.Origin) {
+func (s *barrier) retainLocked(frame event.WireFrame, produced, applyTick uint64, origin event.Origin) {
 	rec := localCrossing{
 		frame:    event.ScheduledWireFrame{Frame: frame, ApplyTick: applyTick},
 		produced: produced,
@@ -1789,7 +1863,7 @@ func (s *NetworkSystem) retainLocked(frame event.WireFrame, produced, applyTick 
 // order, so a projection over a capture that lacks one can re-apply it. Each source's
 // are bounded as the local suffix is, by age, count and bytes, its oldest going first; a
 // peer frame the next capture holds is pruned by its fence.
-func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
+func (s *barrier) retainApplied(batch []barrierArtifact) {
 	if len(batch) == 0 {
 		return
 	}
@@ -1820,7 +1894,7 @@ func (s *NetworkSystem) retainApplied(batch []barrierArtifact) {
 // lacks, in session order: barrier-bound ones due after its tick, and peer frames
 // past their source's fence. A projection re-applies each at its own tick, those past
 // the last one an earlier selection for it reached, fed, alone.
-func (s *NetworkSystem) RetainedAfter(tick uint64, fences link.CrossingFences, fed uint64) (frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin, last uint64) {
+func (s *barrier) RetainedAfter(tick uint64, fences link.CrossingFences, fed uint64) (frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin, last uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fences = s.standingLocked(tick, fences)
@@ -1840,7 +1914,7 @@ func (s *NetworkSystem) RetainedAfter(tick uint64, fences link.CrossingFences, f
 // ran past it has some of it applied, which it retains as a projection needs it. An own
 // crossing not yet sent, or whose committed copy is still to come, comes to the joiner so, and
 // a void one applies nothing. Caller MUST hold updateMutex.
-func (s *NetworkSystem) PendingAfter(tick uint64) []event.WireBatch {
+func (s *barrier) PendingAfter(tick uint64) []event.WireBatch {
 	run, term, authority := s.localRun(), s.term(), s.authorityParticipant()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1883,13 +1957,13 @@ func (s *NetworkSystem) PendingAfter(tick uint64) []event.WireBatch {
 
 // AuthorityStandsAt reports an authority known to have closed no tick of this run past
 // tick, as one that holds there has not. Caller MUST hold updateMutex.
-func (s *NetworkSystem) AuthorityStandsAt(tick uint64) bool {
+func (s *barrier) AuthorityStandsAt(tick uint64) bool {
 	return !s.isCoordinator() && s.authorityLast() <= tick
 }
 
 // PendingStates is PendingAfter for the owner-authored syncs committed and not yet
 // written. Caller MUST hold updateMutex.
-func (s *NetworkSystem) PendingStates(tick uint64) []event.WireBatch {
+func (s *ownerSync) PendingStates(tick uint64) []event.WireBatch {
 	run, term, authority := s.localRun(), s.term(), s.authorityParticipant()
 	var out []event.WireBatch
 	for _, st := range s.states {
@@ -1918,7 +1992,7 @@ func capturedBy(a barrierArtifact, tick uint64, fences link.CrossingFences) (hel
 // standingLocked is the fences of a capture read at tick, less each peer's that departed here
 // past it: what that one counted, which went as it left, says nothing of who has its identity
 // since. Caller holds s.mu.
-func (s *NetworkSystem) standingLocked(tick uint64, fences link.CrossingFences) link.CrossingFences {
+func (s *barrier) standingLocked(tick uint64, fences link.CrossingFences) link.CrossingFences {
 	return slices.DeleteFunc(slices.Clone(fences), func(f link.CrossingFence) bool {
 		id := uint32(f.Source)
 		return id != s.localSource && int(id) >= 0 && int(id) < len(s.places) && s.places[id].left > tick
@@ -1930,7 +2004,7 @@ func (s *NetworkSystem) standingLocked(tick uint64, fences link.CrossingFences) 
 // the next tick applies then: a record the capture missed because it reached the
 // authority late is re-applied late, exactly as the authority did. fresh begins a
 // projection: what the last left here, past its share of a tick, is not this one's.
-func (s *NetworkSystem) ScheduleReplay(fresh bool, frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin) {
+func (s *barrier) ScheduleReplay(fresh bool, frames []event.ScheduledWireFrame, sources []uint32, origins []event.Origin) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if fresh {
@@ -1950,7 +2024,7 @@ func (s *NetworkSystem) ScheduleReplay(fresh bool, frames []event.ScheduledWireF
 // not its tick: a late crossing can be absent from a newer capture. If retention lost
 // a needed record, refuse the whole suffix. fed is what an earlier selection for the
 // same projection took.
-func (s *NetworkSystem) LocalReplaySuffix(fence uint64, fed ...event.ScheduledWireFrame) ([]event.ScheduledWireFrame, []event.Origin, bool) {
+func (s *barrier) LocalReplaySuffix(fence uint64, fed ...event.ScheduledWireFrame) ([]event.ScheduledWireFrame, []event.Origin, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A record whose scheduled copy has not applied yet is not missing from the
@@ -1993,7 +2067,7 @@ func (s *NetworkSystem) LocalReplaySuffix(fence uint64, fed ...event.ScheduledWi
 
 // ReplaySuffixSize is how many records this instance is currently retaining, and
 // how many retention has dropped, for the replay telemetry.
-func (s *NetworkSystem) ReplaySuffixSize() (retained int, dropped int64) {
+func (s *barrier) ReplaySuffixSize() (retained int, dropped int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.suffix), s.suffixDropped
@@ -2157,7 +2231,7 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 
 // snapshotContainsLocked is capturedBy against the capture last installed, for
 // what is scheduled or arrives. Caller holds mu.
-func (s *NetworkSystem) snapshotContainsLocked(a barrierArtifact) (contained, bySequence bool) {
+func (s *barrier) snapshotContainsLocked(a barrierArtifact) (contained, bySequence bool) {
 	switch a.frame.Event {
 	// No capture holds the clock, nor the reset that ends the run it was read in: a
 	// rate or a reset still applies, and a hold lands (landLateHold) unless it has
@@ -2172,7 +2246,7 @@ func (s *NetworkSystem) snapshotContainsLocked(a barrierArtifact) (contained, by
 
 // holdEndedLocked reports a hold its host has produced past, which only that hold's
 // end lets it: a held host closes no epoch. Caller MUST hold mu.
-func (s *NetworkSystem) holdEndedLocked(a barrierArtifact) bool {
+func (s *barrier) holdEndedLocked(a barrierArtifact) bool {
 	return s.epochs[a.source].newest() > a.applyTick
 }
 
@@ -2192,7 +2266,7 @@ func (s *NetworkSystem) DrainPeers() {
 // Every tick closes one, empty or not, so it is the session's tick as far as this
 // instance can observe it — which is what a freshly installed participant measures
 // its own lag against.
-func (s *NetworkSystem) NewestPeerEpoch() uint64 {
+func (s *barrier) NewestPeerEpoch() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var newest uint64
@@ -2215,7 +2289,7 @@ func (s *NetworkSystem) ReportJoinLag(ticks uint64) { s.statJoinLag.Store(int64(
 
 // BarrierActive reports whether the barrier owns this run's crossings, as the last
 // refresh of the link left it.
-func (s *NetworkSystem) BarrierActive() bool { return s.barrierActive.Load() }
+func (s *barrier) BarrierActive() bool { return s.barrierActive.Load() }
 
 // ActivateSession closes the pre-first-tick input window after startup gates.
 // The regular tick path keeps the same state current after disconnects.
@@ -2294,7 +2368,7 @@ func (s *NetworkSystem) otherAuthority(from uint32, batch event.WireBatch) bool 
 // a link fills those of whom it speaks for alone. Any other run's is refused, as what a
 // guest sent a round trip before the reset reaches its authority after, but its authority's
 // of any later one ends this run too: one that missed games ends each in turn.
-func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte, batch event.WireBatch) bool {
+func (s *runEdge) otherRun(from uint32, kind link.MessageType, body []byte, batch event.WireBatch) bool {
 	run := s.localRun()
 	if batch.Run == run {
 		return false
@@ -2314,7 +2388,7 @@ func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte
 		s.ahead = append(s.ahead, aheadMessage{from: from, source: batch.Source, kind: kind, body: slices.Clone(body)})
 		s.aheadRun = batch.Run
 	}
-	if authority := s.authorityParticipant(); batch.Run > run && batch.Source == authority && s.participantID() != authority {
+	if authority := s.authorityParticipant(); batch.Run > run && batch.Source == authority && s.barrier.participantID() != authority {
 		s.runLeft()
 	}
 	return true
@@ -2323,7 +2397,7 @@ func (s *NetworkSystem) otherRun(from uint32, kind link.MessageType, body []byte
 // runLeft takes the authority's word that a later run than this one is under way: this one
 // ends by it (leaveRun), and a held instance goes on from it, as from any epoch its host
 // produced past it.
-func (s *NetworkSystem) runLeft() {
+func (s *runEdge) runLeft() {
 	if s.aheadAt == 0 {
 		s.aheadAt = max(1, s.localTick())
 	}
@@ -2383,7 +2457,7 @@ func (s *NetworkSystem) hearClock(h snapshot.CaptureHeader, clock *engine.TimeCo
 
 // putBack schedules a crossing of the authority's this instance never took, at the tick it
 // is known to have applied by. It has no sequence: the one it crossed under is unknown.
-func (s *NetworkSystem) putBack(et event.EventType, payload any, at uint64) {
+func (s *barrier) putBack(et event.EventType, payload any, at uint64) {
 	frame, encErr := event.NewWireFrame(event.GameEvent{Type: et, Payload: payload, Domain: core.DomainPlayer})
 	if encErr != "" {
 		return
@@ -2400,7 +2474,7 @@ func (s *NetworkSystem) putBack(et event.EventType, payload any, at uint64) {
 
 // authorityLast is the last epoch of this run taken from the authority, zero for none: a
 // held one closes none past the tick it holds at.
-func (s *NetworkSystem) authorityLast() uint64 {
+func (s *barrier) authorityLast() uint64 {
 	authority := s.authorityParticipant()
 	if int(authority) < 0 || int(authority) >= len(s.epochs) {
 		return 0
@@ -2464,8 +2538,8 @@ func (s *NetworkSystem) follow(p engine.NetworkPort, nextTick uint64) {
 
 // feed is where this instance copies what it commits, the authority's alone and
 // only while an audience watches.
-func (s *NetworkSystem) feed() engine.FeedSink {
-	if r := s.world.Resources.Network; r != nil && r.Feed != nil && s.isCoordinator() {
+func (s *relayTree) feed() engine.FeedSink {
+	if r := s.world.Resources.Network; r != nil && r.Feed != nil && s.barrier.isCoordinator() {
 		return r.Feed
 	}
 	return nil
@@ -2474,7 +2548,7 @@ func (s *NetworkSystem) feed() engine.FeedSink {
 // paceViewer trims a viewer's tick interval by the closed ticks it has in hand. The
 // least over a window is its slack against a record that comes late: it runs faster
 // with more than FeedSlackTicks and slower with less, and a tick not closed waits.
-func (s *NetworkSystem) paceViewer(f engine.FollowingPort) {
+func (s *pacer) paceViewer(f engine.FollowingPort) {
 	r := s.world.Resources.Network
 	if r == nil {
 		return
@@ -2839,7 +2913,7 @@ func (s *NetworkSystem) reportDisconnect(peerID uint32, remaining int) (dropped 
 
 // dismissalScheduled reports a departure dismissing this instance among the
 // crossings waiting for their tick.
-func (s *NetworkSystem) dismissalScheduled() bool {
+func (s *barrier) dismissalScheduled() bool {
 	local := s.participantID()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2966,7 +3040,7 @@ func (s *NetworkSystem) crossSession(t event.EventType, payload any) {
 
 // Coordinator-only artifacts are accepted from the current authority, including
 // a successor after handoff.
-func (s *NetworkSystem) isCoordinator() bool {
+func (s *barrier) isCoordinator() bool {
 	s.mu.Lock()
 	local := s.localSource
 	s.mu.Unlock()
@@ -2975,7 +3049,7 @@ func (s *NetworkSystem) isCoordinator() bool {
 
 // authorityParticipant is the participant currently authoring, defaulting to the
 // session's first identity for a transport that carries no authority yet.
-func (s *NetworkSystem) authorityParticipant() uint32 {
+func (s *station) authorityParticipant() uint32 {
 	if r := s.world.Resources.Network; r != nil {
 		if id := r.Authority.Load(); id != 0 {
 			return id
@@ -3151,7 +3225,7 @@ func (s *NetworkSystem) exchanges(kind link.MessageType, from uint32) bool {
 // the apply window is refused, and one alone could name any tick, so it is believed once
 // another stands within a window of it: a run that stopped hears how far behind it is,
 // whatever it missed, and no single epoch past that window moves the horizon.
-func (s *NetworkSystem) noteAuthorityTick(produced uint64) {
+func (s *runEdge) noteAuthorityTick(produced uint64) {
 	const window = parameter.NetworkApplyWindowTicks
 	produced = min(produced, parameter.SnapshotTickMax)
 	if produced > s.localTick()+window {
@@ -3166,7 +3240,7 @@ func (s *NetworkSystem) noteAuthorityTick(produced uint64) {
 // Horizon is the last tick a correction or an index may describe here: the apply window
 // past the newest the authority is known to have closed, or past this run's own clock,
 // which a join sets ahead of any epoch it hears. Caller holds the world lock.
-func (s *NetworkSystem) Horizon() uint64 {
+func (s *runEdge) Horizon() uint64 {
 	return max(s.localTick(), s.authorityTick) + parameter.NetworkApplyWindowTicks
 }
 
@@ -3251,7 +3325,7 @@ func (s *NetworkSystem) publishLinkBytes(p engine.NetworkPort) {
 // publishFeed exposes the feed this run serves its audience, its records counted once
 // beside every copy its subscribers were written, and the feed a viewer follows. A
 // feed nobody watches is detached: its viewers are none and its bytes stand.
-func (s *NetworkSystem) publishFeed(p engine.NetworkPort) {
+func (s *relayTree) publishFeed(p engine.NetworkPort) {
 	if w, ok := s.feed().(interface{ Hub() *link.FeedHub }); ok {
 		h := w.Hub()
 		t := h.Totals()
@@ -3571,7 +3645,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 // relayCommitted passes a committed copy down. The authority that commits one is
 // its origin: the hop count restarts and every link takes it, the producer's
 // included, which is how a producer learns what was committed.
-func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.MessageType, batch event.WireBatch) {
+func (s *relayTree) relayCommitted(from uint32, committing bool, kind link.MessageType, batch event.WireBatch) {
 	batch.Committed = true
 	if committing {
 		from, batch.Hops = 0, 0
@@ -3581,29 +3655,29 @@ func (s *NetworkSystem) relayCommitted(from uint32, committing bool, kind link.M
 
 // noteDown records that a raw artifact was taken on from, or a participant joined
 // through it: it is behind this instance until the epoch window passes in silence.
-func (s *NetworkSystem) noteDown(from uint32) {
+func (s *relayTree) noteDown(from uint32) {
 	if from != 0 && int(from) >= 0 && int(from) < len(s.downAt) {
 		s.downAt[from] = max(1, s.localTick())
 	}
 }
 
 // behind reports whether a link is behind this instance at tick.
-func (s *NetworkSystem) behind(id uint32, tick uint64) bool {
+func (s *relayTree) behind(id uint32, tick uint64) bool {
 	at := s.downAt[id]
 	return at != 0 && tick <= at+parameter.NetworkEpochWindow
 }
 
 // down reports a down link: every link at the authority, else one that joined
 // through this instance or is behind it.
-func (s *NetworkSystem) down(id uint32) bool {
-	return s.isCoordinator() || int(id) >= 0 && int(id) < len(s.served) && (s.served[id] || s.behind(id, s.localTick()))
+func (s *relayTree) down(id uint32) bool {
+	return s.barrier.isCoordinator() || int(id) >= 0 && int(id) < len(s.served) && (s.served[id] || s.behind(id, s.localTick()))
 }
 
 // carries reports whether this instance passes a participant's raw artifacts on
 // toward the authority: one that joined through it or is behind it already, or any
 // once its player turned relaying on, so nobody's traffic lands on a participant
 // that did not offer to carry it.
-func (s *NetworkSystem) carries(from uint32) bool {
+func (s *relayTree) carries(from uint32) bool {
 	if from == 0 || int(from) < 0 || int(from) >= len(s.served) {
 		return false
 	}
@@ -3614,24 +3688,24 @@ func (s *NetworkSystem) carries(from uint32) bool {
 // Carries is carries for the session layer, which answers a walking survivor with
 // the record it follows only when it would carry that survivor's artifacts.
 // Caller holds the world lock.
-func (s *NetworkSystem) Carries(id uint32) bool { return s.carries(id) }
+func (s *relayTree) Carries(id uint32) bool { return s.carries(id) }
 
 // Carry marks a participant that follows its host through this instance behind it,
 // so the host's artifacts flow down to it before it has sent any of its own.
 // Caller holds the world lock.
-func (s *NetworkSystem) Carry(id uint32) { s.noteDown(id) }
+func (s *relayTree) Carry(id uint32) { s.noteDown(id) }
 
 // Reaches reports a path to the authority. Caller holds the world lock.
-func (s *NetworkSystem) Reaches() bool { return s.up() != 0 }
+func (s *relayTree) Reaches() bool { return s.up() != 0 }
 
 // Up is up for the session layer, whose relayed joins ask the authority on it.
 // Caller holds the world lock.
-func (s *NetworkSystem) Up() uint32 { return s.up() }
+func (s *relayTree) Up() uint32 { return s.up() }
 
 // Relays reports a participant whose raw artifacts this instance passed on toward
 // the authority within the epoch window: one behind it, on a link of its own or of
 // any relay behind it. Caller holds the world lock.
-func (s *NetworkSystem) Relays(id uint32) bool {
+func (s *barrier) Relays(id uint32) bool {
 	if id == 0 || int(id) < 0 || int(id) >= len(s.rawEpochs) {
 		return false
 	}
@@ -3644,7 +3718,7 @@ func (s *NetworkSystem) Relays(id uint32) bool {
 // FollowThrough takes the link a handoff came through as this instance's path to
 // the host it names, zero for a link of its own to that host. Either way the record moved
 // this run: its search is over, and no link let go of any more. Caller holds the world lock.
-func (s *NetworkSystem) FollowThrough(id uint32) {
+func (s *relayTree) FollowThrough(id uint32) {
 	s.search = search{}
 	if id != 0 {
 		s.relay = id
@@ -3654,7 +3728,7 @@ func (s *NetworkSystem) FollowThrough(id uint32) {
 // LetGo has the link to id be no way up, the relay's or another's, dialed again or not,
 // until a record moves this run (FollowThrough): its participant follows a host this run
 // does not. Caller holds the world lock.
-func (s *NetworkSystem) LetGo(id uint32) {
+func (s *relayTree) LetGo(id uint32) {
 	if int(id) >= 0 && int(id) < len(s.search.letGo) {
 		s.search.letGo[id] = true
 	}
@@ -3663,14 +3737,14 @@ func (s *NetworkSystem) LetGo(id uint32) {
 
 // unheard reports that no epoch of this instance's came back committed for longer than
 // one may stand uncommitted.
-func (s *NetworkSystem) unheard() bool {
+func (s *barrier) unheard() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.productionEpoch > s.ownCommitted.newest()+parameter.NetworkCommitLateTicks
 }
 
 // leaveRelay has the relay this instance follows, where it is id, be its way up no more.
-func (s *NetworkSystem) leaveRelay(id uint32) {
+func (s *relayTree) leaveRelay(id uint32) {
 	if s.relay == id {
 		s.relay = 0
 	}
@@ -3681,8 +3755,8 @@ func (s *NetworkSystem) leaveRelay(id uint32) {
 
 // up is the link toward the authority: the authority itself, else the relay this
 // instance joined through or adopted. Zero is no path.
-func (s *NetworkSystem) up() uint32 {
-	if authority := s.authorityParticipant(); authority != s.participantID() && s.linked(authority) {
+func (s *relayTree) up() uint32 {
+	if authority := s.authorityParticipant(); authority != s.barrier.participantID() && s.linked(authority) {
 		return authority
 	}
 	if s.relay != 0 && s.linked(s.relay) {
@@ -3695,15 +3769,15 @@ func (s *NetworkSystem) up() uint32 {
 // the relay's it follows, and none at the authority. By identity, whether it stands or
 // not: a drain reads what a link brought before it closed, and a relay's copies are
 // still on their way as a link to the authority opens. Caller holds the world lock.
-func (s *NetworkSystem) WayUp(from uint32) bool {
-	return from != 0 && !s.isCoordinator() && (from == s.authorityParticipant() || from == s.relay)
+func (s *relayTree) WayUp(from uint32) bool {
+	return from != 0 && !s.barrier.isCoordinator() && (from == s.authorityParticipant() || from == s.relay)
 }
 
 // adoptRelay follows the link this instance's epoch, come back committed, was offered on,
 // whichever brought the copy: the authority took it there. The newest to come back
 // decides, since of two relays in one line the nearer hears this instance on its own link
 // alone once it has. One whose link is gone or let go of, or offered on none, names none.
-func (s *NetworkSystem) adoptRelay(produced uint64) {
+func (s *relayTree) adoptRelay(produced uint64) {
 	on := s.search.on(produced)
 	if on == 0 || s.search.letGo[on] || !s.linked(on) {
 		return
@@ -3723,7 +3797,7 @@ func (s *NetworkSystem) adoptRelay(produced uint64) {
 // authority takes of one tick came by one: each not behind it nor let go of in its turn, the
 // lowest identity first. That one joined first, so of two relays in one line it is mostly
 // the nearer, which then hears those behind this instance on its link too.
-func (s *NetworkSystem) offered(tick uint64) uint32 {
+func (s *relayTree) offered(tick uint64) uint32 {
 	meter, ok := s.port().(engine.LinkMeasuringPort)
 	if !ok {
 		return 0
@@ -3738,13 +3812,13 @@ func (s *NetworkSystem) offered(tick uint64) uint32 {
 
 // Downstream lists the linked participants behind this instance: every link at
 // the authority, else the ones it serves or that send it raw artifacts.
-func (s *NetworkSystem) Downstream() []uint32 {
+func (s *relayTree) Downstream() []uint32 {
 	meter, ok := s.port().(engine.LinkMeasuringPort)
 	if !ok {
 		return nil
 	}
 	peers := meter.Peers()
-	if s.isCoordinator() {
+	if s.barrier.isCoordinator() {
 		return peers
 	}
 	tick := s.localTick()
@@ -3753,7 +3827,7 @@ func (s *NetworkSystem) Downstream() []uint32 {
 
 // relayRaw passes a raw artifact on toward the authority, one hop further, with the
 // epoch this instance has open.
-func (s *NetworkSystem) relayRaw(kind link.MessageType, batch event.WireBatch) {
+func (s *relayTree) relayRaw(kind link.MessageType, batch event.WireBatch) {
 	batch.Hops++
 	if batch.Hops >= parameter.NetworkRelayHopLimit {
 		s.statDrop.Add(1)
@@ -3773,7 +3847,7 @@ func (s *NetworkSystem) relayRaw(kind link.MessageType, batch event.WireBatch) {
 // With no such link and the authority alive this instance is behind a relay that left:
 // it tries the others in turn (offered), and returns which, until one of its epochs comes
 // back (adoptRelay). With the authority lost it holds its own for the handoff to resend.
-func (s *NetworkSystem) sendUp(kind link.MessageType, body []byte, tick uint64) (tried uint32) {
+func (s *relayTree) sendUp(kind link.MessageType, body []byte, tick uint64) (tried uint32) {
 	p, to := s.port(), s.up()
 	if to == 0 && !s.statHostLost.Load() {
 		tried = s.offered(tick)
@@ -3789,7 +3863,7 @@ func (s *NetworkSystem) sendUp(kind link.MessageType, body []byte, tick uint64) 
 // link it arrived on, every link at the authority; the link of source, when one is
 // named, takes own in its place, or nothing when own is nil. Reports whether any
 // took it. The port bundles epochs and syncs a link until a release (BundlingPort).
-func (s *NetworkSystem) sendDown(except uint32, kind link.MessageType, body []byte, source uint32, own []byte) bool {
+func (s *relayTree) sendDown(except uint32, kind link.MessageType, body []byte, source uint32, own []byte) bool {
 	p := s.port()
 	if p == nil || !p.IsRunning() || p.PeerCount() == 0 {
 		return false
@@ -3801,7 +3875,7 @@ func (s *NetworkSystem) sendDown(except uint32, kind link.MessageType, body []by
 	}
 	tick, sent := s.localTick(), false
 	for _, id := range meter.Peers() {
-		if id == except || !(s.isCoordinator() || s.behind(id, tick)) {
+		if id == except || !(s.barrier.isCoordinator() || s.behind(id, tick)) {
 			continue
 		}
 		b := body
@@ -3817,8 +3891,8 @@ func (s *NetworkSystem) sendDown(except uint32, kind link.MessageType, body []by
 
 // sendOwn sends one of this instance's own artifacts of a tick: the authority's are
 // committed as sent and go down every link, a guest's go up raw, or where sendUp tries.
-func (s *NetworkSystem) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte, tick uint64) (tried uint32) {
-	if s.isCoordinator() {
+func (s *relayTree) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte, tick uint64) (tried uint32) {
+	if s.barrier.isCoordinator() {
 		p.Broadcast(uint8(kind), body)
 		if f := s.feed(); f != nil {
 			f.Frame(kind, body)
@@ -3898,7 +3972,7 @@ func (s *NetworkSystem) ingress(source, from uint32) uint32 {
 // has of late: its own while that is down, another within the epoch window of the last
 // epoch taken there. A bot goes with its holder, where that leads anywhere. from is a link
 // that brought something, zero for none; see lead. Caller MUST hold updateMutex.
-func (s *NetworkSystem) carrier(id, from uint32) (on uint32, heard bool) {
+func (s *relayTree) carrier(id, from uint32) (on uint32, heard bool) {
 	if on = s.lead(id, from); on != id {
 		var holder uint32
 		s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
@@ -3925,7 +3999,7 @@ func (s *NetworkSystem) carrier(id, from uint32) (on uint32, heard bool) {
 // theirs that is down or is from, which one that turns to its peer link brings its first
 // on. Another peer link is the last resort, where no record leads past it. Two may name
 // each other, which leads nowhere. Caller MUST hold updateMutex.
-func (s *NetworkSystem) lead(id, from uint32) (on uint32) {
+func (s *relayTree) lead(id, from uint32) (on uint32) {
 	for range s.carriers {
 		if int(id) <= 0 || int(id) >= len(s.carriers) {
 			break
@@ -3942,7 +4016,7 @@ func (s *NetworkSystem) lead(id, from uint32) (on uint32) {
 
 // Carrier is carrier for the session layer, zero for nobody carried here. Caller holds
 // the world lock.
-func (s *NetworkSystem) Carrier(id uint32) uint32 {
+func (s *relayTree) Carrier(id uint32) uint32 {
 	on, _ := s.carrier(id, 0)
 	return on
 }
@@ -3966,7 +4040,7 @@ func (s *NetworkSystem) CarriedOn(id, on uint32) {
 
 // noteCarrier records that an epoch of source's was just taken on from: it is behind
 // whoever it was while that leads there, else behind from, and nobody on its own link.
-func (s *NetworkSystem) noteCarrier(source, from uint32) {
+func (s *relayTree) noteCarrier(source, from uint32) {
 	c := &s.carriers[source]
 	switch {
 	case source == from:
@@ -3981,7 +4055,7 @@ func (s *NetworkSystem) noteCarrier(source, from uint32) {
 // RelayReturned has a relay back in its place on another run, which carries nobody the one
 // before it did, as its departure says once it applies, past a hold's end. Caller holds the
 // world lock.
-func (s *NetworkSystem) RelayReturned(relay uint32) {
+func (s *relayTree) RelayReturned(relay uint32) {
 	for i := range s.carriers {
 		if s.carriers[i].via == relay {
 			s.carriers[i] = carrierRecord{left: true}
@@ -4000,7 +4074,7 @@ func (s *NetworkSystem) LeftBehind(id uint32) bool {
 }
 
 // linked reports whether a participant is on a direct link of this instance.
-func (s *NetworkSystem) linked(id uint32) bool {
+func (s *station) linked(id uint32) bool {
 	switch p := s.port().(type) {
 	case interface{ Connected(uint32) bool }:
 		return p.Connected(id)
@@ -4015,11 +4089,11 @@ func (s *NetworkSystem) linked(id uint32) bool {
 // latest of a window trims, the earliest steps, and a step clears the window it
 // has answered. The scheduler takes a step at the next tick and waits it out before
 // the one after; a sample read while it waits counts the lateness the step answers.
-func (s *NetworkSystem) observeAuthorityEpoch(produced uint64) {
+func (s *pacer) observeAuthorityEpoch(produced uint64) {
 	r := s.world.Resources.Network
 	tick := s.localTick()
 	serving := tick < s.paceSettled && tick+parameter.NetworkPaceServedTicks >= s.paceSettled
-	if r == nil || s.participantID() == s.authorityParticipant() || serving || s.world.Watches() {
+	if r == nil || s.barrier.participantID() == s.authorityParticipant() || serving || s.world.Watches() {
 		return // a viewer is paced by its feed's closed ticks (paceViewer)
 	}
 	s.paceSamples[s.paceCount%len(s.paceSamples)] = int64(tick) - int64(produced)
@@ -4049,7 +4123,7 @@ func (s *NetworkSystem) observeAuthorityEpoch(produced uint64) {
 // them. It is then the lateness the window closes at times the ticks this instance took over
 // an epoch, both off the earliest arrivals in the window's first and last quarters, which a
 // spike of the link does not move.
-func (s *NetworkSystem) standOut(step int64) int64 {
+func (s *pacer) standOut(step int64) int64 {
 	const end = parameter.NetworkPaceWindow / 4
 	const across = int64(parameter.NetworkPaceWindow - end)
 	at := s.paceCount % len(s.paceSamples)
@@ -4094,9 +4168,9 @@ func paceDecision(latest, earliest int64) (trimPermille int32, stepTicks int64) 
 // same tick. A guest's is the worst reading of the window: it rises at once and
 // falls as the higher readings age out, and with no peer there is no path to
 // read. Nothing commits the authority's crossings late, so it holds no reading.
-func (s *NetworkSystem) driveOwnLead(p engine.NetworkPort) {
+func (s *playoutLead) driveOwnLead(p engine.NetworkPort) {
 	r := s.world.Resources.Network
-	authors := s.isCoordinator()
+	authors := s.barrier.isCoordinator()
 	if r == nil || p == nil || !p.IsRunning() || s.world.Watches() || p.PeerCount() == 0 && !authors {
 		return
 	}
@@ -4122,8 +4196,8 @@ func (s *NetworkSystem) driveOwnLead(p engine.NetworkPort) {
 // offset, paid where measured; a spike returns a burst in one tick), plus a tick to
 // relay. The default stands until an epoch returns, the authority waits one tick,
 // and a participant behind a relay reads the same copy.
-func (s *NetworkSystem) ownLead() uint64 {
-	if s.participantID() == s.authorityParticipant() {
+func (s *playoutLead) ownLead() uint64 {
+	if s.barrier.participantID() == s.authorityParticipant() {
 		return parameter.NetworkBarrierMinDelayTicks
 	}
 	if s.pathEpoch == 0 {
@@ -4171,7 +4245,7 @@ func (s *NetworkSystem) noteOwnCommit(batch event.WireBatch) bool {
 // crossing that misses its lead costs a correction and one that clears it costs
 // nothing, so a reading holds for NetworkBarrierRenegotiateTicks and the lead
 // falls only as the higher readings age out, never a tick at a time.
-func (s *NetworkSystem) leadOf(target uint64) uint64 {
+func (s *playoutLead) leadOf(target uint64) uint64 {
 	s.leadWindow[s.leadCount%uint64(len(s.leadWindow))] = target
 	s.leadCount++
 	return slices.Max(s.leadWindow[:min(s.leadCount, uint64(len(s.leadWindow)))])
@@ -4181,7 +4255,7 @@ func (s *NetworkSystem) leadOf(target uint64) uint64 {
 // count: Source, ProducedTick and each frame's ApplyTick and sequence make the
 // artifact identical everywhere, so a relay never restamps them. A leaf's own copy
 // returns to it as its age alone, and its own sync not at all.
-func (s *NetworkSystem) forwardDown(from uint32, kind link.MessageType, batch event.WireBatch) {
+func (s *relayTree) forwardDown(from uint32, kind link.MessageType, batch event.WireBatch) {
 	if s.world.Watches() {
 		return // nobody is behind a viewer
 	}
@@ -4217,7 +4291,7 @@ func (s *NetworkSystem) forwardDown(from uint32, kind link.MessageType, batch ev
 
 // leaf reports that nobody is behind this instance, so a committed copy of its own
 // need not bring its frames back.
-func (s *NetworkSystem) leaf() bool { return len(s.Downstream()) == 0 }
+func (s *relayTree) leaf() bool { return len(s.Downstream()) == 0 }
 
 // applyDue publishes due artifacts in the same source/sequence order everywhere.
 func (s *NetworkSystem) applyDue(nextTick uint64) {
@@ -4372,7 +4446,7 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 // may author it, the authority, a participant that plays (plays) or any, as no cursor but
 // its own (actsAsOwn), and says what its producer sends (holds), read off Shared state
 // alone, so every instance answers alike at its tick.
-func (s *NetworkSystem) admissibleFromSource(et event.EventType, domain core.Domain, payload any, source uint32, authored bool) bool {
+func (s *station) admissibleFromSource(et event.EventType, domain core.Domain, payload any, source uint32, authored bool) bool {
 	rule, sent := crossingRules[et]
 	if !sent || !event.Crosses(et, domain, payload) {
 		return false
@@ -4396,7 +4470,7 @@ func (s *NetworkSystem) admissibleFromSource(et event.EventType, domain core.Dom
 // plays reports whether source holds a cursor, as a dedicated host and a viewer do
 // not. Ownership is shared state, so every instance answers alike at one tick.
 // Caller MUST hold updateMutex.
-func (s *NetworkSystem) plays(source uint32) bool {
+func (s *station) plays(source uint32) bool {
 	found := false
 	s.world.Components.Cursor.Each(func(_ core.Entity, c *component.CursorComponent) bool {
 		found = source != 0 && c.PeerID == source
@@ -4408,7 +4482,7 @@ func (s *NetworkSystem) plays(source uint32) bool {
 // actsAsOwn reports whether e is no other participant's cursor: source's own, or
 // one no participant owns. Ownership is shared state, so every instance refuses the
 // same artifacts at the same tick. Caller MUST hold updateMutex.
-func (s *NetworkSystem) actsAsOwn(source uint32, e core.Entity) bool {
+func (s *station) actsAsOwn(source uint32, e core.Entity) bool {
 	c, ok := s.world.Components.Cursor.GetComponent(e)
 	return !ok || c.PeerID == 0 || c.PeerID == source
 }
@@ -4600,8 +4674,8 @@ func (s *NetworkSystem) publishBarrierTelemetry(nextTick uint64, p engine.Networ
 // is out of step (network.stale), pacing's own verdict off the window and band that
 // pace it. Ahead beyond the band, committed crossings reach it late; behind by a
 // step, its lead grows. Neither gates play.
-func (s *NetworkSystem) publishStaleness(nextTick uint64) {
-	newest := s.NewestPeerEpoch()
+func (s *pacer) publishStaleness(nextTick uint64) {
+	newest := s.barrier.NewestPeerEpoch()
 	lag := uint64(0)
 	if local := nextTick; newest > local {
 		lag = newest - local
@@ -4613,7 +4687,7 @@ func (s *NetworkSystem) publishStaleness(nextTick uint64) {
 // sendCursorState broadcasts the owner-authored state of every cursor this
 // instance simulates (D-13). One message per cursor keeps a late arrival from
 // holding up the others.
-func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
+func (s *ownerSync) sendCursorState(p engine.NetworkPort) {
 	s.syncSeq++
 	for i := range parameter.MaxPlayers {
 		cursor := s.world.Resources.Player.Slot(uint8(i))
@@ -4624,25 +4698,25 @@ func (s *NetworkSystem) sendCursorState(p engine.NetworkPort) {
 		// The authority's own sync is committed as sent, to its next tick; a guest's
 		// goes raw, for the authority to commit.
 		f := event.ScheduledWireFrame{Frame: stateFrame(state)}
-		if s.isCoordinator() {
+		if s.barrier.isCoordinator() {
 			f.ApplyTick = s.localTick() + 1
 		}
 		body, err := event.EncodeWireBatch(event.WireBatch{
-			Source: s.participantID(), Run: s.localRun(), Term: s.term(), Authority: s.authorityParticipant(),
-			Frames: []event.ScheduledWireFrame{f}, Leaf: s.leaf(),
+			Source: s.barrier.participantID(), Run: s.localRun(), Term: s.term(), Authority: s.authorityParticipant(),
+			Frames: []event.ScheduledWireFrame{f}, Leaf: s.relayTree.leaf(),
 		})
 		if err != nil {
 			s.statDrop.Add(1)
 			continue
 		}
-		s.sendOwn(p, network.MsgStateSync, body, s.localTick())
+		s.relayTree.sendOwn(p, network.MsgStateSync, body, s.localTick())
 	}
 }
 
 // readCursorState reads one cursor's D-13 set into a payload, the view's
 // presentation aside: only the local cursor's is ever read.
 // Caller MUST hold updateMutex — Update runs inside the tick.
-func (s *NetworkSystem) readCursorState(cursor core.Entity, slot uint8) *event.CursorStatePayload {
+func (s *ownerSync) readCursorState(cursor core.Entity, slot uint8) *event.CursorStatePayload {
 	p := &event.CursorStatePayload{Entity: cursor, Slot: slot, Seq: s.syncSeq}
 
 	if c, ok := s.world.Components.Energy.GetComponent(cursor); ok {
@@ -4757,16 +4831,16 @@ func (s *NetworkSystem) scheduleCursorState(from uint32, body []byte) {
 // ownsSlot reports whether a slot's syncs are source's to make: its cursor stands there,
 // or no participant's, or its arrival there is scheduled, which a guest behind its
 // session applies after it hears the first of them. Caller MUST hold updateMutex.
-func (s *NetworkSystem) ownsSlot(source uint32, slot uint8) bool {
+func (s *ownerSync) ownsSlot(source uint32, slot uint8) bool {
 	if s.actsAsOwn(source, s.world.Resources.Player.Slot(slot)) {
 		return true
 	}
-	into, arriving := s.arrivalScheduled(source)
+	into, arriving := s.barrier.arrivalScheduled(source)
 	return arriving && into.slot == slot
 }
 
 // waitingFor counts the syncs waiting for their tick in one slot.
-func (s *NetworkSystem) waitingFor(slot uint8) (n int) {
+func (s *ownerSync) waitingFor(slot uint8) (n int) {
 	for i := range s.states {
 		if s.states[i].payload.Slot == slot {
 			n++
@@ -4779,7 +4853,7 @@ func (s *NetworkSystem) waitingFor(slot uint8) (n int) {
 // every instance writes them, ahead of the crossings due with them. A published sync
 // is a journal record, which is what lets a participant's run replay; the write is
 // the dispatch. Caller holds the world lock.
-func (s *NetworkSystem) writeDueStates(nextTick uint64) {
+func (s *ownerSync) writeDueStates(nextTick uint64) {
 	if len(s.states) == 0 {
 		return
 	}
@@ -4821,7 +4895,7 @@ func (s *NetworkSystem) writeDueStates(nextTick uint64) {
 // one. The entity it names selects the cells written and its slot keys the sequence
 // that decides whether to write them, so the two must agree: a disagreement would
 // age one participant's state under another's sequence, and is dropped, not mended.
-func (s *NetworkSystem) writeCursorState(p *event.CursorStatePayload) bool {
+func (s *ownerSync) writeCursorState(p *event.CursorStatePayload) bool {
 	cursor := s.world.ResolveCursor(p.Entity)
 	if cursor == 0 || s.world.SimulatesLocally(cursor) || int(p.Slot) >= parameter.MaxPlayers ||
 		s.world.Components.Wraith.HasEntity(cursor) {
@@ -4883,7 +4957,7 @@ func (s *NetworkSystem) writeCursorState(p *event.CursorStatePayload) bool {
 // a shield's color, nor a boost's durations above zero, which each kill extends and
 // a tune sets; a game sizes a shield, up to the map's diagonal, which reaches corner
 // to corner.
-func (s *NetworkSystem) stateInRange(p *event.CursorStatePayload) bool {
+func (s *ownerSync) stateInRange(p *event.CursorStatePayload) bool {
 	cfg := s.world.Resources.Config
 	span := math.Hypot(float64(cfg.MapWidth), cfg.CellAspect.Circular(float64(cfg.MapHeight)))
 	if !heldInRange(p.Heat, p.HitPoints, p.WeaponCharges) || !upTo(p.Overheat, parameter.HeatMaxOverheat) ||

@@ -162,7 +162,7 @@ without `preserve_loot`, and ignores reports produced before it, because the
 un-defeat crossing arrives a lead after `MonitorArm` has already re-armed the
 roster — long enough for the guard to fire a second reset.
 
-A defeat settles before it crosses (`NetworkSystem.settles`): its owner's barrier
+A defeat settles before it crosses (`barrier.settles`): its owner's barrier
 holds it until every crossing the owner made by the close of the defeat's tick has
 applied there, and drops it if its undoing comes first. A cursor standing on a pylon
 can reach zero heat and energy in the tick its own hits pay energy back: solo both
@@ -666,7 +666,7 @@ The pipeline, the descent and the playout buffer are [Netcode design §2](netcod
 
 Roster changes are shared artifacts produced by the coordinator. The instance a
 participant is behind reports its lost link: the authority any link it holds, a
-guest one that joined through it or was behind it (`NetworkSystem.down`), since the
+guest one that joined through it or was behind it (`relayTree.down`), since the
 loss of a link beside leaves the participant carried and its departure would close
 every link it has. A guest's report is a notice it floods, taken only on the link that
 carries the participant it names (below), at each relay it passes and at the authority;
@@ -818,7 +818,7 @@ whose arrival is crossed ahead of its seats', a new game's again included. A per
 then, redials the relay's door for a window, then where the session migrates walks the
 chain like a survivor does and plays on through whichever participant relays for others
 (§5.1), forking when none does
-(`Reach.cutOff`, `NetworkSystem.sendUp`). It is a leaf unless `-listen` names an
+(`Reach.cutOff`, `relayTree.sendUp`). It is a leaf unless `-listen` names an
 address, since it could not reach the host itself. The holder identity is retained in
 the roster and Shared cursor across captures, resets and succession, and beside it
 whether a bot drives the cursor (`CursorComponent.Bot`): every held one, whatever it
@@ -1916,7 +1916,7 @@ watch, viewer and audience.
 watches, the authority copies what it commits to a `FeedWriter`
 (`NetworkResource.Feed`): its own epochs and owner syncs as sent, each committed
 copy it relays down, and a mark as each tick's intake closes
-(`NetworkSystem.sendOwn`, `forwardDown`, `follow`). The writer gathers `FeedRecordTicks`
+(`relayTree.sendOwn`, `forwardDown`, `NetworkSystem.follow`). The writer gathers `FeedRecordTicks`
 (10) ticks into a record, deflated against the records since the last cut, and a
 `FeedHub` sends each record once to every subscriber. So a viewer costs its feeder
 a copy of bytes the others are sent too and no encoding of its own, and with
