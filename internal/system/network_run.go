@@ -49,6 +49,9 @@ func (s *runEdge) reset(ended uint64) {
 	s.authorityTick, s.farTick = 0, 0 // the chunk assembly orders by run: the new one's first world may be half here
 }
 
+// leave is LeaveSession's part here: no run of that session's is on its way any more.
+func (s *runEdge) leave() { s.ahead, s.aheadAt, s.startRun = nil, 0, 0 }
+
 // aheadMessage is one epoch or sync of the next run, as its link carried it.
 type aheadMessage struct {
 	from, source uint32

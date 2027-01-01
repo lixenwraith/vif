@@ -408,6 +408,21 @@ func (s *barrier) startOverLocked(id uint32, at uint64) {
 	s.unretainLocked(id)
 }
 
+// arrive takes participant id's arrival applying here at tick at, into a seat holder holds
+// where it names one. The windows of one gone from here, parted or this instance itself
+// start over for the run it brings.
+func (s *barrier) arrive(id, holder uint32, at uint64, gone bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := &s.places[id]
+	if gone || p.parted || id == s.localSource {
+		if s.startOverLocked(id, at); id != s.localSource { // one of its own numbers on
+			s.dropFencesLocked(func(source uint32) bool { return source == id })
+		}
+	}
+	p.holder, p.was, p.parted = holder, 0, false
+}
+
 // unsentLocked reports an own crossing no epoch has carried yet. Caller holds s.mu.
 func (s *barrier) unsentLocked(seq uint64) bool {
 	return slices.ContainsFunc(s.crossings, func(f event.ScheduledWireFrame) bool { return f.Frame.Seq == seq })
@@ -468,6 +483,50 @@ func (s *barrier) departLocked(id uint32, at uint64) (settled uint64) {
 	return s.dropPassedLocked(id, gone)
 }
 
+// depart takes participant id's departure applying here at tick at, whose own placements in
+// flight the next install reports.
+func (s *barrier) depart(id uint32, at uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settleOwed += s.departLocked(id, at)
+	s.dropFencesLocked(func(source uint32) bool { return source == id })
+}
+
+// passLocked takes a roster change the world installed holds, which never applies here, as an
+// instance it applies on does: refused off anyone but the authority, a departure drops the
+// crossings of its participant and of each seat it held, and an arrival starts over the slot's
+// syncs and the windows of one that was gone, whose crossings due by then applied ahead of it.
+// Reports the own placements among what went; open starts over the slot's. Caller holds s.mu.
+func (s *barrier) passLocked(a barrierArtifact, open func(slot uint8, at uint64)) (settled uint64) {
+	if !s.admissibleFromSource(a.frame.Event, a.frame.Domain, nil, a.source, a.authored) {
+		return 0
+	}
+	switch v, _ := a.frame.Decode(); p := v.(type) {
+	case *event.ParticipantDepartedPayload:
+		for id := uint32(1); id < participantSlots; id++ {
+			if id == p.Participant || p.Participant != 0 && (s.places[id].holder == p.Participant || s.places[id].was == p.Participant) {
+				settled += s.departLocked(id, a.applyTick)
+			}
+		}
+	case *event.ParticipantJoinedPayload:
+		id := p.Participant
+		if int(id) <= 0 || int(id) >= len(s.places) {
+			break
+		}
+		if id == s.localSource || s.places[id].parted {
+			// What applied ahead of the arrival, whose fence it clears, is in that world too
+			settled = s.dropPassedLocked(id, func(was barrierArtifact) bool { return max(was.applyTick, was.committed) <= a.applyTick })
+			s.startOverLocked(id, a.applyTick)
+			s.places[id].back = max(s.places[id].back, a.applyTick)
+		}
+		s.places[id].holder, s.places[id].was, s.places[id].parted = p.Holder, 0, false
+		if int(p.Slot) < parameter.MaxPlayers {
+			open(p.Slot, a.applyTick)
+		}
+	}
+	return settled
+}
+
 // dropPassedLocked drops the scheduled ordinary crossings of a participant that gone names of
 // those its authority has committed, an own one's fence closed over it and none kept for a
 // projection. Reports the own placements in flight among them. Caller holds s.mu.
@@ -494,6 +553,45 @@ func (s *barrier) dropPassedLocked(id uint32, gone func(barrierArtifact) bool) (
 		return true
 	})
 	return settled
+}
+
+// forgetLocked clears the sources gone names and drops the artifacts drop names,
+// scheduled or retained, whenever they were committed. Caller holds s.mu.
+func (s *barrier) forgetLocked(gone func(uint32) bool, drop func(barrierArtifact) bool) {
+	for id := uint32(1); id < participantSlots; id++ {
+		if gone(id) {
+			s.appliedPeerSeq[id], s.seqs[id] = 0, window{}
+		}
+	}
+	s.dropFencesLocked(gone)
+	s.scheduled = slices.DeleteFunc(s.scheduled, drop)
+	s.scheduledBytes = 0
+	for _, a := range s.scheduled {
+		s.scheduledBytes += frameBytes(a.frame)
+	}
+	s.applied = slices.DeleteFunc(s.applied, drop)
+}
+
+// forgetOwn is ForgetSuperseded's part here.
+func (s *barrier) forgetOwn() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.numberOnLocked()
+	s.forgetLocked(func(source uint32) bool { return source == s.localSource }, func(a barrierArtifact) bool {
+		return a.source == s.localSource && !barrierBound(a.frame.Event)
+	})
+}
+
+// leave is LeaveSession's part here: what its others sent, and every roster change.
+func (s *barrier) leave() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetLocked(func(source uint32) bool { return source != s.localSource }, func(a barrierArtifact) bool {
+		et := a.frame.Event
+		return a.source != s.localSource || et == event.EventParticipantJoined || et == event.EventParticipantDeparted
+	})
+	s.places = [participantSlots]placeRecord{}
+	s.settleOwed = 0 // what the next session's own first world did not settle already
 }
 
 // passedLocked reports a committed crossing that comes behind its source's departure, or a

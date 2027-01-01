@@ -1476,8 +1476,9 @@ resets the identity.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/system/network_roster.go` (`passLocked`, `retire`),
-  `internal/system/network.go` (`AdoptSnapshot`)
+- Affected files: `internal/system/network_barrier.go` (`passLocked`),
+  `internal/system/network_roster.go` (`retire`), `internal/system/network.go`
+  (`AdoptSnapshot`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
 
 A world installed past a departure or an arrival has the instance keep the crossings and

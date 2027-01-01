@@ -74,13 +74,8 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 			return
 		}
 	}
-	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots &&
-		(e == 0 || id == s.participantID() || s.places[id].parted || s.world.Components.Wraith.HasEntity(e)) {
-		s.mu.Lock()
-		if s.startOverLocked(id, s.changeTick(id)); id != s.localSource { // one of its own numbers on
-			s.dropFencesLocked(func(source uint32) bool { return source == id })
-		}
-		s.mu.Unlock()
+	if id := p.Participant; int(id) >= 0 && int(id) < participantSlots {
+		s.arrive(id, p.Holder, s.changeTick(id), e == 0 || s.world.Components.Wraith.HasEntity(e))
 	}
 	control := component.ControlRemote
 	if _, left := s.rosterBehind(p.Participant); p.Participant == s.participantID() && !left {
@@ -100,8 +95,8 @@ func (s *NetworkSystem) addParticipant(p *event.ParticipantJoinedPayload) {
 	d.spawning, d.slot, d.holder, d.left = true, p.Slot, p.Holder, false
 	s.openSlot(p.Slot, s.changeTick(p.Participant))
 	if int(p.Participant) >= 0 && int(p.Participant) < len(s.departed) {
-		s.departed[p.Participant], s.expiring[p.Participant], s.search.letGo[p.Participant] = false, false, false
-		s.places[p.Participant].holder, s.places[p.Participant].was, s.places[p.Participant].parted = p.Holder, 0, false
+		s.departed[p.Participant], s.expiring[p.Participant] = false, false
+		s.noteArrived(p.Participant)
 	}
 	if gone, dismissed := s.holderGone(p.Holder); gone { // which took its group before this one stood
 		left := event.ParticipantDepartedPayload{Participant: p.Participant, Slot: p.Slot, Dismissed: dismissed}
@@ -181,11 +176,9 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 	d := s.dueFor(p.Participant)
 	d.left, d.dismissed = true, p.Dismissed
 	if id := p.Participant; int(id) > 0 && int(id) < len(s.departed) {
-		s.departed[id], s.expiring[id], s.downAt[id] = true, false, 0
-		s.mu.Lock()
-		s.settleOwed += s.departLocked(id, at)
-		s.dropFencesLocked(func(source uint32) bool { return source == id })
-		s.mu.Unlock()
+		s.departed[id], s.expiring[id] = true, false
+		s.dropDown(id)
+		s.depart(id, at)
 	}
 	var cursor core.Entity
 	slotted := int(p.Slot) < parameter.MaxPlayers
@@ -223,24 +216,7 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 	if r := s.world.Resources.Network; r != nil && r.OnDeparture != nil && !back && !s.world.Resources.Player.Restores(p.Participant) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
 	}
-	if int(p.Participant) >= 0 && int(p.Participant) < len(s.carriers) {
-		if c := &s.carriers[p.Participant]; back || c.ahead {
-			c.ahead = false // of whoever has the place next
-		} else {
-			*c = carrierRecord{}
-		}
-		if !back {
-			// Its identity may be another's next, whose link leads to nobody this one's did, is
-			// not this run's way up and brought no later term
-			for id := range s.carriers {
-				if s.carriers[id].via == p.Participant {
-					s.carriers[id] = carrierRecord{left: true}
-				}
-			}
-			s.search.letGo[p.Participant] = false
-			s.leaveRelay(p.Participant)
-		}
-	}
+	s.noteDeparted(p.Participant, back)
 	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
 		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
 		s.closed[p.Participant] = true // the loss it reports is this departure's, and no other
@@ -253,7 +229,7 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 	} else {
 		s.world.PushEvent(event.EventCursorWraithRequest, &event.CursorWraithRequestPayload{Slot: p.Slot})
 	}
-	s.lastSync[p.Slot], s.stateSeen[p.Slot], s.rawStateSeen[p.Slot] = 0, 0, 0
+	s.closeSlot(p.Slot)
 }
 
 // rosterDue is the ticks one participant's roster changes the barrier pushed for this tick
@@ -352,58 +328,6 @@ func (s *NetworkSystem) seat(participant uint32) bool {
 	return int(participant) >= 0 && int(participant) < len(s.lost) && s.lost[participant].arrived && s.lost[participant].arrival.Holder != 0
 }
 
-// forgetLocked clears the sources gone names and drops the artifacts drop names,
-// scheduled or retained, whenever they were committed. Caller holds s.mu.
-func (s *NetworkSystem) forgetLocked(gone func(uint32) bool, drop func(barrierArtifact) bool) {
-	for id := uint32(1); id < participantSlots; id++ {
-		if gone(id) {
-			s.appliedPeerSeq[id], s.downAt[id], s.seqs[id] = 0, 0, window{}
-		}
-	}
-	s.dropFencesLocked(gone)
-	s.scheduled = slices.DeleteFunc(s.scheduled, drop)
-	s.scheduledBytes = 0
-	for _, a := range s.scheduled {
-		s.scheduledBytes += frameBytes(a.frame)
-	}
-	s.applied = slices.DeleteFunc(s.applied, drop)
-}
-
-// passLocked takes a roster change the world installed holds, which never applies here, as an
-// instance it applies on does: refused off anyone but the authority, a departure drops the
-// crossings of its participant and of each seat it held, and an arrival starts over the slot's
-// syncs and the windows of one that was gone, whose crossings due by then applied ahead of it.
-// Reports the own placements among what went. Caller holds s.mu.
-func (s *NetworkSystem) passLocked(a barrierArtifact) (settled uint64) {
-	if !s.admissibleFromSource(a.frame.Event, a.frame.Domain, nil, a.source, a.authored) {
-		return 0
-	}
-	switch v, _ := a.frame.Decode(); p := v.(type) {
-	case *event.ParticipantDepartedPayload:
-		for id := uint32(1); id < participantSlots; id++ {
-			if id == p.Participant || p.Participant != 0 && (s.places[id].holder == p.Participant || s.places[id].was == p.Participant) {
-				settled += s.departLocked(id, a.applyTick)
-			}
-		}
-	case *event.ParticipantJoinedPayload:
-		id := p.Participant
-		if int(id) <= 0 || int(id) >= len(s.places) {
-			break
-		}
-		if id == s.localSource || s.places[id].parted {
-			// What applied ahead of the arrival, whose fence it clears, is in that world too
-			settled = s.dropPassedLocked(id, func(was barrierArtifact) bool { return max(was.applyTick, was.committed) <= a.applyTick })
-			s.startOverLocked(id, a.applyTick)
-			s.places[id].back = max(s.places[id].back, a.applyTick)
-		}
-		s.places[id].holder, s.places[id].was, s.places[id].parted = p.Holder, 0, false
-		if int(p.Slot) < parameter.MaxPlayers {
-			s.openSlot(p.Slot, a.applyTick)
-		}
-	}
-	return settled
-}
-
 // settleArrival ends a supersession no dispatch will: a world installed at or past
 // the tick this run's own arrival applies at holds it, and the cursor it took back
 // is the run's to drive. Caller MUST hold updateMutex.
@@ -421,12 +345,8 @@ func (s *NetworkSystem) settleArrival() {
 // ForgetSuperseded drops all that the run this one took its place back from crossed,
 // whose departure this one no longer waits for. Caller MUST hold updateMutex.
 func (s *NetworkSystem) ForgetSuperseded() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.numberOnLocked()
-	s.forgetLocked(func(source uint32) bool { return source == s.localSource }, func(a barrierArtifact) bool {
-		return a.source == s.localSource && !barrierBound(a.frame.Event)
-	})
+	s.forgetOwn()
+	s.dropDown(s.participantID())
 }
 
 // releaseUnplaced tells the session layer that a participant gone in the tick it arrived

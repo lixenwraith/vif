@@ -249,19 +249,11 @@ func (s *NetworkSystem) LeaveSession() {
 	// A run its host dropped left this off (removeParticipant), for the links then
 	// closing; the session it plays on in, or joins next, has it on again.
 	s.enabled = true
-	s.states = s.states[:0] // owner syncs are other participants'; an own one is only forwarded
 	s.lost = [participantSlots]lostChange{}
-	s.ahead, s.aheadAt, s.startRun = nil, 0, 0
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	local := s.localSource
-	s.forgetLocked(func(source uint32) bool { return source != local }, func(a barrierArtifact) bool {
-		et := a.frame.Event
-		return a.source != local || et == event.EventParticipantJoined || et == event.EventParticipantDeparted
-	})
-	s.relay, s.search = 0, search{}
-	s.served, s.carriers, s.places = [participantSlots]bool{}, [participantSlots]carrierRecord{}, [participantSlots]placeRecord{}
-	s.settleOwed = 0 // what the next session's own first world did not settle already
+	s.barrier.leave()
+	s.relayTree.leave()
+	s.ownerSync.leave()
+	s.runEdge.leave()
 }
 
 // Cross encodes and schedules a crossing when a peer is live, taking the event: the
@@ -481,7 +473,7 @@ func (s *NetworkSystem) AdoptSnapshot(captured uint64, authority uint32, fences 
 	s.scheduledBytes = held
 	slices.SortFunc(past, applyOrder) // two paths may bring a later one first
 	for _, a := range past {
-		settled += s.passLocked(a)
+		settled += s.passLocked(a, s.openSlot)
 	}
 	var stands [participantSlots]bool // whom that world has playing
 	s.world.Components.Cursor.Each(func(e core.Entity, c *component.CursorComponent) bool {
@@ -883,8 +875,7 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 		case link.InboundConnect:
 			if int(in.Peer) >= 0 && int(in.Peer) < participantSlots {
 				if in.Served {
-					s.served[in.Peer] = true
-					s.noteDown(uint32(in.Peer))
+					s.serve(uint32(in.Peer))
 				}
 				// A mark no departure crossed for ends as its participant is back, and one of a
 				// participant crossed out as its arrival applies, which a held authority sends
@@ -898,8 +889,8 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 			s.world.LatchSession()
 		case link.InboundDisconnect:
 			down := s.down(uint32(in.Peer)) // read before the link is forgotten
-			if int(in.Peer) >= 0 && int(in.Peer) < len(s.served) {
-				s.served[in.Peer] = false
+			if int(in.Peer) >= 0 && int(in.Peer) < participantSlots {
+				s.unserve(uint32(in.Peer))
 			}
 			s.world.LatchSession()
 			s.world.PushLocal(event.EventNetworkDisconnect, &event.NetworkDisconnectPayload{PeerID: uint32(in.Peer)})
@@ -1352,7 +1343,7 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 					superseded++
 				}
 				if et := f.Frame.Event; et == event.EventParticipantDeparted || et == event.EventParticipantJoined {
-					s.settleOwed += s.passLocked(a) // no capture goes in the journal with it
+					s.settleOwed += s.passLocked(a, s.openSlot) // no capture goes in the journal with it
 				}
 				continue
 			}
@@ -1507,16 +1498,8 @@ func (s *NetworkSystem) ingress(source, from uint32) uint32 {
 // was; zero is a place given back. A departure of its already on its way here leaves the
 // one named now. This instance is behind nobody. Caller holds the world lock.
 func (s *NetworkSystem) CarriedOn(id, on uint32) {
-	if id == s.participantID() || id == on || int(id) < 0 || int(id) >= len(s.carriers) {
-		return
-	}
-	switch {
-	case on == 0:
-		s.carriers[id] = carrierRecord{}
-	case s.lead(on, 0) != 0:
-		_, leaving := s.rosterBehind(id)
-		s.carriers[id] = carrierRecord{via: on, at: s.localTick(), ahead: leaving}
-	}
+	_, leaving := s.rosterBehind(id)
+	s.carriedOn(id, on, leaving)
 }
 
 // noteOwnCommit records an own epoch returned committed, reporting whether this is

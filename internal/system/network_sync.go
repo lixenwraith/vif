@@ -53,10 +53,19 @@ func (c syncState) clone() syncState {
 	return c
 }
 
+// leave is LeaveSession's part here: owner syncs are other participants', as an own one is
+// only forwarded.
+func (s *ownerSync) leave() { s.states = s.states[:0] }
+
+// closeSlot has a slot's owner syncs count from one again, for whoever has it next.
+func (s *ownerSync) closeSlot(slot uint8) {
+	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
+}
+
 // openSlot starts a slot's owner syncs over for the run an arrival at tick at gives it, whose
 // own count from one, and drops what waits of the last run's by then.
 func (s *ownerSync) openSlot(slot uint8, at uint64) {
-	s.lastSync[slot], s.stateSeen[slot], s.rawStateSeen[slot] = 0, 0, 0
+	s.closeSlot(slot)
 	s.states = slices.DeleteFunc(s.states, func(st pendingState) bool { return st.payload.Slot == slot && st.applyTick <= at })
 }
 
