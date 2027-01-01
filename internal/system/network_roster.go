@@ -525,15 +525,14 @@ func (s *NetworkSystem) rebuilds(participant uint32) bool {
 
 // announceDeparture crosses or forwards one departure, once for each time its participant
 // is in: an arrival scheduled since the last starts another, and one whose cursor is still
-// to make is left from the slot it arrives in. from is the link a notice arrived on, the
-// participant's carrier's, or its record's where that closed behind the notice; zero is a
-// disconnect observed here. It reports false for one announced already.
+// to make is left from the slot it arrives in. from is the link a notice arrived on, zero
+// for a disconnect observed here. It reports false for one announced already.
 func (s *NetworkSystem) announceDeparture(peerID uint32, from uint32, dismissed bool) bool {
 	into, arriving := s.arrivalScheduled(peerID)
 	if peerID == 0 || int(peerID) < 0 || int(peerID) >= len(s.departed) || s.departed[peerID] && !arriving {
 		return false
 	}
-	if from != 0 && from != s.Carrier(peerID) && (s.linked(from) || from != s.carriers[peerID].via) {
+	if from != 0 && !s.speaksFor(from, peerID) {
 		s.statUncarried.Add(1)
 		return true
 	}
@@ -620,8 +619,5 @@ func (s *NetworkSystem) participantSlot(peerID uint32) (uint8, bool) {
 // leads to any more, and reports it: nobody else is left to say so, where the loss of a
 // link of their own is on its way here (drainWith). Caller holds the world lock.
 func (s *NetworkSystem) LeftBehind(id uint32) bool {
-	if int(id) >= len(s.carriers) || !s.carriers[id].left && s.carriers[id].via == 0 {
-		return false
-	}
-	return s.CrossedIn(id) && s.Carrier(id) == 0 && !s.seat(id) && !s.Gone(id) && s.announceDeparture(id, 0, false)
+	return s.carried(id) && s.CrossedIn(id) && s.Carrier(id) == 0 && !s.seat(id) && !s.Gone(id) && s.announceDeparture(id, 0, false)
 }

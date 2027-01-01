@@ -233,7 +233,7 @@ func (s *NetworkSystem) adoptDelay(ticks uint64) {
 	}
 	s.statDelayTicks.Store(int64(ticks))
 	s.world.Log().Info("net", "msg", "playout lead adopted", "ticks", ticks, "tick", s.localTick(),
-		"pace_latest", s.paceLatest)
+		"pace_latest", s.pacer.latest())
 }
 
 // LeaveSession forgets the session this instance has left, as every other
@@ -447,23 +447,7 @@ func (s *NetworkSystem) HearAuthority(h snapshot.CaptureHeader, clock *engine.Ti
 	if other, parted := s.hearRun(h); other {
 		return false, parted
 	}
-	return h.Tick <= s.Horizon() && s.hearClock(h, clock), false
-}
-
-// hearClock puts back on the barrier, as the authority's own at the header's tick, a hold or
-// a rate that is news here: a hold where none stands, is scheduled or was run past, a rate
-// that is not played, nor crossed for since, nor scheduled by then. It reports a hold landed.
-func (s *NetworkSystem) hearClock(h snapshot.CaptureHeader, clock *engine.TimeControl) (landed bool) {
-	held, rated := s.clockScheduled(h.Tick)
-	hold := h.Held && !held && !clock.Held() && s.authorityLast() <= h.Tick
-	rate := h.Rate != clock.Scale() && !rated && s.rateAt <= h.Tick
-	if rate {
-		s.putBack(event.EventGameSpeed, &event.GameSpeedPayload{Num: h.Rate.Num, Den: h.Rate.Den}, h.Tick)
-	}
-	if hold {
-		s.putBack(event.EventGameHold, nil, h.Tick)
-	}
-	return hold && s.landLateHold()
+	return h.Tick <= s.Horizon() && s.hearClock(h, clock) && s.landLateHold(), false
 }
 
 // takeAhead admits what was kept for the run this instance has now entered.
@@ -896,7 +880,7 @@ func (s *NetworkSystem) publishLinkBytes(p engine.NetworkPort) {
 
 // flushCrossings closes the epoch completedTick ends and sends it.
 func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint64, active bool) {
-	batch, closed := s.closeEpoch(completedTick, active, s.authorityTick)
+	batch, closed := s.closeEpoch(completedTick, active, s.authorityClosed())
 	if !closed {
 		return
 	}
@@ -1036,21 +1020,16 @@ func (s *NetworkSystem) mayBring(from uint32, kind link.MessageType, batch event
 	raw, own := !batch.Committed && batch.Source != authority, batch.Source == local
 	switch {
 	case raw && own:
-		// Back round the mesh, or the run's before in this one's place. Off the relay this run
-		// follows, or off any while none of its epochs comes back committed, it went round
-		// runs that each follow the next, and none of them has a way up
-		if from == s.relay || s.unheard() {
-			s.leaveRelay(s.relay)
-		}
+		s.wentRound(from) // back round the mesh, or the run's before in this one's place
 		return false
 	case raw && local != authority && !s.carries(from):
 		s.statUncarried.Add(1)
 		return false
 	case raw && from != 0 && from == s.ingress(batch.Source, from), !raw && s.WayUp(from):
 		return true
-	case batch.Source == authority && kind == network.MsgEvent && batch.Run > s.localRun() && s.up() == 0 && s.search.tried(from):
+	case batch.Source == authority && kind == network.MsgEvent && batch.Run > s.localRun() && s.tried(from):
 		return true // none of this game's epochs comes back to find a path by, once a later is under way
-	case !raw && own && !s.superseding() && kind == network.MsgEvent && s.search.on(batch.ProducedTick) != 0 && !s.search.letGo[from]:
+	case !raw && own && !s.superseding() && kind == network.MsgEvent && s.mayReturn(from, batch.ProducedTick):
 		return true
 	}
 	if s.taken(batch.Source, batch.ProducedTick, raw && local != authority) {

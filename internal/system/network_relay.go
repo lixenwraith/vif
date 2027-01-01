@@ -285,6 +285,15 @@ func (s *relayTree) leaveRelay(id uint32) {
 	}
 }
 
+// wentRound takes an own raw artifact come back on link from: off the relay this run follows,
+// or off any while none of its epochs comes back committed, it went round runs that each
+// follow the next, and none of them has a way up.
+func (s *relayTree) wentRound(from uint32) {
+	if from == s.relay || s.barrier.unheard() {
+		s.leaveRelay(s.relay)
+	}
+}
+
 // up is the link toward the authority: the authority itself, else the relay this
 // instance joined through or adopted. Zero is no path.
 func (s *relayTree) up() uint32 {
@@ -323,6 +332,15 @@ func (s *relayTree) adoptRelay(produced uint64) {
 		s.relay = on
 		s.world.Log().Info("net", "msg", "relay adopted", "relay", on)
 	}
+}
+
+// tried reports a link this run, with no way up, has offered one of its last epochs on.
+func (s *relayTree) tried(from uint32) bool { return s.up() == 0 && s.search.tried(from) }
+
+// mayReturn reports whether link from, no way up itself, may bring an own epoch back: one
+// this run offered to find a way by (adoptRelay), on any link it has not let go of.
+func (s *relayTree) mayReturn(from uint32, epoch uint64) bool {
+	return s.search.on(epoch) != 0 && !s.search.letGo[from]
 }
 
 // offered is the link an instance with no way up sends a tick's artifacts on, so all the
@@ -490,6 +508,17 @@ func (s *relayTree) lead(id, from uint32) (on uint32) {
 func (s *relayTree) Carrier(id uint32) uint32 {
 	on, _ := s.carrier(id, 0)
 	return on
+}
+
+// carried reports a participant a relay was named for here, that one gone since included.
+func (s *relayTree) carried(id uint32) bool {
+	return int(id) >= 0 && int(id) < len(s.carriers) && (s.carriers[id].left || s.carriers[id].via != 0)
+}
+
+// speaksFor reports whether a notice that id left is link from's to give: its carrier's, or
+// its record's where that link closed behind the notice. Callers hold id in range.
+func (s *relayTree) speaksFor(from, id uint32) bool {
+	return from == s.Carrier(id) || !s.linked(from) && from == s.carriers[id].via
 }
 
 // noteCarrier records that an epoch of source's was just taken on from: it is behind
