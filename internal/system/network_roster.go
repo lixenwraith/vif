@@ -30,30 +30,19 @@ type lostChange struct {
 // announces them again (announceLost); until then the departed alone stay marked,
 // so a notice for one is a repeat. An arrival stands for a departure ahead of it.
 func (s *NetworkSystem) keepLost() {
-	keep := func(artifacts []barrierArtifact, applied bool) {
-		for _, a := range artifacts {
-			et := a.frame.Event
-			if et != event.EventParticipantDeparted && et != event.EventParticipantJoined ||
-				!s.admissibleFromSource(et, a.frame.Domain, nil, a.source, a.authored) {
-				continue
+	s.eachRosterHeld(func(change any, applied bool) {
+		switch p := change.(type) {
+		case *event.ParticipantJoinedPayload: // one applied is in the roster the reset rebuilds
+			if int(p.Participant) >= 0 && int(p.Participant) < len(s.lost) && !applied {
+				l := &s.lost[p.Participant]
+				l.arrival, l.arrived, l.crossed = *p, true, false
 			}
-			switch v, _ := a.frame.Decode(); p := v.(type) {
-			case *event.ParticipantJoinedPayload: // one applied is in the roster the reset rebuilds
-				if int(p.Participant) >= 0 && int(p.Participant) < len(s.lost) && !applied {
-					l := &s.lost[p.Participant]
-					l.arrival, l.arrived, l.crossed = *p, true, false
-				}
-			case *event.ParticipantDepartedPayload:
-				if int(p.Participant) >= 0 && int(p.Participant) < len(s.lost) && (!applied || s.departed[p.Participant]) {
-					s.lost[p.Participant].how, s.lost[p.Participant].crossed = *p, true
-				}
+		case *event.ParticipantDepartedPayload:
+			if int(p.Participant) >= 0 && int(p.Participant) < len(s.lost) && (!applied || s.departed[p.Participant]) {
+				s.lost[p.Participant].how, s.lost[p.Participant].crossed = *p, true
 			}
 		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	keep(s.applied, true)
-	keep(s.scheduled, false)
+	})
 	for id, d := range s.lost {
 		s.departed[id] = d.marked || d.crossed
 	}
@@ -332,10 +321,7 @@ func (s *NetworkSystem) seat(participant uint32) bool {
 // the tick this run's own arrival applies at holds it, and the cursor it took back
 // is the run's to drive. Caller MUST hold updateMutex.
 func (s *NetworkSystem) settleArrival() {
-	s.mu.Lock()
-	held := s.arriveAt != 0 && s.snapshotFloor >= s.arriveAt
-	s.mu.Unlock()
-	if held && s.superseding() {
+	if s.arrivalInstalled() && s.superseding() {
 		s.world.Log().Info("session", "msg", "place taken with a world past this run's arrival")
 		s.ForgetSuperseded()
 		s.world.Supersede(false)

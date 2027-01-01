@@ -3,8 +3,10 @@ package system
 import (
 	"slices"
 
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -102,6 +104,70 @@ func (s *runEdge) runLeft() {
 		r.OnAuthorityAhead()
 	}
 }
+
+// takeKept takes what was kept for the run this instance has now entered, if any was.
+func (s *runEdge) takeKept() (kept []aheadMessage) {
+	if len(s.ahead) != 0 && s.localRun() >= s.aheadRun {
+		kept, s.ahead, s.aheadAt = s.ahead, nil, 0
+	}
+	return kept
+}
+
+// expireAhead drops what waits for a reset that, this long after, would commit none of it.
+func (s *runEdge) expireAhead(nextTick uint64) {
+	if len(s.ahead) != 0 && nextTick > s.aheadSince+parameter.NetworkCommitLateTicks {
+		s.statRefusedTick.Add(int64(len(s.ahead)))
+		s.ahead, s.aheadAt = nil, 0
+	}
+}
+
+// leaveRun ends a run its authority has left and reports whether it did. Only the
+// authority ends one, and all it sent of this run came before its first batch of
+// the next: a tick past that batch and past this run's last epoch, whatever would
+// have ended the run here is lost, so it ends now, applying nothing more. The new game
+// takes what was kept, waiting where its host's does, and its first correction the rest.
+func (s *runEdge) leaveRun(nextTick uint64) bool {
+	if s.aheadAt == 0 || nextTick <= s.aheadAt+1 {
+		return false
+	}
+	last := s.barrier.authorityLast()
+	if nextTick <= last+1 {
+		return false
+	}
+	s.aheadAt = 0
+	s.world.Log().Warn("session", "msg", "run ended on its authority's next", "tick", nextTick,
+		"authority_last", last, "kept", len(s.ahead))
+	s.world.Resources.Event.Queue.PushReady(event.GameEvent{
+		Type: event.EventGameResetRequest, Payload: &event.GameResetPayload{Wait: s.startRun == s.localRun()+1},
+		Origin: event.OriginNetwork, Domain: core.DomainPlayer,
+	})
+	return true
+}
+
+// hearRun takes what a header of the authority's says of another run than this one, and
+// reports whether it did, and whether its authority plays on past where this one saw it end.
+func (s *runEdge) hearRun(h snapshot.CaptureHeader) (other, parted bool) {
+	switch run := s.localRun(); {
+	case h.Run > run:
+		if h.Start {
+			s.startRun = h.Run
+		}
+		s.runLeft()
+		return true, false
+	case h.Run < run:
+		// One reset ends a run everywhere at one tick, so an authority that ends it too closes
+		// none past it; of a run this one did not see end, the first tick named stands for it
+		if s.ended.Run != h.Run {
+			s.ended = event.Stamp{Run: h.Run, Tick: h.Tick}
+		}
+		return true, h.Tick > s.ended.Tick+parameter.NetworkCommitLateTicks
+	}
+	return false, false
+}
+
+// noteRate has a rate that applied here stand until a header of its tick or a later one says
+// another.
+func (s *runEdge) noteRate(at uint64) { s.rateAt = max(s.rateAt, at) }
 
 // noteAuthorityTick takes what an epoch of the authority's says of its clock. One past
 // the apply window is refused, and one alone could name any tick, so it is believed once
