@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -58,11 +59,11 @@ var storeWriters = map[string]bool{
 	"RemoveEntity": true, "RemoveBatch": true, "ClearAllComponents": true,
 }
 
-// systemEvidence is what one system's file shows about the domains it touches
+// systemEvidence is what one system's files show about the domains it touches
 type systemEvidence struct {
 	name    string
-	domain  string // declared profile: shared, player or dual
-	file    string
+	domain  string          // declared profile: shared, player or dual
+	file    string          // or files, by name
 	creates map[string]bool // shared, player, stamped
 	draws   map[string]bool // shared, player
 	writes  map[string]bool // component store field names
@@ -72,9 +73,9 @@ type systemEvidence struct {
 }
 
 // TestSystemDomainProfiles checks every declared profile against the RNG
-// streams, entity domains and component stores its file actually touches.
-// Evidence is attributed per file: helpers shared between systems (sweep.go,
-// targeting.go) declare no system and are not attributed to one.
+// streams, entity domains and component stores its files actually touch.
+// Evidence is attributed per file (systemFiles): helpers shared between systems
+// (sweep.go, targeting.go) are no system's and are not attributed to one.
 func TestSystemDomainProfiles(t *testing.T) {
 	storeDomains := parseStoreDomains(t, "../engine/component_domain_gen.go")
 	systems := parseSystemEvidence(t, ".")
@@ -243,40 +244,84 @@ func parseStoreDomains(t *testing.T, path string) map[string]string {
 	return domains
 }
 
-// parseSystemEvidence walks every non-test file in dir and pairs the system it
-// declares with the domain evidence its code shows
+// parseSystemEvidence pairs each system of dir with the domain evidence its files show,
+// a store one of them bound a name to followed through the others
 func parseSystemEvidence(t *testing.T, dir string) []systemEvidence {
 	t.Helper()
 
 	domains := parseSystemDomains(t, "../manifest/definition.go")
+	files := systemFiles(t, dir)
 	var systems []systemEvidence
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if name == "" {
+			continue // the helpers, no system's
+		}
+		domain, ok := domains[name]
+		if !ok {
+			if _, known := unregisteredSystems[name]; !known {
+				t.Errorf("%s declares system %q, which the manifest does not declare", fileNames(files[name]), name)
+			}
+			continue
+		}
+		e := systemEvidence{
+			name: name, domain: domain, file: fileNames(files[name]),
+			creates: map[string]bool{}, draws: map[string]bool{},
+			writes: map[string]bool{}, reads: map[string]bool{},
+			calls: map[string]bool{},
+		}
+		aliases := map[string]string{}
+		for _, f := range files[name] {
+			maps.Copy(aliases, collectStoreAliases(f.ast))
+		}
+		for _, f := range files[name] {
+			collectEvidence(f.ast, &e, aliases)
+		}
+		systems = append(systems, e)
+	}
+	return systems
+}
+
+// sourceFile is a parsed source of the package
+type sourceFile struct {
+	name string
+	ast  *ast.File
+}
+
+// fileNames lists files, for a fault to name where it may stand
+func fileNames(files []sourceFile) string {
+	var names []string
+	for _, f := range files {
+		names = append(names, f.name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// systemFiles parses dir's sources by the system each is credited to, "" for a helper:
+// the one it declares, or the one whose file its name extends, as network_ledger.go's
+// would be network.go's.
+func systemFiles(t *testing.T, dir string) map[string][]sourceFile {
+	t.Helper()
+
 	fset := token.NewFileSet()
+	var files []sourceFile
+	declared := map[string]string{} // a file's name with no extension to the system it declares
 	for _, n := range packageFiles(t, dir) {
 		f, err := parser.ParseFile(fset, dir+"/"+n, nil, 0)
 		if err != nil {
 			t.Fatalf("parse %s: %v", n, err)
 		}
-		name := declaredName(f)
-		if name == "" {
-			continue // a helper file declares no system
-		}
-		domain, ok := domains[name]
-		if !ok {
-			if _, known := unregisteredSystems[name]; !known {
-				t.Errorf("%s declares system %q, which the manifest does not declare", n, name)
-			}
-			continue
-		}
-		e := systemEvidence{
-			name: name, domain: domain, file: n,
-			creates: map[string]bool{}, draws: map[string]bool{},
-			writes: map[string]bool{}, reads: map[string]bool{},
-			calls: map[string]bool{},
-		}
-		collectEvidence(f, &e, collectStoreAliases(f))
-		systems = append(systems, e)
+		files = append(files, sourceFile{n, f})
+		declared[strings.TrimSuffix(n, ".go")] = declaredName(f)
 	}
-	return systems
+	credited := make(map[string][]sourceFile)
+	for _, f := range files {
+		base := strings.TrimSuffix(f.name, ".go")
+		for declared[base] == "" && strings.Contains(base, "_") {
+			base = base[:strings.LastIndex(base, "_")]
+		}
+		credited[declared[base]] = append(credited[declared[base]], f)
+	}
+	return credited
 }
 
 // packageFiles returns the sorted non-test sources of dir
@@ -403,7 +448,7 @@ func boundaryRecvName(fn *ast.FuncDecl) string {
 	return "?"
 }
 
-// helperFiles declare no system, so their domain evidence is attributed to nobody.
+// helperFiles are no system's, so their domain evidence is attributed to nobody.
 // Pinned rather than tolerated: a new one is a hole in the boundary suite.
 var helperFiles = []string{
 	"blast.go",
@@ -417,21 +462,8 @@ var helperFiles = []string{
 // TestHelperFilesArePinned fails when the unattributed set changes, in either
 // direction: a new helper is unchecked, a vanished one leaves a stale entry.
 func TestHelperFilesArePinned(t *testing.T) {
-	fset := token.NewFileSet()
-	var got []string
-	for _, n := range packageFiles(t, ".") {
-		f, err := parser.ParseFile(fset, "./"+n, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", n, err)
-		}
-		if declaredName(f) == "" {
-			got = append(got, n)
-		}
-	}
-	want := slices.Clone(helperFiles)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("unattributed file set changed; update helperFiles to:\n\t%#v", got)
+	if got, want := fileNames(systemFiles(t, ".")[""]), strings.Join(helperFiles, ", "); got != want {
+		t.Fatalf("the files credited to no system are %s; want %s", got, want)
 	}
 }
 

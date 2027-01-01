@@ -2072,9 +2072,9 @@ its late counts to a bound.
 - Priority: P3
 - Status: on hold, until a pause between waves of netcode work
 - Affected files: `internal/system/network.go`, `pkg/network`, `internal/event`
-  (the wire batch), `internal/system/domain_test.go`
+  (the wire batch)
 
-`NetworkSystem` is one file of about 4,000 lines: the roster and departures,
+`NetworkSystem` is one file of about 5,000 lines: the roster and departures,
 crossings and the barrier, the relay tree, the lead and pacing, owner syncs, the
 replay suffix and the snapshot's adoption, and telemetry. The netcode is meant to
 plug into other projects, so the first step moves every part that is not this
@@ -2088,11 +2088,10 @@ and a small interface where it reads the world, the log or the status registry.
 What stays is the game's: a cursor's owner syncs (`readCursorState`, D-13), the
 actor a crossing may name (`actsAsOwn`), the status cells and the ECS hooks.
 
-Then what stays splits by concern, as pure moves. The domain suite credits a file
-to the system whose `Name` it declares (`declaredName`), so it must first credit a
-file by its methods' receiver, or each new file is an unchecked helper that
-`TestHelperFilesArePinned` refuses. Both steps conflict with every open branch on
-the file, so they wait for a pause between waves of netcode work.
+Then what stays splits by concern, as pure moves, each part in a file named after
+the system's (`network_<part>.go`), by which the domain suite credits it
+(`systemFiles`). Both steps conflict with every open branch on the file, so they
+wait for a pause between waves of netcode work.
 
 ## Session membership
 
