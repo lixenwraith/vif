@@ -21,7 +21,7 @@ type consoleRun struct {
 func newConsoleRun(t *testing.T) *consoleRun {
 	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
 	machine := input.NewMachine()
-	return &consoleRun{t: t, ctx: ctx, machine: machine, r: NewRouter(ctx, machine)}
+	return &consoleRun{t: t, ctx: ctx, machine: machine, r: NewRouter(ctx, machine, &menuSession{})}
 }
 
 func (c *consoleRun) key(k terminal.Key, ch rune) {
@@ -190,7 +190,7 @@ func TestTheConsoleCommandOpensAndClearsIt(t *testing.T) {
 	if lines := c.last(1); len(lines) != 0 || !ctx.IsConsoleShown() {
 		t.Fatalf(":console clear left %+v, console %v", lines, ctx.IsConsoleShown())
 	}
-	ExecuteCommand(ctx, "console twice")
+	c.r.Execute("console twice")
 	if got := c.last(1); len(got) != 1 || got[0].Kind != parameter.StatusError {
 		t.Fatalf(":console with a stray word ends the console with %+v", got)
 	}
@@ -229,16 +229,16 @@ func TestTheEchoHidesEverySecretTyped(t *testing.T) {
 		}
 	}
 
-	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
-	ExecuteCommand(ctx, "join host:7777 hunter2")
-	ExecuteCommand(ctx, "login https://x.test alice hunter2")
-	lines, _ := ctx.ConsoleLines(nil)
+	c := newConsoleRun(t)
+	c.r.Execute("join host:7777 hunter2")
+	c.r.Execute("login https://x.test alice hunter2")
+	lines, _ := c.ctx.ConsoleLines(nil)
 	for _, line := range lines {
 		if strings.Contains(line.Text, "hunter2") {
 			t.Fatalf("the console lists %q", line.Text)
 		}
 	}
-	if got := ctx.GetStatusMessage(); strings.Contains(got, "hunter2") {
+	if got := c.ctx.GetStatusMessage(); strings.Contains(got, "hunter2") {
 		t.Fatalf("the status line reads %q", got)
 	}
 }

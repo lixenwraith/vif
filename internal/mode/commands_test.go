@@ -55,7 +55,7 @@ func TestAutoFireFiresWhatEachSwitchHasOn(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	machine := input.NewMachine()
-	router := mode.NewRouter(ctx, machine)
+	router := mode.NewRouter(ctx, machine, nil)
 	if _, ok := input.ActionEntry("append"); ok {
 		t.Fatal("deprecated append action is still registered")
 	}
@@ -106,7 +106,7 @@ func TestAutoFireFiresWhatEachSwitchHasOn(t *testing.T) {
 		{"auto weapon", engine.AutoFireBoth}, {"auto", engine.AutoFireBoth}, {"auto main", engine.AutoFireBoth},
 		{"auto weapon sideways", engine.AutoFireBoth}, {"auto special off extra", engine.AutoFireBoth},
 	} {
-		mode.ExecuteCommand(ctx, tc.command)
+		router.Execute(tc.command)
 		if ctx.AutoFire.Load() != tc.state {
 			t.Fatalf("%q left %d, want %d", tc.command, ctx.AutoFire.Load(), tc.state)
 		}
@@ -129,7 +129,7 @@ func TestACaptureLandsInTheLogDirectory(t *testing.T) {
 	vlog.Configure(vlog.Config{Dir: dir})
 	t.Cleanup(func() { vlog.Configure(vlog.Config{}) })
 	ctx := engine.NewGameContextWithClock(engine.NewWorld(), 80, 24, engine.NewManualClock())
-	mode.ExecuteCommand(ctx, "d heap")
+	mode.NewRouter(ctx, input.NewMachine(), nil).Execute("d heap")
 	for end := time.Now().Add(5 * time.Second); !strings.HasPrefix(ctx.GetStatusMessage(), "Heap profile ") && time.Now().Before(end); {
 		time.Sleep(10 * time.Millisecond) // written off the command's goroutine
 	}
@@ -145,8 +145,9 @@ func TestBoostNamesAKindAndItsSeconds(t *testing.T) {
 	event.EnsureRegistry()
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+	router := mode.NewRouter(ctx, input.NewMachine(), nil)
 	lit := func(command string) (grants []event.BoostActivatePayload, others int) {
-		mode.ExecuteCommand(ctx, command)
+		router.Execute(command)
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			if p, ok := ev.Payload.(*event.BoostActivatePayload); ok {
 				grants = append(grants, *p)
@@ -171,7 +172,7 @@ func TestBoostNamesAKindAndItsSeconds(t *testing.T) {
 		}
 	}
 
-	mode.ExecuteCommand(ctx, `emit BoostTuneRequest { kind = "quad", scale = 2, attacks = ["tracer", "lightning"] }`)
+	router.Execute(`emit BoostTuneRequest { kind = "quad", scale = 2, attacks = ["tracer", "lightning"] }`)
 	want := event.BoostTunePayload{Kind: component.BoostQuad, Scale: 2,
 		Attacks: component.AttackMaskOf(component.CombatAttackTracer, component.CombatAttackLightning)}
 	if events := w.Resources.Event.Queue.Consume(); len(events) != 1 || *events[0].Payload.(*event.BoostTunePayload) != want {
@@ -187,6 +188,7 @@ func TestEmitSpellsAPayloadsEnumsByName(t *testing.T) {
 	w := engine.NewWorld()
 	w.Resources.Loot = component.LootSet{Kinds: []component.LootKind{{LootSpec: component.LootSpec{Name: "upgrade"}}}}
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
+	router := mode.NewRouter(ctx, input.NewMachine(), nil)
 	for _, tc := range []struct {
 		name string
 		want event.LootSpawnRequestPayload
@@ -194,7 +196,7 @@ func TestEmitSpellsAPayloadsEnumsByName(t *testing.T) {
 		{"gun", event.LootSpawnRequestPayload{Type: component.LootGun, X: 3, Y: 4}},
 		{"upgrade", event.LootSpawnRequestPayload{Type: component.LootCount, X: 5, Y: 6}},
 	} {
-		mode.ExecuteCommand(ctx, fmt.Sprintf(`emit LootSpawnRequest { type = %q, x = %d, y = %d }`, tc.name, tc.want.X, tc.want.Y))
+		router.Execute(fmt.Sprintf(`emit LootSpawnRequest { type = %q, x = %d, y = %d }`, tc.name, tc.want.X, tc.want.Y))
 		events := w.Resources.Event.Queue.Consume()
 		if len(events) != 1 {
 			t.Fatalf(":emit %s pushed %d events, want one: %q", tc.name, len(events), ctx.GetStatusMessage())
@@ -204,7 +206,7 @@ func TestEmitSpellsAPayloadsEnumsByName(t *testing.T) {
 		}
 	}
 
-	mode.ExecuteCommand(ctx, `emit LootSpawnRequest { kind = "upgrade" }`)
+	router.Execute(`emit LootSpawnRequest { kind = "upgrade" }`)
 	if n := len(w.Resources.Event.Queue.Consume()); n != 0 || !strings.Contains(ctx.GetStatusMessage(), `"kind"`) {
 		t.Fatalf("an unknown key pushed %d events and answered %q", n, ctx.GetStatusMessage())
 	}

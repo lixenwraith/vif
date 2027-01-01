@@ -10,7 +10,6 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/journal"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -680,7 +679,7 @@ func TestAStalledEndComesBackOntoTheAuthoritysWorld(t *testing.T) {
 			apps := meshSession(t, 0x5EEDBEEF, len(tc.links)+1, tc.links)
 			host, guest := apps[0], apps[len(apps)-1]
 			fight, _ := shapedFightOf(t, apps, link.LinkShape{})
-			mode.ExecuteCommand(host.Context(), "speed 8") // the stall inside what a link and a silent person are given
+			host.router.Execute("speed 8") // the stall inside what a link and a silent person are given
 			fight(100)
 			for range stall {
 				for i, a := range apps {

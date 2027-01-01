@@ -1,9 +1,14 @@
 package mode
 
 import (
+	"fmt"
 	"testing"
 
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/input"
+	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn: a node's kind matches what
@@ -15,11 +20,12 @@ import (
 func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &awaySession{menuSession: menuSession{bots: []engine.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}},
-		graphs: []engine.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "default", Owner: "shipped"}},
-		near:   []engine.NearbySession{{ID: "aa/10.0.0.5", Target: "vif://10.0.0.5:7777"}}},
-		participants: []engine.SessionParticipant{{Entity: 7, Slot: 1}, {Entity: 8, Slot: 4, Holder: 1, Bot: true}}}
-	ExecuteCommand(ctx, "g")
+	seated(w, component.CursorComponent{PeerID: 1, Slot: 1}, false)
+	bot := seated(w, component.CursorComponent{PeerID: 2, Slot: 4, Holder: 1, Bot: true}, false)
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{bots: []parameter.BotSeat{{ID: 10, Slot: 2, Graph: "default"}, {ID: 11, Slot: 3, Graph: "idle", Joining: true}},
+		graphs: []parameter.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "default", Owner: "shipped"}},
+		near:   []link.Found{found("10.0.0.5", link.Beacon{Nonce: "aa"})}})
+	r.Execute("g")
 	seen := map[string]bool{}
 	var walk func(prefix string, nodes []configNode)
 	walk = func(prefix string, nodes []configNode) {
@@ -29,7 +35,7 @@ func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 				t.Errorf("%s: two nodes share the id", id)
 			}
 			seen[id] = true
-			if got, ok := configNodeFor(ctx, id); !ok || got.key != n.key || got.kind != n.kind {
+			if got, ok := r.configNodeFor(id); !ok || got.key != n.key || got.kind != n.kind {
 				t.Errorf("%s resolves to %q of kind %d, not itself", id, got.key, got.kind)
 			}
 			ok := n.kind == kindGroup || n.kind == kindSeparator || n.read != nil
@@ -58,12 +64,12 @@ func TestEveryNodeHasTheKindItsFieldsServeAndAnIdOfItsOwn(t *testing.T) {
 				t.Errorf("%s: kind %d does not match its fields", id, n.kind)
 			}
 			if n.kind == kindGroup {
-				walk(id, n.children(ctx))
+				walk(id, n.children(r))
 			}
 		}
 	}
 	walk("", configPages)
-	for _, want := range []string{"game/pause", "scenarios/#Installed/pick/tower", "scenarios/start", "multiplayer/#Nearby games/near/aa/10.0.0.5", "multiplayer/#Players/player/8", "multiplayer/#Bots/seat/mine", "multiplayer/#Bots/drop/11", "developer/#Recording/journal"} {
+	for _, want := range []string{"game/pause", "scenarios/#Installed/pick/tower", "scenarios/start", "multiplayer/#Nearby games/near/aa/10.0.0.5", fmt.Sprintf("multiplayer/#Players/player/%d", bot), "multiplayer/#Bots/seat/mine", "multiplayer/#Bots/drop/11", "developer/#Recording/journal"} {
 		if !seen[want] {
 			t.Errorf("the tree holds no %s", want)
 		}

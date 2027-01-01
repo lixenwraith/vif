@@ -427,13 +427,14 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 	return a, nil
 }
 
-// sessionControl is the operator's session surface: the membership's half (Control)
-// and the journal's, which the scribe answers. The router holds the world lock
-// calling it.
+// sessionControl is the run's mode.Session: the membership's half (Control) and the
+// journal's, which the scribe answers. The router holds the world lock calling it.
 type sessionControl struct {
 	membership.Control
 	a *App
 }
+
+func (a *App) session() sessionControl { return sessionControl{a.membership.Control(), a} }
 
 // ResetIdentity has the join waiting for its press give up the place its game kept
 // for this run: the press then joins under a new identity, and the host drops the

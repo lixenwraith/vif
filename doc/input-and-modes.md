@@ -609,9 +609,10 @@ graph input waits and a live session keeps ticking. A recorded replay keeps less
 `:host` and `:bot add` can bind a listener, and they and `:join` start goroutines,
 **inside the router's critical section**: the whole intent path runs under the world
 lock and `mode/` must never acquire it itself. Such a command reaches
-`engine.SessionController`, whose methods are therefore the lock-held forms; an
+`mode.Session`, whose methods are therefore the lock-held forms; an
 implementation that took the lock again wedges the instance at the tick the command
-lands on, with neither a tick nor a signal able to recover it. `:leave` only asks:
+lands on, with neither a tick nor a signal able to recover it. The `Router` alone is
+given it: a renderer or a bot, holding the context, reaches none. `:leave` only asks:
 the run's loop serves it outside the lock, because closing the port it leaves waits
 for handshakes that take the world lock.
 
@@ -817,7 +818,8 @@ When adding interaction behavior:
 4. Add the canonical action to the action registry if it is remappable.
 5. Update default mappings, help overlay content (`internal/help/topics.go`),
    keymap examples, and tests together. A new command also joins `commandNames`
-   in `commands.go`; a test fails on any command the help names that it lacks.
+   in `commands.go`; a test fails on any command the help names that it lacks. One
+   that acts on the session takes the group of `mode.Session` it calls, not the whole.
 6. Decide explicitly whether the action counts toward APM, can be recorded, can
    run from playback, and is allowed while paused.
 
@@ -836,7 +838,7 @@ stays put.
 | Bindings and overrides | `internal/input/keytable.go`, `actionnames.go`, `keyconfig.go`, `binding.go` |
 | Mode routing | `internal/mode/router.go`, `motions*.go`, `operators.go` |
 | Search | `internal/mode/search.go` |
-| Commands | `internal/mode/commands.go` |
+| Commands | `internal/mode/commands.go`, and what they ask of the session, `session.go` |
 | Overlays and configuration menu | `internal/mode/overlay.go`, `console.go`, `config_menu.go`, `config_form.go`, `config_snapshot.go` |
 | Help content | `internal/help` |
 | Macros | `internal/mode/macro.go` |

@@ -3,17 +3,20 @@ package mode
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/terminal/tui"
+	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 func TestSelectedCardScrollDeltaTraversesClippedCard(t *testing.T) {
@@ -50,12 +53,12 @@ func TestSelectedCardScrollDeltaTraversesClippedCard(t *testing.T) {
 }
 
 type menuSession struct {
-	engine.SessionController
-	bots   []engine.BotSeat
-	graphs []engine.BotGraph
-	near   []engine.NearbySession
-	sites  []engine.SiteScenario // what every site offers a requested session
-	asked  []string              // the sites asked for what they offer
+	Session
+	bots   []parameter.BotSeat
+	graphs []parameter.BotGraph
+	near   []link.Found
+	sites  []link.SiteScenario // what every site offers a requested session
+	asked  []string            // the sites asked for what they offer
 	calls  []string
 	err    error
 	botErr error // why it refuses any bot, as a scenario seating one player does
@@ -63,8 +66,16 @@ type menuSession struct {
 	identityErr error
 }
 
-func (s *menuSession) Nearby() []engine.NearbySession { return s.near }
-func (s *menuSession) SiteScenarios(string) ([]engine.SiteScenario, string) {
+func (s *menuSession) Nearby() []link.Found { return s.near }
+
+// NearbyError refuses a game that names its build: one of the tests' own names none
+func (s *menuSession) NearbyError(f link.Found) error {
+	if f.Build == "" {
+		return nil
+	}
+	return errors.New("another build, " + f.Build)
+}
+func (s *menuSession) SiteScenarios(string) ([]link.SiteScenario, string) {
 	return s.sites, ""
 }
 func (s *menuSession) AskSiteScenarios(site string) { s.asked = append(s.asked, site) }
@@ -77,14 +88,13 @@ func (s *menuSession) ResetIdentity() error {
 	s.calls = append(s.calls, "identity")
 	return s.identityErr
 }
-func (s *menuSession) ResetIdentityError() error                 { return s.identityErr }
-func (s *menuSession) BotError() error                           { return s.botErr }
-func (s *menuSession) SessionSummary() string                    { return "Test session" }
-func (s *menuSession) Bots() []engine.BotSeat                    { return s.bots }
-func (s *menuSession) Participants() []engine.SessionParticipant { return nil }
-func (s *menuSession) Scenarios() ([]string, string)             { return []string{"fighter", "tower"}, "fighter" }
-func (s *menuSession) Journaling() bool                          { return false }
-func (s *menuSession) JournalError() error                       { return nil }
+func (s *menuSession) ResetIdentityError() error     { return s.identityErr }
+func (s *menuSession) BotError() error               { return s.botErr }
+func (s *menuSession) SessionSummary() string        { return "Test session" }
+func (s *menuSession) Bots() []parameter.BotSeat     { return s.bots }
+func (s *menuSession) Scenarios() ([]string, string) { return []string{"fighter", "tower"}, "fighter" }
+func (s *menuSession) Journaling() bool              { return false }
+func (s *menuSession) JournalError() error           { return nil }
 func (s *menuSession) ChangeScenario(name string) (bool, error) {
 	if !slices.Contains([]string{"fighter", "tower"}, name) {
 		return false, fmt.Errorf("scenario %q not found", name)
@@ -101,6 +111,10 @@ func (s *menuSession) BeginHosting(addr, authority, listing string) error {
 }
 func (s *menuSession) Join(target, _ string) error {
 	s.calls = append(s.calls, "join "+target)
+	return nil
+}
+func (s *menuSession) Login(site, name, _ string) error {
+	s.calls = append(s.calls, "login "+site+" "+name)
 	return nil
 }
 func (s *menuSession) Spectate(target string, slot uint8) error {
@@ -123,19 +137,23 @@ func (s *menuSession) DropBot(slot int) error {
 	s.calls = append(s.calls, fmt.Sprintf("drop %d", slot))
 	return nil
 }
-func (s *menuSession) BotGraphs() []engine.BotGraph { return s.graphs }
+func (s *menuSession) BotGraphs() []parameter.BotGraph { return s.graphs }
 func (s *menuSession) BotFiles(words []string) ([]string, error) {
 	s.calls = append(s.calls, "files "+strings.Join(words, "|"))
 	return []string{"first", "last"}, nil
 }
 
-// awaySession is a session holding the participants it is given.
-type awaySession struct {
-	menuSession
-	participants []engine.SessionParticipant
+// seated puts another participant's cursor on its slot, a Wraith on it where away
+func seated(w *engine.World, p component.CursorComponent, away bool) core.Entity {
+	e := w.CreateEntity(core.DomainShared)
+	p.Control = component.ControlRemote
+	w.Components.Cursor.SetComponent(e, p)
+	w.Resources.Player.Bind(p.Slot, e)
+	if away {
+		w.Components.Wraith.SetComponent(e, component.WraithComponent{})
+	}
+	return e
 }
-
-func (s *awaySession) Participants() []engine.SessionParticipant { return s.participants }
 
 // TestABotIsListedAsABotWhoeverHoldsIt: `:player` and the menu's drop rows tell a
 // bot by what drives it, a seat its holder brought and a run a bot plays itself
@@ -143,17 +161,28 @@ func (s *awaySession) Participants() []engine.SessionParticipant { return s.part
 func TestABotIsListedAsABotWhoeverHoldsIt(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &awaySession{participants: []engine.SessionParticipant{{Slot: 1}, {Slot: 2, Bot: true}, {Slot: 3, Holder: 9, Bot: true}}}
-	ExecuteCommand(ctx, "player")
-	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 bot, 3 bot;"; !strings.HasPrefix(got, want) {
+	for _, p := range []component.CursorComponent{{PeerID: 2, Slot: 1}, {PeerID: 3, Slot: 2, Bot: true}, {PeerID: 4, Slot: 3, Holder: 3, Bot: true}, {PeerID: 5, Slot: 4, Holder: 9, Bot: true}} {
+		seated(w, p, false)
+	}
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
+	r.Execute("player")
+	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 bot, 3 bot of 2, 4 bot;"; !strings.HasPrefix(got, want) {
 		t.Fatalf(":player reads %q, want it to open %q", got, want)
 	}
 	var labels []string
-	for _, o := range participantConfigOptions(ctx) {
+	for _, o := range r.participantConfigOptions() {
 		labels = append(labels, o.label)
 	}
-	if want := []string{"Drop 1: player", "Drop 2: bot", "Drop 3: bot"}; !slices.Equal(labels, want) {
+	if want := []string{"Drop 1: player", "Drop 2: bot", "Drop 3: bot", "Drop 4: bot"}; !slices.Equal(labels, want) {
 		t.Fatalf("the menu lists %q, want %q", labels, want)
+	}
+	// A solo run's participant is 0, which is also the holder of a bot nobody holds
+	w = engine.NewWorld()
+	ctx = engine.NewGameContext(w, 80, 24)
+	seated(w, component.CursorComponent{Bot: true}, false)
+	NewRouter(ctx, input.NewMachine(), &menuSession{}).Execute("player")
+	if got, want := ctx.GetStatusMessage(), "Players: 0 bot;"; !strings.HasPrefix(got, want) {
+		t.Fatalf("a solo run its bot plays reads %q, want it to open %q", got, want)
 	}
 }
 
@@ -162,13 +191,15 @@ func TestABotIsListedAsABotWhoeverHoldsIt(t *testing.T) {
 func TestAnAwayPlayerIsListedAsAway(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &awaySession{participants: []engine.SessionParticipant{{Slot: 1}, {Slot: 2, Away: true}}}
-	ExecuteCommand(ctx, "player")
+	seated(w, component.CursorComponent{PeerID: 2, Slot: 1}, false)
+	seated(w, component.CursorComponent{PeerID: 3, Slot: 2}, true)
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
+	r.Execute("player")
 	if got, want := ctx.GetStatusMessage(), "Players: 1 player, 2 player (away)"; !strings.HasPrefix(got, want) {
 		t.Fatalf(":player reads %q, want it to open %q", got, want)
 	}
 	var labels []string
-	for _, o := range participantConfigOptions(ctx) {
+	for _, o := range r.participantConfigOptions() {
 		labels = append(labels, o.label)
 	}
 	if want := []string{"Drop 1: player", "Drop 2: player, away"}; !slices.Equal(labels, want) {
@@ -177,7 +208,7 @@ func TestAnAwayPlayerIsListedAsAway(t *testing.T) {
 	// A spectator can drop nobody: the same rows pick whom it looks from
 	w.Watch()
 	labels = labels[:0]
-	for _, o := range participantConfigOptions(ctx) {
+	for _, o := range r.participantConfigOptions() {
 		labels = append(labels, o.label)
 	}
 	if want := []string{"Follow 1: player", "Follow 2: player, away"}; !slices.Equal(labels, want) {
@@ -191,9 +222,8 @@ func TestAnAwayPlayerIsListedAsAway(t *testing.T) {
 func TestAHeldPressOnTheStatusBarSummonsTheMenu(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	mouse := func(action terminal.MouseAction, x, y int) {
 		t.Helper()
 		ev := terminal.Event{Type: terminal.EventMouse, MouseBtn: terminal.MouseBtnLeft, MouseAction: action, MouseX: x, MouseY: y}
@@ -243,9 +273,8 @@ func TestAHeldPressOnTheStatusBarSummonsTheMenu(t *testing.T) {
 func TestAPressDrivesTheMenu(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 32)
-	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	g := ctx.OverlayGeometry()
 	press := func(x, y int) {
 		t.Helper()
@@ -268,8 +297,8 @@ func TestAPressDrivesTheMenu(t *testing.T) {
 	}
 	// Back, Audio's title and its rows, then Controls' title and auto-fire, which a
 	// screen of 32 rows shows unscrolled
-	audio, _ := configNodeFor(ctx, "settings/#Audio")
-	controls := 2 + len(audio.children(ctx))
+	audio, _ := r.configNodeFor("settings/#Audio")
+	controls := 2 + len(audio.children(r))
 	press(left, row(controls))
 	if got := ctx.GetOverlaySelection(); got != "settings/#Audio/sfx" {
 		t.Fatalf("a press on a section title selected %q", got)
@@ -292,7 +321,7 @@ func TestAPressDrivesTheMenu(t *testing.T) {
 		t.Fatalf("a press outside the window: page %q, selection %q", m.Page, ctx.GetOverlaySelection())
 	}
 
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	ctx.SetOverlaySelection("multiplayer/#Session/host")
 	r.handleOverlayActivate()
 	press(left, row(1))
@@ -318,7 +347,7 @@ func TestThePointerScrollsAnOverlay(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	g := ctx.OverlayGeometry()
 	mouse := func(btn terminal.MouseButton, action terminal.MouseAction, x, y int) {
 		t.Helper()
@@ -351,7 +380,7 @@ func TestThePointerScrollsAnOverlay(t *testing.T) {
 	}
 
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "developer")
+	r.showConfigMenu("developer")
 	m := configMenu(ctx)
 	if len(m.Rows) <= g.ListH()+parameter.OverlayWheelRows {
 		t.Fatalf("the page's %d rows fit a list of %d", len(m.Rows), g.ListH())
@@ -380,7 +409,7 @@ func TestAPressPicksACardAndOutsideActsAsEscape(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	g := ctx.OverlayGeometry()
 	press := func(x, y int) {
 		t.Helper()
@@ -390,7 +419,7 @@ func TestAPressPicksACardAndOutsideActsAsEscape(t *testing.T) {
 		}
 	}
 	r.enterOverlay()
-	ExecuteCommand(ctx, "t")
+	r.Execute("t")
 	ctx.SetOverlayContent(&core.OverlayContent{Title: "TELEMETRY", Items: []core.OverlayItem{
 		core.OverlayCard{Key: "a", Title: "A"}, core.OverlayCard{Key: "b", Title: "B"}, core.OverlayCard{Key: "c", Title: "C"},
 	}})
@@ -420,9 +449,8 @@ func TestConfigFormsPreserveEditsOnFailureAndCancelWithoutSubmitting(t *testing.
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	session := &menuSession{err: errors.New("address in use")}
-	ctx.SessionCtl = session
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, session)
 	key := func(k terminal.Key, ch rune) {
 		t.Helper()
 		intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: k, Rune: ch})
@@ -472,9 +500,8 @@ func TestConfigFormsPreserveEditsOnFailureAndCancelWithoutSubmitting(t *testing.
 func TestConfigSessionActionsRevalidateAndForwardFormValues(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &menuSession{bots: []engine.BotSeat{{ID: 10, Slot: 2, Graph: "default"}}}
-	ctx.SessionCtl = session
-	r := NewRouter(ctx, input.NewMachine())
+	session := &menuSession{bots: []parameter.BotSeat{{ID: 10, Slot: 2, Graph: "default"}}}
+	r := NewRouter(ctx, input.NewMachine(), session)
 	for _, tt := range []struct {
 		page, key string
 		values    []string
@@ -488,7 +515,7 @@ func TestConfigSessionActionsRevalidateAndForwardFormValues(t *testing.T) {
 		{"multiplayer", "multiplayer/#Session/request", []string{"https://example.test", "3", "1", "tower"}, "request https://example.test 3 1 tower"},
 	} {
 		r.handleConfigMenu()
-		showConfigMenu(ctx, tt.page)
+		r.showConfigMenu(tt.page)
 		ctx.SetOverlaySelection(tt.key)
 		r.handleOverlayActivate()
 		for i, v := range tt.values {
@@ -506,7 +533,7 @@ func TestConfigSessionActionsRevalidateAndForwardFormValues(t *testing.T) {
 		}
 	}
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	ctx.SetOverlaySelection("multiplayer/#Bots/drop/10")
 	r.moveConfigMenu(input.MotionRight, 0)
 	if len(session.calls) != 6 {
@@ -532,13 +559,13 @@ func TestConfigSessionActionsRevalidateAndForwardFormValues(t *testing.T) {
 func TestTheBotCommandReadsOneGrammar(t *testing.T) {
 	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
 	session := &menuSession{}
-	ctx.SessionCtl = session
+	r := NewRouter(ctx, input.NewMachine(), session)
 	for _, tt := range [][2]string{
 		{"bot", "add "}, {"bot 2", "add 2"}, {"bot add 2:cave", "add 2:cave"}, {"bot cave", "add cave"}, {"bot drop A", "drop 10"},
 		{"bot list", "files list"}, {"bot create mine import cave.kraken", "files create|mine|import|cave.kraken"},
 		{`bot export cave "my model.toml"`, "files export|cave|my model.toml"},
 	} {
-		if ExecuteCommand(ctx, tt[0]); len(session.calls) == 0 || session.calls[len(session.calls)-1] != tt[1] {
+		if r.Execute(tt[0]); len(session.calls) == 0 || session.calls[len(session.calls)-1] != tt[1] {
 			t.Fatalf(":%s asked the session for %v; want %q", tt[0], session.calls, tt[1])
 		}
 	}
@@ -547,7 +574,7 @@ func TestTheBotCommandReadsOneGrammar(t *testing.T) {
 		t.Fatalf("a verb's lines were posted as %+v", lines)
 	}
 	for _, refused := range []string{"bot add 1 2", "bot drop"} {
-		if ExecuteCommand(ctx, refused); len(session.calls) != 8 || !strings.HasPrefix(ctx.GetStatusMessage(), "Usage: :bot ") {
+		if r.Execute(refused); len(session.calls) != 8 || !strings.HasPrefix(ctx.GetStatusMessage(), "Usage: :bot ") {
 			t.Fatalf(":%s was taken: %v, %q", refused, session.calls, ctx.GetStatusMessage())
 		}
 	}
@@ -561,11 +588,10 @@ func TestABotIsSeatedFromItsGraphsRow(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	const learned = "raid 814 rounds, recent 51440, fields 140138 over 12"
-	session := &menuSession{graphs: []engine.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "cave", Owner: "scenario cave's", Learned: learned}, {Name: "default", Owner: "shipped"}}}
-	ctx.SessionCtl = session
-	r := NewRouter(ctx, input.NewMachine())
+	session := &menuSession{graphs: []parameter.BotGraph{{Name: "mine", Owner: "yours"}, {Name: "cave", Owner: "scenario cave's", Learned: learned}, {Name: "default", Owner: "shipped"}}}
+	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	for _, name := range []string{"mine", "cave", "default"} {
 		if row := menuRow(ctx, "multiplayer/#Bots/seat/"+name); row.Label != "Add "+name || row.Disabled != "" {
 			t.Fatalf("the graph %s reads %q, disabled %q", name, row.Label, row.Disabled)
@@ -587,12 +613,11 @@ func TestABotIsSeatedFromItsGraphsRow(t *testing.T) {
 func TestABotRowSaysWhyTheRunTakesNoBot(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &menuSession{graphs: []engine.BotGraph{{Name: "default", Owner: "shipped"}},
+	session := &menuSession{graphs: []parameter.BotGraph{{Name: "default", Owner: "shipped"}},
 		botErr: errors.New("scenario tutorial seats one player, so no bot joins it")}
-	ctx.SessionCtl = session
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	const why = "Scenario tutorial seats one player, so no bot joins it"
 	for _, id := range []string{"multiplayer/#Bots/add", "multiplayer/#Bots/seat/default"} {
 		if row := menuRow(ctx, id); row.Disabled != why {
@@ -606,26 +631,30 @@ func TestABotRowSaysWhyTheRunTakesNoBot(t *testing.T) {
 	}
 }
 
+// found is a game announced from at, its one door on port 7777
+func found(at string, b link.Beacon) link.Found {
+	b.Doors = []link.BeaconDoor{{Scheme: "tcp", Port: 7777}}
+	return link.Found{Beacon: b, Source: netip.MustParseAddr(at)}
+}
+
 // TestANearbyGameIsJoinedFromItsRow: the Multiplayer page lists each game found on
 // the network; its row joins at the game's link and leaves the menu, and a game of
 // another build is listed with why its row joins nothing.
 func TestANearbyGameIsJoinedFromItsRow(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	session := &menuSession{near: []engine.NearbySession{
-		{ID: "aa/10.0.0.5", Scenario: "fighter", Address: "10.0.0.5:7777", Target: "vif://10.0.0.5:7777", Players: 2, Ceiling: 8, Waiting: true},
-		{ID: "bb/10.0.0.6", Name: "friday", Scenario: "td", Address: "10.0.0.6:7777", Target: "vif://10.0.0.6:7777/friday", Players: 1, Ceiling: 4,
-			Refusal: "Another build, vif 9 there and vif 1 here"},
+	session := &menuSession{near: []link.Found{
+		found("10.0.0.5", link.Beacon{Nonce: "aa", Scenario: "fighter", Players: 2, Ceiling: 8, Waiting: true}),
+		found("10.0.0.6", link.Beacon{Nonce: "bb", Name: "friday", Scenario: "td", Players: 1, Ceiling: 4, Build: "vif 9"}),
 	}}
-	ctx.SessionCtl = session
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	const open, other = "multiplayer/#Nearby games/near/aa/10.0.0.5", "multiplayer/#Nearby games/near/bb/10.0.0.6"
 	if row := menuRow(ctx, open); row.Label != "Join 10.0.0.5:7777 (fighter, 2/8)" || row.Disabled != "" {
 		t.Fatalf("a game found reads %q, disabled %q", row.Label, row.Disabled)
 	}
-	if row := menuRow(ctx, other); row.Label != "Join friday (td, 1/4)" || row.Disabled != session.near[1].Refusal {
+	if row := menuRow(ctx, other); row.Label != "Join friday (td, 1/4)" || row.Disabled != "Another build, vif 9" {
 		t.Fatalf("a game of another build reads %q, disabled %q", row.Label, row.Disabled)
 	}
 	ctx.SetOverlaySelection(other)
@@ -646,9 +675,9 @@ func TestLanSetsVisibilityAndTellsTheSession(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	session := &menuSession{}
-	ctx.SessionCtl = session
+	r := NewRouter(ctx, input.NewMachine(), session)
 	for i, on := range []bool{true, false} {
-		ExecuteCommand(ctx, "lan "+toggleWord(on))
+		r.Execute("lan " + toggleWord(on))
 		if ctx.Lan.Load() != on || len(session.calls) != i+1 || session.calls[i] != "announce" {
 			t.Fatalf(":lan %s left the switch %v and told the session %v", toggleWord(on), ctx.Lan.Load(), session.calls)
 		}
@@ -661,17 +690,16 @@ func TestLanSetsVisibilityAndTellsTheSession(t *testing.T) {
 func TestTakeoverSetsWhetherASessionMayMoveHere(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	const row = "multiplayer/#Session/takeover"
 	if got := menuRow(ctx, row); ctx.Takeover.Load() || got.Label != "Take over as host" || got.Value != "off" {
 		t.Fatalf("a run nobody asked reads %q %q, the switch %v; want it off", got.Label, got.Value, ctx.Takeover.Load())
 	}
 	for _, on := range []bool{true, false} {
-		ExecuteCommand(ctx, "takeover "+toggleWord(on))
-		showConfigMenu(ctx, "multiplayer")
+		r.Execute("takeover " + toggleWord(on))
+		r.showConfigMenu("multiplayer")
 		if got := menuRow(ctx, row).Value; ctx.Takeover.Load() != on || got != toggleWord(on) {
 			t.Fatalf(":takeover %s left the switch %v and its row %q", toggleWord(on), ctx.Takeover.Load(), got)
 		}
@@ -685,10 +713,9 @@ func TestTakeoverSetsWhetherASessionMayMoveHere(t *testing.T) {
 func TestSpectateDomainSetsWhatSpectatorsAreShown(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	const row = "multiplayer/#Session/domain"
 	if got := menuRow(ctx, row); ctx.SpectatePlayer.Load() || got.Label != "Spectate domain" || got.Value != parameter.SpectateDomainShared {
 		t.Fatalf("a run nobody asked reads %q %q, the player domain %v; want shared", got.Label, got.Value, ctx.SpectatePlayer.Load())
@@ -697,8 +724,8 @@ func TestSpectateDomainSetsWhatSpectatorsAreShown(t *testing.T) {
 		command string
 		player  bool
 	}{{"domain player", true}, {"domain all", true}, {"domain shared player", true}, {"domain shared", false}, {"domain", true}, {"domain", false}} {
-		ExecuteCommand(ctx, c.command)
-		showConfigMenu(ctx, "multiplayer")
+		r.Execute(c.command)
+		r.showConfigMenu("multiplayer")
 		if got := menuRow(ctx, row).Value; ctx.SpectatePlayer.Load() != c.player || got != ctx.SpectateDomain() {
 			t.Fatalf(":%s left the player domain %v and its row %q", c.command, ctx.SpectatePlayer.Load(), got)
 		}
@@ -732,8 +759,8 @@ func TestConfigMenuHonorsCommandRestrictionsAtActivation(t *testing.T) {
 		} else {
 			w.Resources.Network = &engine.NetworkResource{Port: menuPeers{}}
 		}
-		r := NewRouter(ctx, input.NewMachine())
-		ExecuteCommand(ctx, "g")
+		r := NewRouter(ctx, input.NewMachine(), &menuSession{})
+		r.Execute("g")
 		ctx.SetOverlaySelection("game")
 		r.handleOverlayActivate()
 		ctx.SetOverlaySelection("game/speed")
@@ -760,8 +787,8 @@ func TestConfigMenuHonorsCommandRestrictionsAtActivation(t *testing.T) {
 func TestMaxFPSStepsInTheMenuAndTakesRatesInRange(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
-	r := NewRouter(ctx, input.NewMachine())
-	ExecuteCommand(ctx, "g")
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
+	r.Execute("g")
 	ctx.SetOverlaySelection("settings")
 	r.handleOverlayActivate()
 	step := func(d int) int32 {
@@ -793,7 +820,7 @@ func TestMaxFPSStepsInTheMenuAndTakesRatesInRange(t *testing.T) {
 		{"fps 24", 24}, {"fps", 24}, {"fps 9", 24}, {"fps 121", 24}, {"fps x", 24},
 		{"fps 10", 10}, {"fps AUTO", 0}, {"fps 120", 120}, {"fps 0", 0},
 	} {
-		ExecuteCommand(ctx, c.command)
+		r.Execute(c.command)
 		if got := ctx.MaxFPS.Load(); got != c.want {
 			t.Errorf("%q: max fps %d, want %d", c.command, got, c.want)
 		}
@@ -807,8 +834,8 @@ func TestMaxFPSStepsInTheMenuAndTakesRatesInRange(t *testing.T) {
 func TestCameraEdgeStepsInTheMenuAndTakesPercentsInRange(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 80, 24, engine.NewManualClock())
-	r := NewRouter(ctx, input.NewMachine())
-	ExecuteCommand(ctx, "g")
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
+	r.Execute("g")
 	ctx.SetOverlaySelection("settings")
 	r.handleOverlayActivate()
 	for _, c := range []struct{ from, d, want int }{
@@ -830,7 +857,7 @@ func TestCameraEdgeStepsInTheMenuAndTakesPercentsInRange(t *testing.T) {
 		{"edge 20", 20}, {"edge", 20}, {"edge 51", 20}, {"edge -1", 20}, {"edge x", 20}, {"edge 1 2", 20},
 		{"edge 0", 0}, {"edge 35%", 35}, {"edge 50", 50},
 	} {
-		ExecuteCommand(ctx, c.command)
+		r.Execute(c.command)
 		if got := w.CameraEdge(); got != c.want {
 			t.Errorf("%q: edge %d, want %d", c.command, got, c.want)
 		}
@@ -843,9 +870,8 @@ func TestCameraEdgeStepsInTheMenuAndTakesPercentsInRange(t *testing.T) {
 func TestTheHelpKeyOpensHelpOverAnyModeAndClosesIt(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := func(k terminal.Key, ch rune) {
 		t.Helper()
 		intent := machine.Process(terminal.Event{Type: terminal.EventKey, Key: k, Rune: ch})
@@ -903,7 +929,7 @@ func TestEscapeInNormalOpensTheMenuAndAHoldOutlastsIt(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := menuKeys(t, machine, r)
 	// asked is the pause and hold requests made since the last call
 	asked := func() (pauses, holds []bool) {
@@ -969,9 +995,8 @@ func menuKeys(t *testing.T, machine *input.Machine, r *Router) func(terminal.Key
 func TestTheMenuSearchFindsRowsOnEveryPageAndActsInPlace(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := menuKeys(t, machine, r)
 	key(terminal.KeyCtrlG, 0)
 	key(terminal.KeyRune, '/')
@@ -1008,14 +1033,13 @@ func TestTheMenuSearchFindsRowsOnEveryPageAndActsInPlace(t *testing.T) {
 
 // requestForm opens Request a session on a run whose sites offer sites, its Scenario
 // field focused, and types text into it
-func requestForm(t *testing.T, sites []engine.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
+func requestForm(t *testing.T, sites []link.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
 	t.Helper()
 	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
 	session := &menuSession{sites: sites}
-	ctx.SessionCtl = session
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), session)
 	r.handleConfigMenu()
-	showConfigMenu(ctx, "multiplayer")
+	r.showConfigMenu("multiplayer")
 	ctx.SetOverlaySelection("multiplayer/#Session/request")
 	r.handleOverlayActivate()
 	r.configForm.state.Focus = 3
@@ -1051,7 +1075,7 @@ func shownPick(ctx *engine.GameContext) ([]string, string) {
 // holds in any case, typing filters it on, Down chooses and Enter takes the name
 // into the field; Escape puts the list down and leaves the field as it was.
 func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
-	ctx, r, session := requestForm(t, []engine.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
+	ctx, r, session := requestForm(t, []link.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
 	if !slices.Equal(session.asked, []string{"https://lixen.com"}) {
 		t.Fatalf("opening the request asked %q", session.asked)
 	}
@@ -1080,7 +1104,7 @@ func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
 // holds in another case submits that name as the list spells it, and on one it
 // lacks puts the list up instead, filtered by it; with no list, what is typed goes.
 func TestAListFieldTakesItsNamesInAnyCase(t *testing.T) {
-	sites := []engine.SiteScenario{{Name: "fighter"}, {Name: "td"}}
+	sites := []link.SiteScenario{{Name: "fighter"}, {Name: "td"}}
 	ctx, r, session := requestForm(t, sites, "TD")
 	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
 	if got := session.calls; !slices.Equal(got, []string{"request https://lixen.com 0 0 td"}) || ctx.IsOverlayActive() {
@@ -1105,9 +1129,8 @@ func TestAOneFieldFormIsATextBoxOnItsRow(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	session := &menuSession{}
-	ctx.SessionCtl = session
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, session)
 	key := menuKeys(t, machine, r)
 	key(terminal.KeyCtrlG, 0)
 	ctx.SetOverlaySelection("scenarios")
@@ -1145,7 +1168,7 @@ func TestThePauseFlagsGateTheMenuAndCommandLinePauses(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := menuKeys(t, machine, r)
 	// asked is what the pause or hold requests of kind asked for since the last call
 	asked := func(kind event.EventType) (out []bool) {
@@ -1156,17 +1179,17 @@ func TestThePauseFlagsGateTheMenuAndCommandLinePauses(t *testing.T) {
 		}
 		return out
 	}
-	ExecuteCommand(ctx, "pause menu off")
+	r.Execute("pause menu off")
 	key(terminal.KeyCtrlG, 0)
 	if got := asked(event.EventGamePauseRequest); slices.Contains(got, true) {
 		t.Fatalf("with pause in menu off the menu asked for pauses %v", got)
 	}
-	ExecuteCommand(ctx, "pause menu on")
+	r.Execute("pause menu on")
 	if got := asked(event.EventGamePauseRequest); !slices.Equal(got, []bool{true}) {
 		t.Fatalf("turning pause in menu on with the menu open asked for pauses %v", got)
 	}
 	key(terminal.KeyCtrlG, 0)
-	ExecuteCommand(ctx, "pause command off")
+	r.Execute("pause command off")
 	asked(event.EventGamePauseRequest)
 	key(terminal.KeyRune, ':')
 	if got := asked(event.EventGamePauseRequest); !ctx.IsCommandMode() || slices.Contains(got, true) {
@@ -1180,11 +1203,11 @@ func TestThePauseFlagsGateTheMenuAndCommandLinePauses(t *testing.T) {
 		t.Fatalf("p asked for holds %v, want a pause", got)
 	}
 	ctx.TimeCtl.HoldAs(engine.HoldStart)
-	ExecuteCommand(ctx, "pause")
+	r.Execute("pause")
 	if got := asked(event.EventGameHoldRequest); len(got) != 0 {
 		t.Fatalf(":pause while the game waits to start asked for holds %v", got)
 	}
-	ExecuteCommand(ctx, "g")
+	r.Execute("g")
 	ctx.SetOverlaySelection("game")
 	r.handleOverlayActivate()
 	if row := menuRow(ctx, "game/pause"); row.Label != "Pause" || !strings.Contains(row.Disabled, "first press") {
@@ -1200,26 +1223,26 @@ func TestThePauseFlagsGateTheMenuAndCommandLinePauses(t *testing.T) {
 func TestTheIdentityCommandResetsWhatAWaitingJoinTakes(t *testing.T) {
 	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
 	session := &menuSession{}
-	ctx.SessionCtl = session
+	r := NewRouter(ctx, input.NewMachine(), session)
 
-	ExecuteCommand(ctx, "identity reset")
+	r.Execute("identity reset")
 	if !slices.Equal(session.calls, []string{"identity"}) || !strings.HasPrefix(ctx.GetStatusMessage(), "Identity reset") {
 		t.Fatalf(":identity reset made the calls %v and said %q", session.calls, ctx.GetStatusMessage())
 	}
 	for _, bad := range []string{"identity", "identity new", "identity reset now"} {
-		ExecuteCommand(ctx, bad)
+		r.Execute(bad)
 		if len(session.calls) != 1 || !strings.Contains(ctx.GetStatusMessage(), "Usage: :identity reset") {
 			t.Fatalf(":%s made the calls %v and said %q", bad, session.calls, ctx.GetStatusMessage())
 		}
 	}
 	session.identityErr = errors.New("no join is waiting for its press")
-	ExecuteCommand(ctx, "identity reset")
+	r.Execute("identity reset")
 	if got := ctx.GetStatusMessage(); !strings.Contains(got, "no join is waiting for its press") {
 		t.Fatalf("a reset the session refuses says %q", got)
 	}
 
 	var row *configNode
-	for _, section := range multiplayerConfigOptions(ctx) {
+	for _, section := range r.multiplayerConfigOptions() {
 		for i, n := range section.nodes {
 			if n.key == "identity" {
 				row = &section.nodes[i]

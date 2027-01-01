@@ -29,7 +29,6 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -220,13 +219,13 @@ func TestASeatNamingNoGraphPlaysItsScenariosOwnBot(t *testing.T) {
 		return a
 	}
 	graphs := func(a *App) (names []string) {
-		for _, seat := range a.ctx.SessionCtl.Bots() {
+		for _, seat := range a.session().Bots() {
 			names = append(names, seat.Graph)
 		}
 		return names
 	}
 	a := play(config("flight"))
-	a.World().RunSafe(func() { err = a.ctx.SessionCtl.AddBot("") })
+	a.World().RunSafe(func() { err = a.session().AddBot("") })
 	if got := graphs(a); err != nil || !slices.Equal(got, []string{"pilot"}) {
 		t.Errorf("a seat naming no graph plays %v, %v; want its run's scenario's own, pilot", got, err)
 	}
@@ -848,8 +847,8 @@ func waitForCursors(t *testing.T, a *App, n int) {
 			}
 		}
 	})
-	t.Fatalf("the roster holds %d cursors, want %d; %+v; %s; bots %s; status %q", held, n, a.Position(), a.SessionSummary(),
-		a.ctx.SessionCtl.BotSummary()+fmt.Sprint(a.instance().WorldRoster()), a.ctx.GetStatusMessage())
+	t.Fatalf("the roster holds %d cursors, want %d; %+v; %s; bots %+v; world %v; status %q", held, n, a.Position(), a.SessionSummary(),
+		a.session().Bots(), a.instance().WorldRoster(), a.ctx.GetStatusMessage())
 }
 
 // places reads the cursor and the participant on each slot whose cursor match takes.
@@ -908,9 +907,9 @@ func TestAHoldersBotsComeAndGoAsParticipants(t *testing.T) {
 	waitForCursors(t, holder, 3)
 	// A seat learns its slot from its own gate, which can finish after the holder
 	// has applied its arrival; dropped before, :bot drop would dismiss its cursor.
-	ctl := holder.ctx.SessionCtl
+	ctl := holder.session()
 	waitUntil(t, func() bool {
-		return slices.ContainsFunc(ctl.Bots(), func(b engine.BotSeat) bool { return !b.Joining && b.Slot == 1 })
+		return slices.ContainsFunc(ctl.Bots(), func(b parameter.BotSeat) bool { return !b.Joining && b.Slot == 1 })
 	}, "the seat on slot 1 to learn its slot")
 	var err error
 	holder.World().RunSafe(func() { err = ctl.DropBot(1) })
@@ -988,7 +987,7 @@ func TestASeatHoldsWithItsWorld(t *testing.T) {
 	// As the input path does: the command, then a settle, since a held run's
 	// driver takes no tick to settle it in.
 	pause := func(arg string) {
-		holder.World().RunSafe(func() { mode.ExecuteCommand(holder.Context(), "pause "+arg) })
+		holder.World().RunSafe(func() { holder.router.Execute("pause " + arg) })
 		holder.Settle()
 	}
 	held := func(a *App) bool { return a.Context().TimeCtl.Held() }
@@ -1081,7 +1080,7 @@ func TestARunAndItsBotsJournalMidSession(t *testing.T) {
 		}
 	}
 	holder, stop := driveBot(t, Config{}, "default", nil)
-	ctl := holder.Context().SessionCtl
+	ctl := holder.session()
 	var err error
 	holder.World().RunSafe(func() { err = ctl.AddBot("default") })
 	if err != nil {
@@ -1158,7 +1157,7 @@ func TestASeatsOpeningLeavesItsRunAsItWas(t *testing.T) {
 	t.Cleanup(func() { vlog.Configure(vlog.Config{Level: level}) })
 	holder, stop := driveBot(t, Config{}, "default", nil)
 	defer stop()
-	ctl := holder.Context().SessionCtl
+	ctl := holder.session()
 	var err error
 	holder.World().RunSafe(func() { err = ctl.AddBot("default") })
 	if err != nil {
@@ -1214,7 +1213,7 @@ func TestASeatsJournalClosesWithItsBot(t *testing.T) {
 	}
 	holder, stop := driveBot(t, Config{}, "default", nil)
 	defer stop()
-	ctl := holder.Context().SessionCtl
+	ctl := holder.session()
 	var err error
 	holder.World().RunSafe(func() { err = ctl.AddBot("default") })
 	if err != nil {
@@ -1236,7 +1235,7 @@ func TestASeatsJournalClosesWithItsBot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}
-	until("the bot to leave", func() bool { return len(holder.ctx.SessionCtl.Bots()) == 0 })
+	until("the bot to leave", func() bool { return len(holder.session().Bots()) == 0 })
 	if msg := holder.Context().GetStatusMessage(); !strings.Contains(msg, "journal closed: "+path) {
 		t.Fatalf("the holder shows %q once its journaling bot left", msg)
 	}
@@ -1538,13 +1537,13 @@ func TestAGuestsBotsComeAlongWhenItLeaves(t *testing.T) {
 	waitForCursors(t, host, 4)
 	waitForCursors(t, guest, 4)
 	waitForSeats(t, guest, 1)
-	seated := guest.ctx.SessionCtl.Bots()[0]
+	seated := guest.session().Bots()[0]
 	itsBots := heldBy(guest.membership.LocalParticipant())
 	left := places(guest, itsBots)
 
 	leaveAs(t, guest)
 	waitForSeats(t, guest, 1)
-	again := guest.ctx.SessionCtl.Bots()[0]
+	again := guest.session().Bots()[0]
 	if again.ID == seated.ID {
 		t.Fatalf("the bot kept seat %d through the leave; want it seated again", again.ID)
 	}
@@ -1596,7 +1595,7 @@ func TestAStillGuestSeatsBotsAfterItsHostLeaves(t *testing.T) {
 		}
 	}
 	var err error
-	guest.world.RunSafe(func() { err = guest.ctx.SessionCtl.AddBot(DefaultBotGraph) })
+	guest.world.RunSafe(func() { err = guest.session().AddBot(DefaultBotGraph) })
 	if err != nil {
 		t.Fatalf("adding a bot: %v", err)
 	}
@@ -1688,8 +1687,8 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 			wiring: wiring{membership: membership.Wiring{Places: membership.NewPlaceKeeper(nil)}}}
 		guest, leave := driveRun(t, "bot", cfg, "default", nil)
 		seated := func(run *App) bool {
-			bots := run.ctx.SessionCtl.BotSummary()
-			return strings.Contains(bots, "slot") && !strings.Contains(bots, "joining")
+			bots := run.session().Bots()
+			return len(bots) > 0 && !slices.ContainsFunc(bots, func(b parameter.BotSeat) bool { return b.Joining })
 		}
 		waitForCursors(t, host, 2+len(bots))
 		left := places(host, everyone)
@@ -1714,7 +1713,7 @@ func TestAPlayerComingBackTakesBackItsWraithAndItsBots(t *testing.T) {
 		if held {
 			waitUntil(t, func() bool { return back.Context().TimeCtl.Held() && len(departing(host)) == 0 }, "the guest taken back held")
 			if seated(back) {
-				t.Fatalf("under the hold the guest's bot is seated already: %s", back.ctx.SessionCtl.BotSummary())
+				t.Fatalf("under the hold the guest's bot is seated already: %+v", back.session().Bots())
 			}
 			hold(false)
 		}
@@ -1803,7 +1802,7 @@ func TestAnInheritedSessionSeatsBotsWithoutReplacingItsExistingLinks(t *testing.
 	// Through the session control `:bot add` calls rather than typed: the holder's own
 	// bot types as well, and a mode it switched to would swallow the command.
 	var err error
-	holder.world.RunSafe(func() { err = holder.ctx.SessionCtl.AddBot("2:default") })
+	holder.world.RunSafe(func() { err = holder.session().AddBot("2:default") })
 	if err != nil {
 		t.Fatalf("adding bots: %v", err)
 	}
@@ -1864,27 +1863,22 @@ func TestHostDropsOneBotOrItsWholeHolderGroup(t *testing.T) {
 	waitForCursors(t, guest, 5)
 	holder := guest.membership.LocalParticipant()
 	var guestSlot, botSlot int
-	host.world.RunSafe(func() {
-		for _, p := range host.ctx.SessionCtl.Participants() {
-			c, _ := host.world.Components.Cursor.GetComponent(p.Entity)
-			if c.PeerID == holder {
-				guestSlot = int(p.Slot)
-			}
-			if c.Holder == holder {
-				botSlot = int(p.Slot)
-			}
-		}
-	})
+	for at := range places(host, func(c component.CursorComponent) bool { return c.PeerID == holder }) {
+		guestSlot = int(at)
+	}
+	for at := range places(host, heldBy(holder)) {
+		botSlot = int(at)
+	}
 	if botSlot == 0 || guestSlot == 0 {
 		t.Fatal("guest bot ownership absent from the host roster")
 	}
 	guest.world.RunSafe(func() {
-		if err := guest.ctx.SessionCtl.DropPlayer(0); err == nil {
+		if err := guest.session().DropPlayer(0); err == nil {
 			t.Error("guest dropped the host")
 		}
 	})
 	host.world.RunSafe(func() {
-		if err := host.ctx.SessionCtl.DropBot(botSlot); err != nil {
+		if err := host.session().DropBot(botSlot); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -1894,7 +1888,7 @@ func TestHostDropsOneBotOrItsWholeHolderGroup(t *testing.T) {
 		t.Fatal("dropping one bot dismissed its holder")
 	}
 	host.world.RunSafe(func() {
-		if err := host.ctx.SessionCtl.DropPlayer(guestSlot); err != nil {
+		if err := host.session().DropPlayer(guestSlot); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -2584,16 +2578,12 @@ func TestADroppedPersonPlaysOnAloneAndStaysOut(t *testing.T) {
 	waitForCursors(t, guest, 3)
 	id, dropped := guest.membership.LocalParticipant(), guest.membership.LocalKey()
 	var slot int
-	host.world.RunSafe(func() {
-		for _, p := range host.ctx.SessionCtl.Participants() {
-			if c, _ := host.world.Components.Cursor.GetComponent(p.Entity); c.PeerID == id {
-				slot = int(p.Slot)
-			}
-		}
-	})
+	for at := range places(host, func(c component.CursorComponent) bool { return c.PeerID == id }) {
+		slot = int(at)
+	}
 	guest.World().RunSafe(func() { guest.cfg.Mode = ModePlay }) // the mode whose run a drop leaves playing
 	host.world.RunSafe(func() {
-		if err := host.ctx.SessionCtl.DropPlayer(slot); err != nil {
+		if err := host.session().DropPlayer(slot); err != nil {
 			t.Fatal(err)
 		}
 	})

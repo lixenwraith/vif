@@ -16,7 +16,7 @@ func TestARecordingLeavesCommandAndOverlayModeOut(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := func(k terminal.Key, ch rune) { press(machine, r, k, ch) }
 	key(terminal.KeyRune, 'q')
 	key(terminal.KeyRune, 'a')
@@ -49,7 +49,7 @@ func TestARecordingLeavesAnOverlaysPointerOut(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContextWithClock(w, 40, 24, engine.NewManualClock())
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	key := func(k terminal.Key, ch rune) { press(machine, r, k, ch) }
 	pointer := func(t input.IntentType) bool {
 		return t == input.IntentOverlayPoint || t == input.IntentOverlayDrag || t == input.IntentOverlayWheel

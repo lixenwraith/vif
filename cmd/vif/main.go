@@ -23,7 +23,6 @@ import (
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/journal"
 	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/manifest"
@@ -968,7 +967,7 @@ func (f sessionFlags) validateInvocation() error {
 	case verb == "drop":
 		return errors.New("-bot drop takes a bot out of a run: :bot drop <slot> there")
 	case verb == "add" && len(rest) > 1:
-		return errors.New("usage: -bot " + engine.BotUsage(verb))
+		return errors.New("usage: -bot " + parameter.BotUsage(verb))
 	}
 	if _, err := app.BotSpecs(f.botSpec()); err != nil {
 		return err
@@ -1239,15 +1238,15 @@ func (f sessionFlags) botCount() int {
 	return len(bots)
 }
 
-// botVerb is -bot's verb and what follows it, as :bot reads them (engine.BotVerb,
-// engine.BotWords): no verb where the flag is absent, and a graph given with no
+// botVerb is -bot's verb and what follows it, as :bot reads them (parameter.BotVerb,
+// parameter.BotWords): no verb where the flag is absent, and a graph given with no
 // verb whole, since its path may hold a space.
 func (f sessionFlags) botVerb() (string, []string) {
-	words := engine.BotWords(f.bot)
+	words := parameter.BotWords(f.bot)
 	if len(words) == 0 {
 		return "", nil
 	}
-	verb, rest := engine.BotVerb(words)
+	verb, rest := parameter.BotVerb(words)
 	if verb == "add" && words[0] != verb && len(rest) > 1 {
 		rest = []string{f.bot}
 	}
@@ -1307,8 +1306,8 @@ func botArgs(fs *flag.FlagSet, args []string) []string {
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
 				spec = args[i]
-				// A verb's words stay apart, one that holds a space between quotes (engine.BotWords)
-				for engine.BotUsage(spec[:strings.IndexAny(spec+" ", " ")]) != "" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				// A verb's words stay apart, one that holds a space between quotes (parameter.BotWords)
+				for parameter.BotUsage(spec[:strings.IndexAny(spec+" ", " ")]) != "" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 					i++
 					if word := args[i]; word == "" || strings.ContainsAny(word, " \t") {
 						spec += ` "` + word + `"`

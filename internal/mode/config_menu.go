@@ -49,11 +49,11 @@ type configNode struct {
 	change                  func(*engine.GameContext, int)
 	activate                func(*Router) // A run-time row's own action, which closes the menu itself
 	disabled                func(*engine.GameContext) string
-	confirm                 bool                                   // A native host asks before it acts
-	marked                  bool                                   // The pick its list marks
-	form                    string                                 // The form a kindForm row opens, in configForms
-	nodes                   []configNode                           // A group's rows
-	extra                   func(*engine.GameContext) []configNode // A group's rows built at run time, after nodes
+	confirm                 bool                       // A native host asks before it acts
+	marked                  bool                       // The pick its list marks
+	form                    string                     // The form a kindForm row opens, in configForms
+	nodes                   []configNode               // A group's rows
+	extra                   func(*Router) []configNode // A group's rows built at run time, after nodes
 }
 
 // configPages is the menu's pages, each a group of its sections and rows
@@ -70,9 +70,9 @@ var configPages = []configNode{
 			change: func(ctx *engine.GameContext, d int) {
 				handleSpeedCommand(ctx, []string{engine.ScaleStep(ctx.TimeCtl.Scale(), d).String()})
 			}, disabled: speedRefused},
-	}, extra: gameConfigOptions},
-	{kind: kindGroup, key: "scenarios", label: "Scenarios", description: "Choose a scenario and start a game of it, or name one that is not listed.", extra: scenarioConfigOptions},
-	{kind: kindGroup, key: "multiplayer", label: "Multiplayer", description: "Host this game, join or leave a session, drop players, and add or remove your bots.", extra: multiplayerConfigOptions},
+	}, extra: (*Router).gameConfigOptions},
+	{kind: kindGroup, key: "scenarios", label: "Scenarios", description: "Choose a scenario and start a game of it, or name one that is not listed.", extra: (*Router).scenarioConfigOptions},
+	{kind: kindGroup, key: "multiplayer", label: "Multiplayer", description: "Host this game, join or leave a session, drop players, and add or remove your bots.", extra: (*Router).multiplayerConfigOptions},
 	{kind: kindGroup, key: "settings", label: "Settings", description: "Audio, controls, display, pause and start: your preferences, each saved as it changes for the next run.", nodes: []configNode{
 		section("Audio", []configNode{
 			{kind: kindToggle, key: "sfx", label: "Sound effects", description: "Game sound effects; independent of music.",
@@ -245,11 +245,7 @@ var configPages = []configNode{
 				command: "machine", choices: []string{"off", "on"},
 				read: func(ctx *engine.GameContext) string { return toggleWord(ctx.OverlayMachine.Load()) }},
 		}),
-		section("Recording", []configNode{
-			{kind: kindToggle, key: "journal", label: "Replay journal", description: "Record a replay journal from here, or close the one recording. The game plays on as it was. The command :journal start <slot> records a bot of yours.",
-				command: "journal", choices: []string{"off", "on"}, read: journalValue, disabled: journalUnavailable},
-		}),
-	}},
+	}, extra: (*Router).recordingConfigOptions},
 	{kind: kindGroup, key: "launch", label: "Launch options", description: cmp.Or(startupNotes[runtime.GOOS], "What is set when the game launches, and where to set it: these rows only explain."), nodes: []configNode{
 		{kind: kindInfo, key: "files", label: "Paths and scenario", description: "Set by vif.toml's [paths] table or the launch flags -config-dir, -s, -f and -k. The Scenarios page starts another scenario now.", read: startupValue},
 		{kind: kindInfo, key: "backend", label: "Audio device / buffer", description: "Set by the launch flag -audio-backend and vif.toml's [audio] buffer_ms. The audio device opens at launch.", read: startupValue},
@@ -346,29 +342,26 @@ func hostOnly(why string) func(*engine.GameContext) string {
 
 // gameConfigOptions is a replay's own row, then the cheats, which a run or a session
 // started with -no-cheats refuses as their commands do
-func gameConfigOptions(ctx *engine.GameContext) []configNode {
+func (r *Router) gameConfigOptions() []configNode {
 	var options []configNode
-	if ctx.ReplaySeek != nil {
+	if r.ctx.ReplaySeek != nil {
 		options = append(options, commandAction("replay", "Restart replay", "Play the recording again from its first tick. The commands :r tick and :r time go to any other tick or time.", "replay restart"))
 	}
 	return append(options, section("Cheats", []configNode{
 		commandAction("god", "God", "Max heat, full positive energy and every weapon, as the command :god does.", "god"),
 		commandAction("demon", "Demon", "Max heat, full negative energy and every weapon, as the command :demon does.", "demon"),
 		rule("-energy"),
-		formRow("energy"), formRow("heat"), formRow("weapon"), formRow("boost"),
+		r.formRow("energy"), r.formRow("heat"), r.formRow("weapon"), r.formRow("boost"),
 	}))
 }
 
 // scenarioConfigOptions lists the scenarios the menu opened with, one marked, then
 // the button that starts the marked one as :n <name> does and a box for any other.
 // The mark starts on the current scenario; a phone has no name to type.
-func scenarioConfigOptions(ctx *engine.GameContext) []configNode {
-	if ctx.SessionCtl == nil {
-		return nil
-	}
-	names, current := menuScenarios(ctx)
+func (r *Router) scenarioConfigOptions() []configNode {
+	names, current := r.menuScenarios()
 	picked := current
-	if m := configMenu(ctx); m != nil && slices.Contains(names, m.Choice) {
+	if m := configMenu(r.ctx); m != nil && slices.Contains(names, m.Choice) {
 		picked = m.Choice
 	}
 	picks := make([]configNode, 0, len(names))
@@ -390,17 +383,17 @@ func scenarioConfigOptions(ctx *engine.GameContext) []configNode {
 		section("Installed", picks),
 		{kind: kindAction, key: "start", label: "Start " + picked, command: "new " + picked, read: enterValue, confirm: true,
 			description: description, disabled: hostOnly("Only the host can start a scenario in a session")},
-		section("Other", []configNode{formRow("scenario")}),
+		section("Other", []configNode{r.formRow("scenario")}),
 	}
 }
 
 // menuScenarios is the scenario list the menu opened with and the scenario running,
 // scanned once per open: a host drawing its own menu rebuilds the whole tree every frame
-func menuScenarios(ctx *engine.GameContext) ([]string, string) {
-	if m := configMenu(ctx); m != nil && m.Scenarios != nil {
+func (r *Router) menuScenarios() ([]string, string) {
+	if m := configMenu(r.ctx); m != nil && m.Scenarios != nil {
 		return m.Scenarios, m.Running
 	}
-	return ctx.SessionCtl.Scenarios()
+	return r.session.Scenarios()
 }
 
 func captureDescription(what string) string {
@@ -417,21 +410,25 @@ func recorderUnavailable(ctx *engine.GameContext) string {
 	return ""
 }
 
-func journalValue(ctx *engine.GameContext) string {
-	return toggleWord(ctx.SessionCtl != nil && ctx.SessionCtl.Journaling())
+// recordingConfigOptions is the replay journal's row
+func (r *Router) recordingConfigOptions() []configNode {
+	return []configNode{section("Recording", []configNode{
+		{kind: kindToggle, key: "journal", label: "Replay journal", description: "Record a replay journal from here, or close the one recording. The game plays on as it was. The command :journal start <slot> records a bot of yours.",
+			command: "journal", choices: []string{"off", "on"},
+			read:     func(*engine.GameContext) string { return toggleWord(r.session.Journaling()) },
+			disabled: func(*engine.GameContext) string { return journalUnavailable(r.session) }},
+	})}
 }
 
 // A journal recording can always be closed; starting one has the run's conditions.
-func journalUnavailable(ctx *engine.GameContext) string {
+func journalUnavailable(s journals) string {
 	switch {
-	case ctx.SessionCtl == nil:
-		return sessionsUnavailable
-	case ctx.SessionCtl.Journaling():
+	case s.Journaling():
 		return ""
 	case !vlog.Linked:
 		return unavailable("Journal")
 	}
-	if err := ctx.SessionCtl.JournalError(); err != nil {
+	if err := s.JournalError(); err != nil {
 		return sentence(err)
 	}
 	return ""
@@ -574,11 +571,11 @@ func (n configNode) inline() bool {
 }
 
 // children is a group's rows: its own, then those built at run time
-func (n configNode) children(ctx *engine.GameContext) []configNode {
+func (n configNode) children(r *Router) []configNode {
 	if n.extra == nil {
 		return n.nodes
 	}
-	return append(slices.Clone(n.nodes), n.extra(ctx)...)
+	return append(slices.Clone(n.nodes), n.extra(r)...)
 }
 
 // nodeID is a node's id, its keys from the root joined by /; a host echoes it back
@@ -590,7 +587,7 @@ func nodeID(parent, key string) string {
 }
 
 // configNodeFor resolves an id to its node, building only the groups on its path
-func configNodeFor(ctx *engine.GameContext, id string) (configNode, bool) {
+func (r *Router) configNodeFor(id string) (configNode, bool) {
 	nodes, prefix := configPages, ""
 	for {
 		i := slices.IndexFunc(nodes, func(n configNode) bool {
@@ -604,19 +601,19 @@ func configNodeFor(ctx *engine.GameContext, id string) (configNode, bool) {
 		if nodeID(prefix, n.key) == id {
 			return n, true
 		}
-		prefix, nodes = nodeID(prefix, n.key), n.children(ctx)
+		prefix, nodes = nodeID(prefix, n.key), n.children(r)
 	}
 }
 
-func handleConfigCommand(ctx *engine.GameContext, args []string) CommandResult {
+func (r *Router) handleConfigCommand(args []string) CommandResult {
 	if len(args) != 0 {
-		setCommandError(ctx, "Usage: :menu, :g or :config")
+		setCommandError(r.ctx, "Usage: :menu, :g or :config")
 		return CommandResult{Continue: true}
 	}
-	ctx.RequestMode(core.ModeOverlay)
-	ctx.PauseForMenu()
-	ctx.SetOverlayContent(nil)
-	showConfigMenu(ctx, "")
+	r.ctx.RequestMode(core.ModeOverlay)
+	r.ctx.PauseForMenu()
+	r.ctx.SetOverlayContent(nil)
+	r.showConfigMenu("")
 	return CommandResult{Continue: true}
 }
 
@@ -645,23 +642,23 @@ func configMenuTitle(ctx *engine.GameContext, page string) string {
 
 // newOverlayMenu is a menu on page carrying what the one up holds for the run: the
 // pick marked and the scenarios scanned when it opened
-func newOverlayMenu(ctx *engine.GameContext, page string) *core.OverlayMenu {
+func (r *Router) newOverlayMenu(page string) *core.OverlayMenu {
 	menu := &core.OverlayMenu{Page: page}
-	if old := configMenu(ctx); old != nil {
+	if old := configMenu(r.ctx); old != nil {
 		menu.Choice, menu.Scenarios, menu.Running = old.Choice, old.Scenarios, old.Running
 	}
-	if menu.Scenarios == nil && ctx.SessionCtl != nil {
-		menu.Scenarios, menu.Running = ctx.SessionCtl.Scenarios()
+	if menu.Scenarios == nil {
+		menu.Scenarios, menu.Running = r.session.Scenarios()
 	}
 	return menu
 }
 
 // configMenuView is the menu as it stands: the pages, one page's rows, or with a
 // query the rows of every page that match all its words, each naming its page
-func configMenuView(ctx *engine.GameContext, page string) *core.OverlayContent {
-	menu := newOverlayMenu(ctx, page)
-	if terms := strings.Fields(strings.ToLower(ctx.OverlayFilter())); len(terms) > 0 {
-		menu.Rows = menuMatches(ctx, terms)
+func (r *Router) configMenuView(page string) *core.OverlayContent {
+	menu := r.newOverlayMenu(page)
+	if terms := strings.Fields(strings.ToLower(r.ctx.OverlayFilter())); len(terms) > 0 {
+		menu.Rows = r.menuMatches(terms)
 		title := fmt.Sprintf("Menu / search: %d found", len(menu.Rows))
 		if len(menu.Rows) == 0 {
 			menu.Rows = append(menu.Rows, core.OverlayMenuRow{Key: "#none", Label: "Nothing matches", Header: true})
@@ -672,25 +669,25 @@ func configMenuView(ctx *engine.GameContext, page string) *core.OverlayContent {
 		for _, p := range configPages {
 			menu.Rows = append(menu.Rows, core.OverlayMenuRow{Key: p.key, Label: p.label, Value: ">", Description: p.description})
 		}
-		return &core.OverlayContent{Title: configMenuTitle(ctx, ""), Layout: core.OverlayLayoutMenu, Menu: menu}
+		return &core.OverlayContent{Title: configMenuTitle(r.ctx, ""), Layout: core.OverlayLayoutMenu, Menu: menu}
 	}
-	title := configMenuTitle(ctx, "")
+	title := configMenuTitle(r.ctx, "")
 	menu.Rows = append(menu.Rows, core.OverlayMenuRow{Key: "..", Label: "Back", Value: "<", Description: "Return to the menu."})
-	if n, ok := configNodeFor(ctx, page); ok && n.kind == kindGroup {
-		title = configMenuTitle(ctx, n.label)
-		menu.Rows = pageRows(ctx, page, n.children(ctx), menu.Rows)
+	if n, ok := r.configNodeFor(page); ok && n.kind == kindGroup {
+		title = configMenuTitle(r.ctx, n.label)
+		menu.Rows = r.pageRows(page, n.children(r), menu.Rows)
 	}
 	return &core.OverlayContent{Title: title, Layout: core.OverlayLayoutMenu, Menu: menu}
 }
 
 // pageRows lists a group's rows for the tui menu: a group inside it is a section
 // title over its own rows, at any depth
-func pageRows(ctx *engine.GameContext, prefix string, nodes []configNode, rows []core.OverlayMenuRow) []core.OverlayMenuRow {
+func (r *Router) pageRows(prefix string, nodes []configNode, rows []core.OverlayMenuRow) []core.OverlayMenuRow {
 	for _, n := range nodes {
 		id := nodeID(prefix, n.key)
-		rows = append(rows, n.row(ctx, id))
+		rows = append(rows, n.row(r.ctx, id))
 		if n.kind == kindGroup {
-			rows = pageRows(ctx, id, n.children(ctx), rows)
+			rows = r.pageRows(id, n.children(r), rows)
 		}
 	}
 	return rows
@@ -698,7 +695,7 @@ func pageRows(ctx *engine.GameContext, prefix string, nodes []configNode, rows [
 
 // menuMatches is the rows of every page matching all of terms in the page, its
 // sections, the label and the description, each labeled Page / Row
-func menuMatches(ctx *engine.GameContext, terms []string) []core.OverlayMenuRow {
+func (r *Router) menuMatches(terms []string) []core.OverlayMenuRow {
 	var rows []core.OverlayMenuRow
 	for _, p := range configPages {
 		var walk func(prefix, heading string, nodes []configNode)
@@ -707,20 +704,20 @@ func menuMatches(ctx *engine.GameContext, terms []string) []core.OverlayMenuRow 
 				id := nodeID(prefix, n.key)
 				switch n.kind {
 				case kindGroup:
-					walk(id, heading+" "+n.label, n.children(ctx))
+					walk(id, heading+" "+n.label, n.children(r))
 					continue
 				case kindSeparator:
 					continue
 				}
 				text := strings.ToLower(strings.Join([]string{p.label, heading, n.label, n.description}, " "))
 				if !slices.ContainsFunc(terms, func(t string) bool { return !strings.Contains(text, t) }) {
-					row := n.row(ctx, id)
+					row := n.row(r.ctx, id)
 					row.Label = p.label + " / " + row.Label
 					rows = append(rows, row)
 				}
 			}
 		}
-		walk(p.key, "", p.children(ctx))
+		walk(p.key, "", p.children(r))
 	}
 	return rows
 }
@@ -742,8 +739,8 @@ func (n configNode) row(ctx *engine.GameContext, id string) core.OverlayMenuRow 
 	return core.OverlayMenuRow{Key: id, Label: label, Value: n.read(ctx), Description: n.description, Disabled: n.unavailable(ctx), Text: n.inline()}
 }
 
-func showConfigMenu(ctx *engine.GameContext, page string) {
-	publishConfigMenu(ctx, configMenuView(ctx, page))
+func (r *Router) showConfigMenu(page string) {
+	publishConfigMenu(r.ctx, r.configMenuView(page))
 }
 
 // publishConfigMenu replaces the menu when it changed, keeping its scroll on one page
@@ -766,7 +763,7 @@ func (r *Router) RefreshConfigMenu() {
 	case m == nil:
 		r.configForm = nil
 	case r.configForm == nil:
-		showConfigMenu(r.ctx, m.Page)
+		r.showConfigMenu(m.Page)
 	case r.configForm.inline:
 		r.publishConfigForm()
 	}
@@ -777,7 +774,7 @@ func (r *Router) handleConfigMenu() bool {
 		return r.closeOverlay()
 	}
 	r.enterOverlay()
-	handleConfigCommand(r.ctx, nil)
+	r.handleConfigCommand(nil)
 	return true
 }
 
@@ -793,20 +790,20 @@ func (r *Router) configMenuBack() bool {
 	case r.configForm != nil:
 		key := r.configForm.row
 		r.configForm = nil
-		showConfigMenu(r.ctx, m.Page)
+		r.showConfigMenu(m.Page)
 		r.ctx.SetOverlaySelection(key)
 		r.machine.SetMode(input.ModeOverlay)
 		return true
 	case r.ctx.OverlayFilter() != "" || r.ctx.IsOverlayFilterEditing():
 		r.ctx.SetOverlayFilter("")
 		r.endOverlayFilter()
-		showConfigMenu(r.ctx, m.Page)
+		r.showConfigMenu(m.Page)
 		return true
 	case m.Page == "":
 		return r.closeOverlay()
 	}
 	page := m.Page
-	showConfigMenu(r.ctx, "")
+	r.showConfigMenu("")
 	r.ctx.SetOverlaySelection(page)
 	return true
 }
@@ -880,13 +877,13 @@ func (r *Router) changeConfigMenu(direction int, activate bool) bool {
 		if direction < 0 {
 			return true
 		}
-		showConfigMenu(r.ctx, key)
+		r.showConfigMenu(key)
 		if menu := configMenu(r.ctx); len(menu.Rows) > 1 {
 			r.ctx.SetOverlaySelection(menu.Rows[selectableRow(menu.Rows, 1, 1)].Key)
 		}
 		return true
 	}
-	n, ok := configNodeFor(r.ctx, key)
+	n, ok := r.configNodeFor(key)
 	if !ok {
 		return true
 	}
@@ -948,7 +945,7 @@ func (r *Router) applyConfigNode(id string, n configNode, direction int, activat
 			i = (i + direction + len(n.choices)) % len(n.choices)
 			command += " " + n.choices[i]
 		}
-		ExecuteCommand(r.ctx, command)
+		r.Execute(command)
 	})
 	if n.kind == kindAction && n.activate == nil {
 		return r.closeOverlay()
@@ -993,7 +990,7 @@ func (r *Router) pointConfigMenu(x, y int) bool {
 	}
 	selected := max(slices.IndexFunc(m.Rows, func(row core.OverlayMenuRow) bool { return row.Key == r.ctx.GetOverlaySelection() }), 0)
 	r.ctx.SetOverlaySelection(m.Rows[i].Key)
-	n, ok := configNodeFor(r.ctx, m.Rows[i].Key)
+	n, ok := r.configNodeFor(m.Rows[i].Key)
 	if i != selected && n.kind != kindPick {
 		return true
 	}

@@ -17,7 +17,6 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
-	"github.com/lixenwraith/vif/internal/mode"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -476,7 +475,7 @@ func TestAGroupLeavesANextHostThatStopsAndKeepsOneThatIsPaused(t *testing.T) {
 			primeRetention(t, apps)
 			host, next, relay, behind := apps[0], apps[1], apps[2], apps[3]
 			if paused {
-				mode.ExecuteCommand(host.Context(), "pause")
+				host.router.Execute("pause")
 				for range 2 * parameter.NetworkBarrierDelayTicks {
 					tickAll(apps)
 				}
@@ -514,7 +513,7 @@ func TestAGroupLeavesANextHostThatStopsAndKeepsOneThatIsPaused(t *testing.T) {
 			if !transportOf(t, relay).Connected(2) || !transportOf(t, behind).Connected(3) {
 				t.Fatal("a survivor closed the link it hears its paused host on")
 			}
-			mode.ExecuteCommand(next.Context(), "pause")
+			next.router.Execute("pause")
 			next.Settle()
 			if !stands(t, parameter.NetworkSuccessionWindow, apps[1:], apps[1:], func() bool { return behind.Position().Tick > at+parameter.NetworkBarrierDelayTicks }) {
 				t.Errorf("its host resumed, the group stands at tick %d, where it was at %d", behind.Position().Tick, at)
@@ -541,7 +540,7 @@ func TestAGroupLeavesAHostThatStopsAsItsPauseEnds(t *testing.T) {
 			held := none(func(a *App) bool { return !a.Context().TimeCtl.Held() })
 			plays := none(func(a *App) bool { return a.Context().TimeCtl.Held() })
 			follows := none(func(a *App) bool { return authorityOf(a).Authority != 2 || authorityOf(a).Migrating })
-			mode.ExecuteCommand(host.Context(), "pause")
+			host.router.Execute("pause")
 			if stood {
 				if !stands(t, parameter.NetworkSuccessionWindow, apps, apps, held) {
 					t.Fatal("the group never took its host's pause")
@@ -554,7 +553,7 @@ func TestAGroupLeavesAHostThatStopsAsItsPauseEnds(t *testing.T) {
 			} else {
 				host.Settle()
 			}
-			mode.ExecuteCommand(host.Context(), "pause off")
+			host.router.Execute("pause off")
 			host.Settle()
 			for host.Context().GetStatusMessage() != "Resumed" {
 				host.Tick(1) // to where the pause lands and ends
@@ -564,7 +563,7 @@ func TestAGroupLeavesAHostThatStopsAsItsPauseEnds(t *testing.T) {
 				t.Fatalf("its host stopped as its pause ended, the group holds %+v, %+v and %+v; want the first candidate",
 					authorityOf(group[0]), authorityOf(group[1]), authorityOf(group[2]))
 			}
-			mode.ExecuteCommand(group[0].Context(), "pause off")
+			group[0].router.Execute("pause off")
 			group[0].Settle()
 			if !stands(t, parameter.NetworkSuccessionWindow, group, group, plays) {
 				t.Error("the group stands on past its next host's end of the pause")
@@ -588,7 +587,7 @@ func TestARunThatRedialsNobodyKeepsAPausedHostThatDialsItBack(t *testing.T) {
 	if !settleAuthority(t, apps, func() bool { return authorityOf(guest).Authority == 2 && !guest.Context().TimeCtl.Held() }) {
 		t.Fatalf("the guest never followed its next host: %+v", authorityOf(guest))
 	}
-	mode.ExecuteCommand(host.Context(), "pause")
+	host.router.Execute("pause")
 	for range 2 * parameter.NetworkBarrierDelayTicks {
 		tickAll(apps)
 	}
@@ -613,7 +612,7 @@ func TestARunThatRedialsNobodyKeepsAPausedHostThatDialsItBack(t *testing.T) {
 	if !guest.Context().TimeCtl.Held() || guest.Position().Tick != at {
 		t.Fatalf("beside its paused host the guest went on to tick %d from %d", guest.Position().Tick, at)
 	}
-	mode.ExecuteCommand(host.Context(), "pause")
+	host.router.Execute("pause")
 	host.Settle()
 	stands(t, parameter.NetworkRejoinPassInterval, apps, apps, func() bool { return guest.Position().Tick > at+4*parameter.NetworkBarrierDelayTicks })
 	if left() || guest.Position().Tick <= at || wraithIn(host, 2) || !ownsCursor(guest, own) {
@@ -800,8 +799,8 @@ func TestASuccessorTakesPlayersAsTheFirstHostDid(t *testing.T) {
 	at := freeAddress(t)
 	var fixed, opened, again error
 	successor.World().RunSafe(func() {
-		fixed, opened = successor.ctx.SessionCtl.BeginHosting(at, AuthorityHost, ""), successor.ctx.SessionCtl.BeginHosting(at, "", "")
-		again = successor.ctx.SessionCtl.HostError()
+		fixed, opened = successor.session().BeginHosting(at, AuthorityHost, ""), successor.session().BeginHosting(at, "", "")
+		again = successor.session().HostError()
 	})
 	if fixed == nil || opened != nil || again == nil || !strings.Contains(again.Error(), "already hosting") {
 		t.Fatalf(":host on the successor: %v under the host policy, %v under its own, then %v; "+
@@ -865,9 +864,9 @@ func TestASuccessorHostsAtItsOwnPort(t *testing.T) {
 	own := port.ListenAddr()
 	var gate, opened, again error
 	successor.World().RunSafe(func() {
-		gate = successor.ctx.SessionCtl.SetPassphrase("a phrase of its own")
-		opened = successor.ctx.SessionCtl.BeginHosting(own, "", "")
-		again = successor.ctx.SessionCtl.HostError()
+		gate = successor.session().SetPassphrase("a phrase of its own")
+		opened = successor.session().BeginHosting(own, "", "")
+		again = successor.session().HostError()
 	})
 	if gate == nil || !strings.Contains(gate.Error(), "keeps the passphrase") {
 		t.Fatalf("a passphrase set on the successor: %v; want the session's kept", gate)

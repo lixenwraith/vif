@@ -830,7 +830,7 @@ func (a *App) askIdentity(ev terminal.Event) bool {
 	case yes:
 		a.asking = false
 		a.world.RunSafe(func() {
-			if err := a.ctx.SessionCtl.ResetIdentity(); err != nil {
+			if err := a.session().ResetIdentity(); err != nil {
 				a.ctx.SetStatusMessage("Identity: "+err.Error(), parameter.StatusError)
 			}
 		})

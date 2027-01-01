@@ -95,21 +95,15 @@ func (m *Membership) announcedLocked() *link.Beacon {
 func (c Control) Announce() { c.m.nearby.Wake() }
 
 // Nearby lists the games found on the local network and keeps the run looking a
-// while longer. One of another protocol is listed with why it cannot be joined.
-func (c Control) Nearby() []engine.NearbySession {
-	found := c.m.nearby.Look()
-	out := make([]engine.NearbySession, len(found))
-	for i, f := range found {
-		out[i] = engine.NearbySession{
-			ID: f.Nonce + "/" + f.Source.String(), Name: f.Name, Scenario: f.Scenario,
-			Address: f.Address(), Target: f.Target(),
-			Players: int(f.Players), Ceiling: int(f.Ceiling), Waiting: f.Waiting,
-		}
-		if f.Protocol != network.ProtocolVersion {
-			out[i].Refusal = fmt.Sprintf("Another build, vif %s there and vif %s here", f.Build, asset.Build())
-		}
+// while longer.
+func (c Control) Nearby() []link.Found { return c.m.nearby.Look() }
+
+// NearbyError refuses a game found that speaks another protocol, naming both builds.
+func (c Control) NearbyError(f link.Found) error {
+	if f.Protocol == network.ProtocolVersion {
+		return nil
 	}
-	return out
+	return fmt.Errorf("another build, vif %s there and vif %s here", f.Build, asset.Build())
 }
 
 // ReportNearby says the games found on the status line: at once where the run was
@@ -130,13 +124,13 @@ func (c Control) ReportNearby() {
 // nearbyShown is how many games the status line names; the menu lists every one.
 const nearbyShown = 3
 
-func nearbyLine(games []engine.NearbySession) string {
+func nearbyLine(games []link.Found) string {
 	if len(games) == 0 {
 		return "No games found on this network"
 	}
 	var parts []string
 	for _, g := range games[:min(len(games), nearbyShown)] {
-		parts = append(parts, fmt.Sprintf("%s at %s (%d/%d)", g.Scenario, g.Address, g.Players, g.Ceiling))
+		parts = append(parts, fmt.Sprintf("%s at %s (%d/%d)", g.Scenario, g.Address(), g.Players, g.Ceiling))
 	}
 	line := "Nearby games: " + strings.Join(parts, ", ")
 	if more := len(games) - nearbyShown; more > 0 {

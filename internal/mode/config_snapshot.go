@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/lixenwraith/terminal/tui"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -90,7 +89,7 @@ func (r *Router) MenuSnapshot() []byte {
 	if configMenu(r.ctx) == nil {
 		return nil
 	}
-	s := menuSnapshot{Title: configMenuTitle(r.ctx, ""), Nodes: menuNodes(r.ctx, "", configPages)}
+	s := menuSnapshot{Title: configMenuTitle(r.ctx, ""), Nodes: r.menuNodes("", configPages)}
 	if text, kind, _ := r.ctx.ShownStatus(r.ctx.TimeCtl.RealTime().UnixNano()); text != "" {
 		s.Status = &menuStatus{Text: text, Kind: parameter.StatusKindNames[kind]}
 	}
@@ -101,7 +100,7 @@ func (r *Router) MenuSnapshot() []byte {
 	s.Done, r.formDone = r.formDone, ""
 	if terms := strings.Fields(strings.ToLower(r.ctx.OverlayFilter())); len(terms) > 0 {
 		s.Query = r.ctx.OverlayFilter()
-		for _, row := range menuMatches(r.ctx, terms) {
+		for _, row := range r.menuMatches(terms) {
 			s.Found = append(s.Found, menuFound{ID: row.Key, Label: row.Label})
 		}
 	}
@@ -115,35 +114,35 @@ func (r *Router) MenuSnapshot() []byte {
 // menuNodes is the tree under prefix as the snapshot carries it: a value for the
 // rows a widget shows one, a toggle's two words, a form's fields, and the reason a
 // row is disabled, which a read-only row's kind already says
-func menuNodes(ctx *engine.GameContext, prefix string, nodes []configNode) []menuNode {
+func (r *Router) menuNodes(prefix string, nodes []configNode) []menuNode {
 	out := make([]menuNode, 0, len(nodes))
 	for _, n := range nodes {
 		id := nodeID(prefix, n.key)
 		node := menuNode{ID: id, Kind: MenuKinds[n.kind], Label: n.label, Description: n.description, Marked: n.marked, Confirm: n.confirm}
 		if n.name != nil {
-			node.Label = n.name(ctx)
+			node.Label = n.name(r.ctx)
 		}
 		switch n.kind {
 		case kindGroup:
-			node.Nodes = menuNodes(ctx, id, n.children(ctx))
+			node.Nodes = r.menuNodes(id, n.children(r))
 			out = append(out, node)
 			continue
 		case kindSeparator:
 			out = append(out, node)
 			continue
 		case kindToggle:
-			node.Value, node.Choices = n.read(ctx), n.choices
+			node.Value, node.Choices = n.read(r.ctx), n.choices
 			if node.Choices == nil {
 				node.Choices = toggleChoices
 			}
 		case kindChoice, kindStep, kindPick:
-			node.Value, node.Choices = n.read(ctx), n.choices
+			node.Value, node.Choices = n.read(r.ctx), n.choices
 		case kindForm:
 			spec := configForms[n.form]
 			for _, f := range spec.fields {
 				field := menuField{Label: f.label, Value: f.value, Input: f.input, Help: f.help}
 				if f.options != nil {
-					options, _ := f.options(ctx, formDefaults(spec))
+					options, _ := f.options(r.session, formDefaults(spec))
 					for _, o := range options {
 						field.Options = append(field.Options, menuOption{Name: o.name, Hint: o.hint})
 					}
@@ -152,7 +151,7 @@ func menuNodes(ctx *engine.GameContext, prefix string, nodes []configNode) []men
 			}
 		}
 		if n.kind != kindInfo {
-			node.Disabled = n.unavailable(ctx)
+			node.Disabled = n.unavailable(r.ctx)
 		}
 		out = append(out, node)
 	}
@@ -186,7 +185,7 @@ func (r *Router) MenuOp(op MenuOp) {
 		r.closeOverlay()
 		return
 	}
-	n, ok := configNodeFor(r.ctx, op.ID)
+	n, ok := r.configNodeFor(op.ID)
 	if !ok {
 		return
 	}
@@ -217,7 +216,7 @@ func (r *Router) MenuOp(op MenuOp) {
 		case kindAction, kindPick:
 			r.applyConfigNode(op.ID, n, 1, true)
 		case kindForm: // the host opened it: its fields fetch what they list
-			askFieldOptions(r.ctx, configForms[n.form], formDefaults(configForms[n.form]))
+			askFieldOptions(r.session, configForms[n.form], formDefaults(configForms[n.form]))
 		}
 	case "submit":
 		var values []string

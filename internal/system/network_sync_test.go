@@ -610,6 +610,16 @@ func TestANoticeDismissesOnlyASeat(t *testing.T) {
 	}
 }
 
+// TestAFlushThatLostNothingAllocatesNothingForIt: the changes a reset interrupted are
+// copied to be announced again, and a flush that finds none, nearly every one, makes
+// no copy.
+func TestAFlushThatLostNothingAllocatesNothingForIt(t *testing.T) {
+	_, net, _ := holderWorld(t)
+	if n := testing.AllocsPerRun(50, func() { net.announceLost(net.port()) }); n != 0 {
+		t.Fatalf("%v allocations with nothing lost", n)
+	}
+}
+
 // TestADepartureAResetInterruptedIsAnnouncedAgain: a departure a reset finds still
 // scheduled, applied to cursors it rebuilds live, or noticed while it had cleared
 // them is crossed again as it was, once, by the authority and no reproduction; one

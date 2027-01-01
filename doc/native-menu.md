@@ -268,7 +268,7 @@ stay one mechanism. The `vif_headless` profile builds without it.
   the menu, and a host is handed it only then, the first frame included; the overlay
   leaves the menu undrawn under a host's; the Java and page contracts match Go's;
   the binding and the bridge carry snapshots out and ops in.
-- A method the menu comes to call on `engine.SessionController` panics in
+- A method the menu comes to call on `mode.Session` panics in
   `internal/mode`'s tests, whose double (`menuSession`) embeds the interface as nil,
   and one added to `game.Listener` stops `android/game`'s tests building
   (`menuListener`), which no root `go test ./...` compiles: give both doubles the

@@ -738,7 +738,7 @@ nothing to know, and its program asks it for the answer as it reads its join
 does not ask, has the page load again with `-place=new`, taken off the address
 once read (`forgetReset`).
 `:identity reset` does the same from the command line, and the menu's Multiplayer
-page has it as a row (`SessionController.ResetIdentity`). The press then joins
+page has it as a row (`mode.Session.ResetIdentity`). The press then joins
 under a new identity.
 The seat binds the identity the run's port and world were
 built without (`PendingJoin.Hand`), and the run replies and meets the gate as
@@ -1353,7 +1353,9 @@ arrival crossed gives its identity back at once, never by a dismissal a new game
 would drop with its place still taken (`NetworkSystem.CrossedIn`). An arrival
 applying at the reset's own tick joins the roster the reset rebuilds, in its slot or
 over its own cursor's entry, a Wraith or not, and the boot's spawn builds it with the
-rest from the template (`PlayerResource.JoinRestore`).
+rest from the template (`PlayerResource.JoinRestore`). A flush that finds nothing lost,
+nearly every one, copies nothing: a headless `fighter` tick allocates 5.6 kB in nine
+where it took 7.0 in ten (`BenchmarkHeadlessTicks`).
 
 Between the reset's settle and that spawn no cursor stands: the reset's tick settles
 on after `MetaSystem.handleGameReset` clears the world and closes with no flush,
@@ -2392,7 +2394,7 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
 `mustSocketJoiner`, `arrival`), real doors.
 
 - **Fixtures.**
-  - In `meshSession`, `mode.ExecuteCommand(apps[0].Context(), "n")` then
+  - In `meshSession`, `apps[0].router.Execute("n")` then
     `apps[0].Settle()` crosses the host's new game in the epoch at hand, and closing a
     participant's `link.MeshPort` under its world lock drops it. A mesh opens no door
     (`Membership.GuestCount` reads 0): what the door's roster keeps is tested over
@@ -2465,7 +2467,7 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
     `ProvedWorld`: `snapshot.cadence_keyframe_age_ticks` reads 0 at a game's first tick
     whatever was proved.
   - A held run takes no tick, so an event pushed at it dispatches only on `Settle`:
-    end a test's hold with the request and `Settle`, as `mode.ExecuteCommand` callers
+    end a test's hold with the request and `Settle`, as `Router.Execute` callers
     do. A driven run that takes the session over ends the pause its host left by itself. A test-driven guest (`mustSocketJoiner`) runs no corrector: it applies a
     correction only as a `Tick` call begins (`ApplyPendingCorrections`), so one can
     re-base it mid-comparison. Run `settleCorrections`, which stops the host's

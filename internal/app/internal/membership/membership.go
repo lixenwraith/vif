@@ -77,7 +77,7 @@ type Membership struct {
 	sessionRoster []network.RosterEntry
 
 	// botGraphs is what Control.BotGraphs last read, at botGraphsAt, under the world lock
-	botGraphs   []engine.BotGraph
+	botGraphs   []parameter.BotGraph
 	botGraphsAt time.Time
 
 	// awayOrder is who of the roster is away, in the order they left: a full session

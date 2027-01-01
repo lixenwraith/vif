@@ -130,7 +130,7 @@ A graph of the scenario's or `default` that your runs taught plays as taught;
 `clear` it to have what is shipped again, or train a copy and leave it be.
 
 The words after `-bot` are the words after `:bot`, one grammar
-(`engine.BotVerbs`): `-bot`, `-bot 2:cave` and `-bot add 2:cave` seat bots as the
+(`parameter.BotVerbs`): `-bot`, `-bot 2:cave` and `-bot add 2:cave` seat bots as the
 run starts, `-bot drop` is refused, a run's alone, and `-bot` with a verb that
 keeps bot files acts, prints and exits, for the scenario `-s` names.
 

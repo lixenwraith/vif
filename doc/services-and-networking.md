@@ -270,7 +270,7 @@ listener stays active and the same participant may dial again, which is the
 reconnect path and is not a separate mechanism.
 
 `:host` runs inside `App.handleIntent`'s critical section, because the whole
-router path does — so `engine.SessionController`'s methods are the *locked* forms
+router path does — so `mode.Session`'s methods are the *locked* forms
 and `App.BeginHosting` is the wrapper for a caller holding nothing. Getting that
 backwards deadlocks the instance at the tick the command lands on.
 

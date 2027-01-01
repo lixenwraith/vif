@@ -26,7 +26,7 @@ func TestASecondPressOnACellFiresSpecial(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	fired := func() (main, special int) {
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			switch ev.Type {
@@ -77,9 +77,8 @@ func TestASecondPressOnACellFiresSpecial(t *testing.T) {
 func TestTheMenuKeepsThePointerWithTheMouseDisabled(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	var reporting bool
 	r.SetMouseModeApplier(func(enabled, _ bool) { reporting = enabled })
 	ctx.MouseDisabled.Store(true)
@@ -121,9 +120,8 @@ func TestTheMenuKeepsThePointerWithTheMouseDisabled(t *testing.T) {
 func TestAHoldTakesNoPlayButOpensTheMenu(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	ctx.SessionCtl = &menuSession{}
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	ctx.AutoFire.Store(0) // the tick's own fire requests would count as play
 	ctx.TimeCtl.SetHeld(true)
 	key := func(k terminal.Key, ch rune) {
@@ -185,7 +183,7 @@ func TestAHeldKeyCrossesOneReleaseHoweverItEnds(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	var asks []bool
 	r.SetKeyReportApplier(func(console bool) { asks = append(asks, console) })
 	crossed := func() (out []string) {
@@ -253,7 +251,7 @@ func TestAHeldKeyCrossesOneReleaseHoweverItEnds(t *testing.T) {
 func TestEveryPointerPressesAButton(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	w.Components.Button.SetComponent(w.CreateEntity(core.DomainShared), component.ButtonComponent{Slot: 1, Key: '1'})
 	ctx.KeyCapture.Set("1", 0, false, false)
 	config := w.Resources.Config
@@ -307,7 +305,7 @@ func TestEveryPointerPressesAButton(t *testing.T) {
 func TestADraggedBlockTurnsItsLine(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 40)
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	sq := component.SquareComponent{X: 20, Y: 10, Width: 7, Height: 3, Digits: [9]uint8{2, 7, 6, 9, 5, 1, 4, 3, 8}}
 	w.Components.Square.SetComponent(w.CreateEntity(core.DomainShared), sq)
 	ctx.KeyCapture.Set("123456789hjkl", 0, false, false)
@@ -349,7 +347,7 @@ func TestADraggedBlockTurnsItsLine(t *testing.T) {
 func TestAPressOnTheBurstMeterIsEnters(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 40)
-	r := NewRouter(ctx, input.NewMachine())
+	r := NewRouter(ctx, input.NewMachine(), &menuSession{})
 	sq := component.SquareComponent{X: 20, Y: 10, Width: 7, Height: 3, Digits: [9]uint8{2, 7, 6, 9, 5, 1, 4, 3, 8}}
 	w.Components.Square.SetComponent(w.CreateEntity(core.DomainShared), sq)
 	ctx.KeyCapture.Set("123456789hjkl\r", 0, false, false)
@@ -392,7 +390,7 @@ func lineWorld(t *testing.T, text string, x int) (*engine.GameContext, func(keys
 	w.Positions.SetPosition(w.Resources.Player.Entity, component.PositionComponent{X: x, Y: 0})
 	machine := input.NewMachine()
 	machine.SetKeyTable(input.MergeKeyTable(input.DefaultKeyTable(), vimKeys(t)))
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	apply := func(edits []string) []string {
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			switch p := ev.Payload.(type) {
@@ -794,7 +792,7 @@ func TestTheRouterEntersThePlayModeAScenarioAskedFor(t *testing.T) {
 	w := engine.NewWorld()
 	ctx := engine.NewGameContext(w, 80, 24)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	ctx.AutoFire.Store(0)
 	key := func(k terminal.Key, ch rune) {
 		if in := machine.Process(terminal.Event{Type: terminal.EventKey, Key: k, Rune: ch}); in != nil {
@@ -856,7 +854,7 @@ func stepWorld(t *testing.T) (keys func(evs ...terminal.Event), tick func(d time
 	w.Positions.SetPosition(w.Resources.Player.Entity, component.PositionComponent{X: 7, Y: 4})
 	machine := input.NewMachine()
 	machine.SetKeyTable(input.MergeKeyTable(input.DefaultKeyTable(), vimKeys(t)))
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	var cells [][2]int
 	sounds := 0
 	apply := func() {
@@ -954,7 +952,7 @@ func TestAFireRepeatSaysItIsOne(t *testing.T) {
 	ctx := engine.NewGameContextWithClock(w, 40, 24, clock)
 	ctx.AutoFire.Store(engine.AutoFireBoth)
 	machine := input.NewMachine()
-	r := NewRouter(ctx, machine)
+	r := NewRouter(ctx, machine, &menuSession{})
 	repeats := func() (got []bool) {
 		for _, ev := range w.Resources.Event.Queue.Consume() {
 			if p, ok := ev.Payload.(*event.FireSpecialRequestPayload); ok {
