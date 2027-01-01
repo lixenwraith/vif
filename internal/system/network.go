@@ -156,7 +156,7 @@ func (s *NetworkSystem) Init() {
 		s.restart = restartDue // cleared with the barrier it stood on: the new game's to cross
 	}
 
-	ended := s.productionEpoch // the last run's, its epoch still open here
+	ended := s.barrier.reset()
 	s.netCells.reset()
 	s.relayTree.reset(ended)
 	s.ownerSync.reset()
@@ -167,7 +167,6 @@ func (s *NetworkSystem) Init() {
 	// authority never proved belongs to the run that predicted it, and that run has
 	// been replaced. Outside the barrier lock, which the ledger does not share.
 	s.world.ResetPredictedDeaths()
-	s.barrier.reset()
 
 	s.world.Resources.Event.Queue.SetWireSink(s)
 }
@@ -224,11 +223,8 @@ func (s *NetworkSystem) HandleEvent(ev event.GameEvent) {
 // Caller holds the world lock.
 func (s *NetworkSystem) adoptDelay(ticks uint64) {
 	ticks = min(max(ticks, parameter.NetworkBarrierMinDelayTicks), parameter.NetworkBarrierMaxDelayTicks)
-	s.mu.Lock()
-	same := s.delayTicks == ticks
-	s.delayTicks = ticks
-	s.mu.Unlock()
-	s.leadPushed = 0 // dispatched: a session opened at the default again is read anew
+	same := s.setDelay(ticks)
+	s.noteAdopted()
 	if r := s.world.Resources.Network; r != nil {
 		same = r.BarrierDelayTicks == ticks
 		r.BarrierDelayTicks = ticks
@@ -262,7 +258,7 @@ func (s *NetworkSystem) LeaveSession() {
 // encoding. There is no producer copy published sooner (multi-player.md §3.1), and
 // a cursor's defeat settles first.
 func (s *NetworkSystem) Cross(ev event.GameEvent) (taken bool) {
-	if !s.barrierActive.Load() {
+	if !s.BarrierActive() {
 		return false
 	}
 	if s.world.FollowsJournal() || s.world.Watches() {
@@ -288,22 +284,7 @@ func (s *NetworkSystem) Cross(ev event.GameEvent) (taken bool) {
 // close of its tick have applied, by completedTick; with the barrier gone, at once
 // and here, ahead of any undoing made from now on.
 func (s *NetworkSystem) crossSettled(completedTick uint64, active bool) {
-	s.mu.Lock()
-	var due []event.GameEvent
-	held := s.settling[:0]
-	for _, d := range s.settling {
-		if d.settleAt == 0 {
-			d.settleAt = s.lastApplyTick
-		}
-		if active && d.settleAt > completedTick {
-			held = append(held, d)
-			continue
-		}
-		due = append(due, d.ev)
-	}
-	s.settling = held
-	s.mu.Unlock()
-	for _, ev := range due {
+	for _, ev := range s.settled(completedTick, active) {
 		if active {
 			s.schedule(ev)
 		} else {
@@ -321,8 +302,8 @@ func (s *NetworkSystem) heard(participant uint32) {
 	}
 }
 
-// schedule encodes one own crossing into the open epoch and onto this instance's
-// barrier, at the apply tick its lead gives it.
+// schedule has the barrier stamp one own crossing, a roster change among them first noted as
+// its participant's news.
 func (s *NetworkSystem) schedule(ev event.GameEvent) {
 	switch p := ev.Payload.(type) {
 	case *event.ParticipantJoinedPayload:
@@ -333,52 +314,7 @@ func (s *NetworkSystem) schedule(ev event.GameEvent) {
 	case *event.ParticipantDepartedPayload:
 		s.heard(p.Participant)
 	}
-	s.mu.Lock()
-	// Named before it is encoded, so this instance's own copy and every peer's
-	// carry one identity: a payload whose shared outcome needs a value no receiver
-	// can re-derive takes it from the artifact rather than from a stream position
-	// the two consume at different ticks. The sequence is given back if the encode
-	// fails: a number that is never dispatched would stall the applied prefix.
-	s.crossSeq++
-	event.StampCrossing(ev.Payload, s.localSource, s.crossSeq)
-	frame, encErr := event.NewWireFrame(ev)
-	if encErr != "" {
-		s.crossSeq--
-		s.encodeErr++
-		s.mu.Unlock()
-		event.ReleaseDeferredPayload(ev.Payload)
-		return
-	}
-	frame.Seq = s.crossSeq
-	applyTick := max(s.productionEpoch+s.delayTicks, s.lastApplyTick)
-	if applyTick == s.lastApplyTick && s.lastApplyCount >= parameter.NetworkScheduledPerTick {
-		applyTick++ // its share of that tick is stamped, and the commit would move it on
-	}
-	if applyTick != s.lastApplyTick {
-		s.lastApplyTick, s.lastApplyCount = applyTick, 0
-	}
-	s.lastApplyCount++
-	s.crossings = append(s.crossings, event.ScheduledWireFrame{Frame: frame, ApplyTick: applyTick})
-	// Counted, never capped. The cap is on what a peer can make this instance hold;
-	// this artifact is this instance's own and is in the epoch its peers are sent, so
-	// refusing it here would be a divergence rather than a defense.
-	s.scheduled = append(s.scheduled, barrierArtifact{
-		frame: frame, applyTick: applyTick, produced: s.productionEpoch, source: s.localSource, origin: ev.Origin,
-	})
-	s.scheduledBytes += frameBytes(frame)
-	if barrierBound(ev.Type) {
-		// A barrier-bound sequence is contained by tick, never by its source's
-		// fence. Close its position now so it cannot leave a permanent hole in the
-		// ordinary sequence prefix; its effect remains classified by ApplyTick on
-		// every instance.
-		s.closeAppliedCrossingLocked(frame.Seq)
-	} else {
-		// Retained for the projection a correction runs, at the agreed tick.
-		s.retainLocked(frame, s.productionEpoch, applyTick, ev.Origin)
-	}
-	s.mu.Unlock()
-	event.ReleaseDeferredPayload(ev.Payload)
-	s.statDeferred.Add(1)
+	s.stampOwn(ev)
 }
 
 // refreshLink re-reads the negotiated session identity and reports whether the
@@ -391,16 +327,8 @@ func (s *NetworkSystem) refreshLink(p engine.NetworkPort) bool {
 	// because the tick an artifact applies at is what a reproduction has to reach.
 	active := s.enabled && (s.world.SessionBarrier() ||
 		(p != nil && p.IsRunning() && p.PeerCount() > 0))
-	s.mu.Lock()
-	s.localSource = s.world.Session().Participant
-	if r := s.world.Resources.Network; r != nil {
-		s.delayTicks = r.BarrierDelayTicks
-		if s.relay == 0 {
-			s.relay = r.Relay
-		}
-	}
-	s.mu.Unlock()
-	s.barrierActive.Store(active)
+	s.refresh(active)
+	s.followNamed()
 	s.statDelayTicks.Store(int64(s.barrierDelayTicks()))
 	return active
 }
@@ -603,7 +531,7 @@ func (s *NetworkSystem) Receive(nextTick uint64) (live bool) {
 		s.applyDue(nextTick)
 	}
 	s.publishBarrierTelemetry(nextTick, p)
-	return s.barrierActive.Load()
+	return s.BarrierActive()
 }
 
 // otherAuthority refuses a batch made or committed under another authority than this
@@ -1136,52 +1064,15 @@ func (s *NetworkSystem) publishLinkBytes(p engine.NetworkPort) {
 	s.statWireIn.Store(int64(t.WireIn))
 }
 
-// flushCrossings freezes the epoch under the producer lock, so concurrent crossings
-// belong wholly to one marker. After an install moved the epoch past completedTick, a
-// sent epoch's frames would be discarded as duplicates, so they wait for the next unsent
-// one; a returning run's wait for its authority to close the tick its place last changes at,
-// or would be forgotten with what came before.
+// flushCrossings closes the epoch completedTick ends and sends it.
 func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint64, active bool) {
-	early := active && s.authorityTick < s.placeAt && !s.isCoordinator()
-	s.mu.Lock()
-	dropped := s.encodeErr
-	s.encodeErr = 0
-	if active && completedTick < s.productionEpoch {
-		s.mu.Unlock()
-		if dropped != 0 {
-			s.statDrop.Add(dropped)
-		}
+	batch, closed := s.closeEpoch(completedTick, active, s.authorityTick)
+	if !closed {
 		return
 	}
-	epoch := s.productionEpoch
-	pending := s.crossings
-	if early {
-		pending = nil
-		// The epoch each is to go out in, which says whether an authority returned it
-		next := max(epoch, completedTick+1)
-		for i := range s.suffix {
-			if rec := &s.suffix[i]; rec.produced == epoch {
-				rec.produced = next
-			}
-		}
-		for i := range s.scheduled {
-			if a := &s.scheduled[i]; a.source == s.localSource && a.produced == epoch {
-				a.produced = next
-			}
-		}
-	} else {
-		s.crossings = nil
-	}
-	s.productionEpoch = max(epoch, completedTick+1)
-	source := s.localSource
-	s.mu.Unlock()
-
-	if dropped != 0 {
-		s.statDrop.Add(dropped)
-	}
 	if !active {
-		if len(pending) != 0 {
-			s.statDrop.Add(int64(len(pending)))
+		if len(batch.Frames) != 0 {
+			s.statDrop.Add(int64(len(batch.Frames)))
 		}
 		return
 	}
@@ -1191,17 +1082,15 @@ func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint6
 	if p == nil || !p.IsRunning() || s.world.Watches() || p.PeerCount() == 0 && s.feed() == nil {
 		return
 	}
-	body, err := event.EncodeWireBatch(event.WireBatch{
-		Source: source, Run: s.localRun(), Term: s.term(), Authority: s.authorityParticipant(), ProducedTick: epoch,
-		Frames: pending, Leaf: s.leaf(),
-	})
+	batch.Run, batch.Term, batch.Authority, batch.Leaf = s.localRun(), s.term(), s.authorityParticipant(), s.leaf()
+	body, err := event.EncodeWireBatch(batch)
 	if err != nil {
-		s.statDrop.Add(int64(len(pending)))
-		s.world.Log().Warn("net", "msg", "frames not encoded", "frames", len(pending), "error", err.Error())
+		s.statDrop.Add(int64(len(batch.Frames)))
+		s.world.Log().Warn("net", "msg", "frames not encoded", "frames", len(batch.Frames), "error", err.Error())
 		return
 	}
-	s.search.offers[epoch%uint64(len(s.search.offers))] = offer{epoch: epoch, on: s.sendOwn(p, network.MsgEvent, body, epoch)}
-	s.statSent.Add(int64(len(pending)))
+	s.sendEpoch(p, body, batch.ProducedTick)
+	s.statSent.Add(int64(len(batch.Frames)))
 }
 
 // scheduleCrossings admits one production epoch. The authority commits a guest's
@@ -1507,32 +1396,12 @@ func (s *NetworkSystem) CarriedOn(id, on uint32) {
 // the last reading, as the lead's. A copy of one this instance has yet to close is
 // claimed, and none of its own.
 func (s *NetworkSystem) noteOwnCommit(batch event.WireBatch) bool {
-	s.mu.Lock()
-	made := batch.ProducedTick < s.productionEpoch
-	fresh := made && s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
-	committed := batch.ProducedTick + uint64(batch.Age)
-	for _, kept := range [][]barrierArtifact{s.scheduled, s.applied} {
-		for i := range kept {
-			if a := &kept[i]; fresh && a.source == batch.Source && a.produced == batch.ProducedTick {
-				a.committed = committed
-			}
-		}
-	}
-	for i := range s.suffix {
-		if rec := &s.suffix[i]; fresh && rec.produced == batch.ProducedTick {
-			rec.committed = committed
-		}
-	}
-	s.settleOwed += s.dropPassedLocked(batch.Source, s.passedLocked) // committed ahead of a departure since
-	s.mu.Unlock()
+	fresh, made := s.markCommitted(batch)
 	if !made {
 		s.statForged.Add(int64(max(1, len(batch.Frames))))
 		return false
 	}
-	if batch.ProducedTick > s.pathEpoch {
-		s.pathEpoch, s.pathAge = batch.ProducedTick, batch.Age
-	}
-	s.pathWorst = max(s.pathWorst, batch.Age)
+	s.noteAge(batch.ProducedTick, batch.Age)
 	return fresh
 }
 
@@ -1831,22 +1700,18 @@ type networkState struct {
 }
 
 func (s *NetworkSystem) CopyState() any {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return networkState{
-		barrier: s.barrierState.clone(), active: s.barrierActive.Load(),
+	c := networkState{
 		relay: s.relayState, sync: s.syncState.clone(), pace: s.paceState, lead: s.leadState,
 		departed: s.departed, expiring: s.expiring, lost: s.lost,
 		ticks: s.ticks, lastLostIn: s.lastLostIn, lastLostOut: s.lastLostOut,
 	}
+	c.barrier, c.active = s.copyOut()
+	return c
 }
 
 func (s *NetworkSystem) RestoreState(v any) error {
 	c := v.(networkState)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.barrierState = c.barrier.clone()
-	s.barrierActive.Store(c.active)
+	s.copyIn(c.barrier, c.active)
 	s.relayState, s.syncState, s.paceState, s.leadState = c.relay, c.sync.clone(), c.pace, c.lead
 	s.departed, s.expiring, s.lost = c.departed, c.expiring, c.lost
 	s.ticks, s.lastLostIn, s.lastLostOut = c.ticks, c.lastLostIn, c.lastLostOut

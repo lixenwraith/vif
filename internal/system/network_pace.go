@@ -161,6 +161,19 @@ func paceDecision(latest, earliest int64) (trimPermille int32, stepTicks int64) 
 	return 0, 0
 }
 
+// noteAge takes the age an own epoch was committed at: the newest one's, and the worst
+// since the last reading.
+func (s *playoutLead) noteAge(produced uint64, age int64) {
+	if produced > s.pathEpoch {
+		s.pathEpoch, s.pathAge = produced, age
+	}
+	s.pathWorst = max(s.pathWorst, age)
+}
+
+// noteAdopted has the change pushed last be dispatched: a session opened at the default
+// again is read anew.
+func (s *playoutLead) noteAdopted() { s.leadPushed = 0 }
+
 // driveOwnLead re-derives the lead this instance stamps its crossings with and
 // pushes a change as a journaled local event, so a reproduction switches on the
 // same tick. A guest's is the worst reading of the window: it rises at once and

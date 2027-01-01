@@ -118,11 +118,13 @@ type barrierState struct {
 
 // reset starts the barrier over for a new run, whose crossings and epochs count from one
 // again: a record kept from the last would compare wrong against a fence of this one, in
-// both directions. What stands is named, and the rest starts from zero.
-func (s *barrier) reset() {
+// both directions. What stands is named, and the rest starts from zero. Reports the epoch the
+// last run ended in, still open here.
+func (s *barrier) reset() (ended uint64) {
 	s.barrierActive.Store(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ended = s.productionEpoch
 	for i := range s.places { // who holds whom stands; the ticks are the last game's
 		s.places[i].left, s.places[i].back = 0, 0
 	}
@@ -131,16 +133,54 @@ func (s *barrier) reset() {
 		appliedAhead: make(map[uint64]struct{}),
 		retained:     s.retained,
 		places:       s.places,
-		localSource:  s.world.Session().Participant,
 		delayTicks:   parameter.NetworkBarrierDelayTicks,
 		// A run's first tick is 1. A reset's settle re-based the tick counter ahead of this,
 		// and the epoch held the replaced run's count until here.
 		productionEpoch: 1,
 	}
+	s.readSessionLocked()
+	s.settling = s.settling[:0]
+	return ended
+}
+
+// copyOut and copyIn are the barrier's part of a replay copy (networkState).
+func (s *barrier) copyOut() (held barrierState, active bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.barrierState.clone(), s.barrierActive.Load()
+}
+
+func (s *barrier) copyIn(held barrierState, active bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.barrierState = held.clone()
+	s.barrierActive.Store(active)
+}
+
+// refresh re-reads who this instance is and the lead it stamps by, and says whether the
+// barrier owns what is crossed from here on.
+func (s *barrier) refresh(active bool) {
+	s.mu.Lock()
+	s.readSessionLocked()
+	s.mu.Unlock()
+	s.barrierActive.Store(active)
+}
+
+// readSessionLocked reads this instance's identity off the latched session, and the lead off
+// the resource, where there is one. Caller holds s.mu.
+func (s *barrier) readSessionLocked() {
+	s.localSource = s.world.Session().Participant
 	if r := s.world.Resources.Network; r != nil {
 		s.delayTicks = r.BarrierDelayTicks
 	}
-	s.settling = s.settling[:0]
+}
+
+// setDelay installs the lead own crossings are stamped by, and reports it in force already.
+func (s *barrier) setDelay(ticks uint64) (same bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	same, s.delayTicks = s.delayTicks == ticks, ticks
+	return same
 }
 
 // clone is c with storage of its own.
@@ -624,6 +664,57 @@ func (s *barrier) noteOwnRoster(frames []event.ScheduledWireFrame) {
 	}
 }
 
+// stampOwn encodes one own crossing into the open epoch and the schedule, at the apply tick
+// this instance's lead gives it.
+func (s *barrier) stampOwn(ev event.GameEvent) {
+	s.mu.Lock()
+	// Named before it is encoded, so this instance's own copy and every peer's
+	// carry one identity: a payload whose shared outcome needs a value no receiver
+	// can re-derive takes it from the artifact rather than from a stream position
+	// the two consume at different ticks. The sequence is given back if the encode
+	// fails: a number that is never dispatched would stall the applied prefix.
+	s.crossSeq++
+	event.StampCrossing(ev.Payload, s.localSource, s.crossSeq)
+	frame, encErr := event.NewWireFrame(ev)
+	if encErr != "" {
+		s.crossSeq--
+		s.encodeErr++
+		s.mu.Unlock()
+		event.ReleaseDeferredPayload(ev.Payload)
+		return
+	}
+	frame.Seq = s.crossSeq
+	applyTick := max(s.productionEpoch+s.delayTicks, s.lastApplyTick)
+	if applyTick == s.lastApplyTick && s.lastApplyCount >= parameter.NetworkScheduledPerTick {
+		applyTick++ // its share of that tick is stamped, and the commit would move it on
+	}
+	if applyTick != s.lastApplyTick {
+		s.lastApplyTick, s.lastApplyCount = applyTick, 0
+	}
+	s.lastApplyCount++
+	s.crossings = append(s.crossings, event.ScheduledWireFrame{Frame: frame, ApplyTick: applyTick})
+	// Counted, never capped. The cap is on what a peer can make this instance hold;
+	// this artifact is this instance's own and is in the epoch its peers are sent, so
+	// refusing it here would be a divergence rather than a defense.
+	s.scheduled = append(s.scheduled, barrierArtifact{
+		frame: frame, applyTick: applyTick, produced: s.productionEpoch, source: s.localSource, origin: ev.Origin,
+	})
+	s.scheduledBytes += frameBytes(frame)
+	if barrierBound(ev.Type) {
+		// A barrier-bound sequence is contained by tick, never by its source's
+		// fence. Close its position now so it cannot leave a permanent hole in the
+		// ordinary sequence prefix; its effect remains classified by ApplyTick on
+		// every instance.
+		s.closeAppliedCrossingLocked(frame.Seq)
+	} else {
+		// Retained for the projection a correction runs, at the agreed tick.
+		s.retainLocked(frame, s.productionEpoch, applyTick, ev.Origin)
+	}
+	s.mu.Unlock()
+	event.ReleaseDeferredPayload(ev.Payload)
+	s.statDeferred.Add(1)
+}
+
 // settles holds a defeat and drops a held one its undoing reaches first, reporting
 // whether it took the event; an undoing with nothing held crosses as it is.
 func (s *barrier) settles(ev event.GameEvent) bool {
@@ -646,6 +737,87 @@ func (s *barrier) settles(ev event.GameEvent) bool {
 	}
 	event.ReleaseDeferredPayload(ev.Payload)
 	return true
+}
+
+// settled takes each held defeat whose owner's crossings by the close of its tick have
+// applied by completedTick, and with the barrier gone every one.
+func (s *barrier) settled(completedTick uint64, active bool) (due []event.GameEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	held := s.settling[:0]
+	for _, d := range s.settling {
+		if d.settleAt == 0 {
+			d.settleAt = s.lastApplyTick
+		}
+		if active && d.settleAt > completedTick {
+			held = append(held, d)
+			continue
+		}
+		due = append(due, d.ev)
+	}
+	s.settling = held
+	return due
+}
+
+// closeEpoch freezes the open epoch under the producer lock, so concurrent crossings belong
+// wholly to one marker, and opens the next. After an install moved it past completedTick, a
+// sent epoch's frames would be discarded as duplicates, so they wait for the next unsent one;
+// a returning run's wait for its authority, last heard at tick heard, to close the tick its
+// place last changes at, or would be forgotten with what came before.
+func (s *barrier) closeEpoch(completedTick uint64, active bool, heard uint64) (batch event.WireBatch, closed bool) {
+	early := active && heard < s.placeAt && !s.isCoordinator()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.encodeErr != 0 {
+		s.statDrop.Add(s.encodeErr)
+		s.encodeErr = 0
+	}
+	if active && completedTick < s.productionEpoch {
+		return batch, false
+	}
+	epoch := s.productionEpoch
+	batch = event.WireBatch{Source: s.localSource, ProducedTick: epoch}
+	s.productionEpoch = max(epoch, completedTick+1)
+	if !early {
+		batch.Frames, s.crossings = s.crossings, nil
+		return batch, true
+	}
+	// The epoch each is to go out in, which says whether an authority returned it
+	for i := range s.suffix {
+		if rec := &s.suffix[i]; rec.produced == epoch {
+			rec.produced = s.productionEpoch
+		}
+	}
+	for i := range s.scheduled {
+		if a := &s.scheduled[i]; a.source == s.localSource && a.produced == epoch {
+			a.produced = s.productionEpoch
+		}
+	}
+	return batch, true
+}
+
+// markCommitted marks an own epoch's artifacts as its committed copy came back, reporting
+// whether that is the first, and whether this instance has closed the epoch at all.
+func (s *barrier) markCommitted(batch event.WireBatch) (fresh, made bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	made = batch.ProducedTick < s.productionEpoch
+	fresh = made && s.ownCommitted.admit(batch.ProducedTick, parameter.NetworkSequenceWindow)
+	committed := batch.ProducedTick + uint64(batch.Age)
+	for _, kept := range [][]barrierArtifact{s.scheduled, s.applied} {
+		for i := range kept {
+			if a := &kept[i]; fresh && a.source == batch.Source && a.produced == batch.ProducedTick {
+				a.committed = committed
+			}
+		}
+	}
+	for i := range s.suffix {
+		if rec := &s.suffix[i]; fresh && rec.produced == batch.ProducedTick {
+			rec.committed = committed
+		}
+	}
+	s.settleOwed += s.dropPassedLocked(batch.Source, s.passedLocked) // committed ahead of a departure since
+	return fresh, made
 }
 
 // ResendUncommitted puts this instance's own retained crossings that no authority

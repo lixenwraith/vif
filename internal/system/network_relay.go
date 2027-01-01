@@ -278,13 +278,20 @@ func (s *relayTree) LetGo(id uint32) {
 	s.leaveRelay(id)
 }
 
+// followNamed follows the relay the session layer names, where this instance follows none.
+func (s *relayTree) followNamed() {
+	if r := s.world.Resources.Network; r != nil && s.relay == 0 {
+		s.relay = r.Relay
+	}
+}
+
 // leaveRelay has the relay this instance follows, where it is id, be its way up no more.
 func (s *relayTree) leaveRelay(id uint32) {
 	if s.relay == id {
 		s.relay = 0
 	}
 	if r := s.world.Resources.Network; r != nil && r.Relay == id {
-		r.Relay = 0 // which refreshLink reads a relay of none back from
+		r.Relay = 0 // which followNamed reads a relay of none back from
 	}
 }
 
@@ -376,6 +383,11 @@ func (s *relayTree) relayRaw(kind link.MessageType, batch event.WireBatch) {
 		return
 	}
 	s.sendUp(kind, body, s.localTick()+1)
+}
+
+// sendEpoch sends this instance's own epoch, and notes the link it was offered on.
+func (s *relayTree) sendEpoch(p engine.NetworkPort, body []byte, epoch uint64) {
+	s.search.offers[epoch%uint64(len(s.search.offers))] = offer{epoch: epoch, on: s.sendOwn(p, network.MsgEvent, body, epoch)}
 }
 
 // sendUp carries one raw artifact of a tick's toward the authority on the link to it.
