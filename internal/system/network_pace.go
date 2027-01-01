@@ -228,6 +228,9 @@ func (s *playoutLead) leadOf(target uint64) uint64 {
 	return slices.Max(s.leadWindow[:min(s.leadCount, uint64(len(s.leadWindow)))])
 }
 
+// latest is how late the last window's latest epoch landed, less the step that answered it.
+func (s *pacer) latest() int64 { return s.paceLatest }
+
 // publishStaleness reports how far behind the newest peer tick this instance stands
 // (network.lag_ticks: on a paced guest, the margin its pacing holds) and whether it
 // is out of step (network.stale), pacing's own verdict off the window and band that

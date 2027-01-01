@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"os"
 	"slices"
@@ -489,6 +490,67 @@ func TestCursorDamageGoesThroughStrikeCursor(t *testing.T) {
 			if strings.Contains(string(body), push) {
 				t.Errorf("%s pushes %s itself rather than through strikeCursor", name, push[1:len(push)-1])
 			}
+		}
+	}
+}
+
+// TestANetworkPartIsReachedByItsMethodsAlone: a part of the network system, all it holds that
+// has a station of its own, answers for its state, so no other code of the package names a
+// field of one, its lock included. The replay copy alone takes that state, and whole.
+func TestANetworkPartIsReachedByItsMethodsAlone(t *testing.T) {
+	t.Parallel()
+	fset := token.NewFileSet()
+	var files []*ast.File
+	for _, n := range packageFiles(t, ".") {
+		f, err := parser.ParseFile(fset, n, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	// Its imports go unread, and every part is declared here
+	info := types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	pkg, _ := (&types.Config{Error: func(error) {}}).Check("system", fset, files, &info)
+
+	part := map[types.Object]string{} // a part's fields, to the part
+	home := map[string]string{}       // the types whose methods are a part's own, to the part
+	var hold func(name string, held *types.Var)
+	hold = func(name string, held *types.Var) {
+		home[held.Name()] = name
+		for f := range held.Type().Underlying().(*types.Struct).Fields() {
+			if f.Name() == "station" {
+				continue
+			}
+			if part[f] = name; f.Embedded() {
+				hold(name, f)
+			}
+		}
+	}
+	for f := range pkg.Scope().Lookup("NetworkSystem").Type().Underlying().(*types.Struct).Fields() {
+		if at, _, _ := types.LookupFieldOrMethod(f.Type(), false, pkg, "station"); at != nil {
+			hold(f.Name(), f)
+		}
+	}
+	if len(part) == 0 {
+		t.Fatal("the network system holds no part")
+	}
+
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			name := "a variable"
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				name = funcKey(fn)
+			}
+			recv, _, _ := strings.Cut(name, ".")
+			copies := name == "NetworkSystem.CopyState" || name == "NetworkSystem.RestoreState"
+			ast.Inspect(decl, func(n ast.Node) bool {
+				sel, _ := n.(*ast.SelectorExpr)
+				if s := info.Selections[sel]; s != nil && part[s.Obj()] != "" && part[s.Obj()] != home[recv] &&
+					!(copies && s.Obj().(*types.Var).Embedded()) {
+					t.Errorf("%s: %s names %s, which is %s's own: ask that by a method", fset.Position(sel.Pos()), name, sel.Sel.Name, part[s.Obj()])
+				}
+				return true
+			})
 		}
 	}
 }

@@ -309,7 +309,9 @@ Tests · Locks · Docs · Git and branches.
   mutation that only stops the build proves nothing (keep a name read:
   `false && x`), and one that deadlocks runs under `timeout`, whose 124 is the test
   holding. An overlay refuses a file under `GOMODCACHE`: a probe in a dependency
-  goes in a copy of its module, named by a `go.work` outside the tree.
+  goes in a copy of its module, named by a `go.work` outside the tree. A lint reads the
+  sources on disk, which no overlay changes: its breach goes in a copy of the package's
+  directory, and the built test (`go test -c`) runs there.
 - A test of what two goroutines do in some order passes one run in several while its
   rule is broken: run it `-count=200` before trusting it, and its mutations against
   the whole package. A check of an order among values a rule sets apart survives

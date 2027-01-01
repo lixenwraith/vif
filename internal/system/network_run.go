@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/lixenwraith/vif/internal/core"
+	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
@@ -165,6 +166,22 @@ func (s *runEdge) hearRun(h snapshot.CaptureHeader) (other, parted bool) {
 	return false, false
 }
 
+// hearClock puts back on the barrier, as the authority's own at the header's tick, a hold or
+// a rate that is news here: a hold where none stands, is scheduled or was run past, a rate
+// that is not played, nor crossed for since, nor scheduled by then. It reports a hold, which
+// is still to land (landLateHold).
+func (s *runEdge) hearClock(h snapshot.CaptureHeader, clock *engine.TimeControl) (hold bool) {
+	held, rated := s.barrier.clockScheduled(h.Tick)
+	hold = h.Held && !held && !clock.Held() && s.barrier.authorityLast() <= h.Tick
+	if h.Rate != clock.Scale() && !rated && s.rateAt <= h.Tick {
+		s.barrier.putBack(event.EventGameSpeed, &event.GameSpeedPayload{Num: h.Rate.Num, Den: h.Rate.Den}, h.Tick)
+	}
+	if hold {
+		s.barrier.putBack(event.EventGameHold, nil, h.Tick)
+	}
+	return hold
+}
+
 // noteRate has a rate that applied here stand until a header of its tick or a later one says
 // another.
 func (s *runEdge) noteRate(at uint64) { s.rateAt = max(s.rateAt, at) }
@@ -184,6 +201,9 @@ func (s *runEdge) noteAuthorityTick(produced uint64) {
 	}
 	s.authorityTick = max(s.authorityTick, produced)
 }
+
+// authorityClosed is the newest tick of this run the authority is known to have closed.
+func (s *runEdge) authorityClosed() uint64 { return s.authorityTick }
 
 // Horizon is the last tick a correction or an index may describe here: the apply window
 // past the newest the authority is known to have closed, or past this run's own clock,
