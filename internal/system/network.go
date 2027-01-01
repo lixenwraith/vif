@@ -25,8 +25,8 @@ type NetworkSystem struct {
 	toggle
 	station
 
-	// The parts, each with the state it owns. What is left below is the roster's changes,
-	// which reach into all of them, and the tick's.
+	// The parts, each with the state it owns, which its methods alone reach. What is left
+	// below is the roster's changes, which ask all of them, and the tick's.
 	barrier
 	relayTree
 	ownerSync
