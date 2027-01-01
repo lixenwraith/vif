@@ -889,6 +889,14 @@ gone, the dark flashes red about the beholder, and a key starts the game over at
 level 1. A light switched off finds nothing, and neither does one a wall stops,
 so a beholder is kept from by the way taken, round a corner, or in the dark.
 
+It sees a cursor its body has a clear straight way to, along a corridor or across
+the room, lit or not (`LineOfSight`). It stops where it first does, comes at the
+cursor at its pace and hums (`Drone`, the `hum` gold holds), heard from where it
+is: to its side, and louder the nearer, 18 dB between the view's corner and the
+cursor. Touching a cursor in the dark does nothing. The cursor out of its sight,
+the hum stops and it walks on to the goal its patrol had, drawing the next as
+before once that one's time is up.
+
 `tutorial` runs with combat off: no weapon or particle system runs, so Enter, Space
 and auto-fire do nothing, and the glyph spawner is off until free practice. Each
 lesson lays its heading in the small splash face, up to five lines that explain

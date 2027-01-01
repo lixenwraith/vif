@@ -1,6 +1,7 @@
 # The beholder: an eye a block wide under three stalked ones, over its teeth. It
-# walks the maze for no cursor, glancing about and blinking, and glows in the dark.
-# The light that falls on it is the scenario's to answer.
+# walks the maze glancing about and blinking, glows in the dark, and comes humming
+# at a cursor its way is clear to. The light that falls on it is the scenario's to
+# answer.
 initial = "Roam"
 
 [prototype]
@@ -83,3 +84,17 @@ accel = 24.0
 
 [states.Roam]
 on_update = [{ action = "Roam" }]
+transitions = [{ trigger = "Tick", guard = "LineOfSight", target = "Chase" }]
+
+# It stops where it first sees the cursor, so its walk across a corridor's mouth
+# does not carry it out of sight, and comes humming from where it is, louder the
+# nearer. Its patrol's goal is kept, to walk on to once the cursor is out of sight.
+[states.Chase]
+on_enter = [{ action = "ZeroVelocity" }]
+on_update = [
+    { action = "Home" },
+    { action = "Roam", payload = { keep = true } },
+    { action = "Drone", payload = { sound = "hum", slot = 2, level = 0.5 } },
+]
+on_exit = [{ action = "EmitEvent", event = "EventDroneRequest", payload = { sound = "hum", slot = 2 } }]
+transitions = [{ trigger = "Tick", guard = "Not", guard_args = { guard = { name = "LineOfSight" } }, target = "Roam" }]

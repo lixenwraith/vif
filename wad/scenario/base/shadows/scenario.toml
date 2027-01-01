@@ -1,4 +1,4 @@
-description = "Shadows: walk a dark maze to its goal by the light you carry, which burns energy and Enter switches, or by the sonar space, a right or a double click sends from the goal along the way. Each maze found is a level, and the light burns faster. From level 6 a beholder walks the maze: keep your light off it."
+description = "Shadows: walk a dark maze to its goal by the light you carry, which burns energy and Enter switches, or by the sonar space, a right or a double click sends from the goal along the way. Each maze found is a level, and the light burns faster. From level 6 a beholder walks the maze and comes humming at you on sight: keep your light off it."
 min_players = 1
 max_players = 1
 
@@ -17,7 +17,8 @@ max_players = 1
 # a wedge ahead of the walk.
 #
 # A beholder walks the later half of every ten levels from the goal, seen in the
-# dark. The light falling on it takes the cursor, and a key starts the game over.
+# dark, and comes humming at a cursor it sees. The light falling on it takes the
+# cursor, and a key starts the game over.
 
 [map]
 min_width = 55

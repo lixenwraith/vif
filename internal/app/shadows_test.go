@@ -20,8 +20,9 @@ import (
 // reaches the goal, the maze lights with the walk's trail, and a key lays the next
 // level's maze in the dark, where the light burns its energy down, goes out at
 // none and is lit again dim once some has come back. No beholder walks a level
-// before the sixth, whose own stands at the goal; the light falling on it takes the
-// cursor, and a key then starts the game over at level 1.
+// before the sixth, whose own stands at the goal and comes at a cursor its way is
+// clear to; the light falling on it takes the cursor, and a key then starts the
+// game over at level 1.
 func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	t.Parallel()
 	opts := resource.Options{Dir: soakRoot, Scenario: "shadows"}
@@ -194,6 +195,55 @@ func TestShadowsWalkedToItsGoalLightsTheMazeAndLaysTheNext(t *testing.T) {
 	})
 	if level != 6 || !sight.Dark || beholder == 0 {
 		t.Fatalf("level %d stands under sight %+v with %d beholders, want the sixth's dark maze and its one", level, sight, len(beholders))
+	}
+
+	// The light out and the cursor stood where the beholder's way to it is clear, it
+	// comes at the cursor; the cursor out of its sight again, it walks its patrol
+	start, chasing := at, w.Resources.Status.Ints.Get("behavior.beholder.state.Chase")
+	if sight.Dim != 1 {
+		enter()
+	}
+	apart := func() (cells int) {
+		w.RunSafe(func() {
+			pos, _ := w.Positions.GetPosition(beholders[0])
+			cursor, _ := w.LocalCursor()
+			cells = max(pos.X-cursor.X, cursor.X-pos.X, pos.Y-cursor.Y, cursor.Y-pos.Y)
+		})
+		return cells
+	}
+	stand := func(c vmath.Point) {
+		w.RunSafe(func() {
+			w.Positions.SetPosition(w.Resources.Player.Entity, component.PositionComponent{X: c.X, Y: c.Y})
+		})
+		a.Tick(2)
+	}
+	var seen vmath.Point
+	for i := 0; i < 200 && seen == (vmath.Point{}); i++ {
+		a.Tick(1)
+		w.RunSafe(func() {
+			pos, _ := w.Positions.GetPosition(beholders[0])
+			b, _ := w.Components.Behavior.GetComponent(beholders[0])
+			for _, d := range []vmath.Point{{X: 15}, {X: -15}, {Y: 9}, {Y: -9}} {
+				c := vmath.Point{X: pos.X + d.X, Y: pos.Y + d.Y}
+				if !w.Positions.IsBlocked(c, component.WallBlockCursor) &&
+					w.Positions.HasAreaLineOfSight(vmath.Point{X: pos.X, Y: pos.Y}, c, w.Resources.Behaviors[b.Program].Footprint, component.WallBlockKinetic) {
+					seen = c
+				}
+			}
+		})
+	}
+	if stand(seen); seen == (vmath.Point{}) || chasing.Load() != 1 {
+		t.Fatalf("the cursor stood at %v in the beholder's sight, %d chase: want a clear way found and the beholder on it", seen, chasing.Load())
+	}
+	far := apart()
+	if a.Tick(20); chasing.Load() != 1 || apart() > far-3 {
+		t.Fatalf("a second on %d chase, %d cells off from %d: want the beholder closing on the cursor", chasing.Load(), apart(), far)
+	}
+	if stand(start); chasing.Load() != 0 {
+		t.Fatalf("the cursor back at %v out of its sight, %d still chase", start, chasing.Load())
+	}
+	if enter(); sight.Dim == 1 {
+		t.Fatalf("lit again, the sight is %+v", sight)
 	}
 
 	// The light on the beholder, as the transient system tells it
