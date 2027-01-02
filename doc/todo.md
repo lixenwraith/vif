@@ -2080,8 +2080,9 @@ its late counts to a bound.
 
 The netcode is meant to plug into other projects, so what of it is not this game's moves
 under `pkg/network`, a package a layer, in the order and by the decisions of that
-document, and becomes a module of its own once a second program runs on it. Next: the
-session layer, `internal/network`.
+document, and becomes a module of its own once a second program runs on it. Next is its
+first push, played and deployed step by step: the session layer, `internal/network`, then
+the corrections and succession, `internal/converge`.
 
 ## Session membership
 

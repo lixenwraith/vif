@@ -2,103 +2,156 @@
 
 vif's netcode is meant for other programs too. What of it is not this game's moves
 under `pkg/network`, a package a layer, and the whole becomes a module of its own once
-it stands still. This document holds the layers, what a program gives each, the order,
-the decisions and the traps; a step brings it up to date as it lands. What the netcode
-does is in [Netcode design](netcode-design.md) and [Multiplayer](multi-player.md).
+it stands still. This document holds the layers, what stays, the steps with their play
+and deployment tests, the decisions and the traps; a step brings it up to date as it
+lands. What the netcode does is in [Netcode design](netcode-design.md) and
+[Multiplayer](multi-player.md).
 
 ## 1. The layers
 
-| Package | Answers | Comes from | Lines | State |
+| Package | Answers | Comes from | Lines | When |
 |---|---|---|---:|---|
-| `pkg/network` | how bytes travel: streams, frames, doors, discovery, probes, the feed | | 7,600 | there |
-| `pkg/network/session` | who is in: identity, offers, admission, passes, tickets, tunnels, terms, the succession chain | `internal/network` | 5,900 | tried |
-| `pkg/network/world` | what stands: a world as sections of keyed rows, its index, the question a world apart asks and the pages that answer | `internal/snapshot`: manifest, shards, sections, codec | 1,400 | tried |
-| `pkg/network/epoch` | what happened: the epoch and its envelope, the schedule with its windows and fences, the replay suffix, the lead, the pacing, the relay tree | `internal/system` `network_barrier.go`, `_relay`, `_pace`, `_run`; `internal/event`'s wire batch | 3,200 | tried |
-| `pkg/network/authority` | who is right: corrections, cadence, repairs, a relay's answers, succession | `internal/converge` | 6,900 | tried |
-| `pkg/network/room` | who may come back: places, keys, doors | membership's `roster`, `PlaceKeeper`, `doorDesk` | 1,300 | read only |
+| `pkg/network` | how bytes travel: streams, frames, doors, discovery, probes, the feed | there, less the site's calls | 7,400 | there |
+| `pkg/network/session` | who is in: identity, offers, admission, passes, tickets, tunnels, terms, the succession chain | `internal/network`, less the site's accounts | 5,800 | first push |
+| `pkg/network/authority` | who is right: corrections, cadence, a relay's answers, succession, the links a survivor dials | `internal/converge` | 7,000 | first push |
+| `pkg/network/epoch` | what happened: the epoch and its envelope, the schedule with its windows and fences, the replay suffix, the lead, the pacing, the relay tree | `internal/system` `network_barrier.go`, `_relay`, `_pace`, `_run`; `internal/event`'s wire batch | 3,200 | after it |
+| `pkg/network/room` | who may come back: places, keys, doors | membership's `roster`, `PlaceKeeper`, `doorDesk` | 1,300 | if a program asks |
 
-A package imports those above it alone. *Tried* is compiled in a trial with no import of
-`internal/`; `world` also gave vif's own captures the roots, questions and repairs that
-`internal/snapshot` gives them.
+A package imports those above it alone, and neither it nor its tests import `internal/`.
+
+The world stays in vif: `internal/snapshot` moves nothing. The capture and its header, the
+stores' rows, their index and its pages, the codec, the digest and the compared surface are
+the program's, and the corrections carry them unread. Of an index they need its root, what
+it asks of another and its answer to what it is asked. The hash tree over the rows knows
+nothing of the game either, and stays beside the rows it is built over. A second program
+brings an index of its own, or one of a single page, with which two worlds that differ are
+mended whole. The tree can become a package by itself the day one wants it, with no change
+to this layer.
+
+What else stays: which actor a crossing may name (`crossingRules`), a cursor's owner syncs
+(D-13), what an arrival or a departure does to the world, the held defeat; the corrector's
+staging and projection; the site's HTTP API; and the rest of membership: commands, what a
+player is told, seats, the lobby, how a run joins, leaves and watches.
 
 ## 2. What a program gives
 
-- `session`: the anchor a joiner reproduces the session by, which the layer carries and
-  never reads; the four session values an identity is held to; and a name, for what it
-  and the link spell `vif` in (refusals, the site's routes, the beacon, the schemes).
-- `world`: eleven calls over a capture whose body only the program reads: its sections
-  and what a header may say, a whole body and a delta written and read, sealed and
-  proved, an index, a repair, and what moved, near a cell or for the log.
-- `epoch`: fourteen calls: where the run stands, who this instance is, the places its
-  world holds; an artifact named, encoded, decoded, released and held to its sender; and
-  what is told back, placements settled, a new lead, a run to end and the log. Beside
-  them the kinds the layer acts on itself (arrival, departure, hold, rate, restart,
-  placement) and which others are barrier-bound.
-- `authority`: `converge.Instance`, 44 calls. The epoch layer answers thirteen, which a
-  program no longer does once both are in: `Arriving`, `Downstream`, `DrainOffTick`,
-  `Reaches`, `WayUp`, `LetGo`, `Horizon`, `Carries`, `Carry`, `CarriedOn`,
+- `session`: the anchor a joiner reproduces the session by, bytes the layer carries and
+  never reads; the build and the four session values an identity is held to; and, if it
+  has one, whom a dial asks for a session's other routes (`Config.Listed`).
+- `authority`: `converge.Instance`, 44 calls on the run. One of them is its worlds, thirteen
+  calls more: a body written whole or as a delta, read, sealed, proved and applied, what moved
+  near a cell, an index made, and an offer, a question and an answer written or read. And
+  six on an index: its root, its offer, the header it adopts, what it asks, answers and
+  repairs. Beside them a log, which `*vlog.Log` is as it stands, and the cells readings
+  go in.
+- `epoch`, later: fourteen calls and the kinds the layer acts on itself. It answers
+  thirteen of the 44, which a program then no longer does: `Arriving`, `Downstream`,
+  `DrainOffTick`, `Reaches`, `WayUp`, `LetGo`, `Horizon`, `Carries`, `Carry`, `CarriedOn`,
   `HearAuthority`, `CommitLate` and `Heard`.
-- All of them: a log, which `*vlog.Log` is as it stands, and the cells readings go in.
 
-What stays is the game's: which actor a crossing may name (`crossingRules`), a cursor's
-owner syncs (D-13), what an arrival or a departure does to the world, the held defeat;
-a capture's stores, streams, systems, status and FSM, with the digest and the compared
-surface; the corrector's staging and projection; and the rest of membership: commands,
-what a player is told, seats, the lobby, how a run joins, leaves and watches.
+## 3. The first push
 
-## 3. The steps
+### Step 1: the session protocol
 
-1. `session`, the nearest: it settles how constants, the name and the log are handled.
-2. `world`, with an example program beside it: a world of a few hundred lines that three
-   instances share over `MeshPort`. Each later step has it do one thing more.
-3. `authority`, its suite over the example's world.
-4. `epoch`, the one that can desynchronize a session.
-5. `room`, if a program wants it by then.
-6. The module, when a second program runs on the packages and a stretch of netcode work
-   has changed no exported name.
+Its commits:
 
-A step is a cut and then a move, each its own commit or PR. The cut frees the package of
-the game where it stands and is judged as any change. The move renames and changes
-nothing else, which comparing the declarations and the machine code of both sides shows.
-A step is done when vif's suites, the divergence harness, the lock order and the metric
-names read as before, a build from before it and one from after play one session
-together, and it was played over real links.
+1. The site's client leaves the netcode for `internal/siteapi`: `account.go` of
+   `internal/network`, and `RequestSession`, `SiteScenarios` and `ListedLinks` of
+   `pkg/network`, which then no longer imports `pkg/fetch`. A dial whose route does not
+   answer asks for others through `Config.Listed`.
+2. An offer's and a handoff record's anchor is bytes, which vif writes and reads. The
+   same bytes go on the wire.
+3. Of the 47 constants it reads, 42 leave `internal/parameter` for it: 24 nobody else
+   reads, unexported, and 18 that vif reads from it. Of what the game counts by too it has
+   its own, held equal as vif compiles: `MaxPlayers`, `NoPlayerSlot`, `SessionAwayWindow`,
+   `NetworkScheduledMax` and `FeedRecordTicks`.
+4. The move.
 
-## 4. Decisions
+### Step 2: corrections and succession
+
+Its commits:
+
+1. Captures, bodies and the index behind the calls of §2, in `internal/converge` where it
+   stands; vif's side of them in `internal/snapshot`.
+2. What is left of the game in it becomes small types of the layer's: the position, the
+   rate, the kind of a notice, the log, the cells, how a goroutine starts.
+3. Its constants, by step 1's three rules.
+4. Its suite, which drives a stub run already, over a small world of its own. What it
+   asserts of pages and rows is the index's, and goes to `internal/snapshot`.
+5. The move.
+
+### Play and deployment tests
+
+Each step is played and deployed before the next begins; the push ends when both are, and
+nothing of it is open.
+
+| After | Play | Deploy |
+|---|---|---|
+| step 1 | Join from the LAN list, by address, through a passphrase door and through a relay. Lose the link and come back; quit and come back. Watch as a spectator. Register, sign in and out; ask a site for a session | `make image image-check`; `update.sh --diff`, then `image router`. Through the site: a native join, a browser's, a spectator, and a player's own game listed and joined through its door |
+| step 2 | With `-authority migrate`: kill the host and play on under the next, twice. Join mid-run, and under a pause. Kill a relay under its guests. A guest on a poor link for ten minutes of storm, then on one too slow, until it is evicted | The same, then `fleet-test.sh stress 10 td 1` for an hour, its `/metrics` beside the last image's; a pod stopped under its players |
+
+No format changes, so a router, a pod and a client of either side of a step work together:
+deploy in any order, and go back by deploying the revision before.
+
+## 4. After it
+
+- `epoch` is the layer that can desynchronize a session in silence: an artifact applied in
+  another order, or a fence closed late, shows as nothing but a correction. It starts from
+  the deployed push, with journals recorded on it to replay, and a driver that runs the
+  old layer and the new side by side through random epochs, losses, relays, installs and
+  handoffs and compares all they hold at every step.
+- `room`, if a second program wants places and doors as vif has them.
+- The module, when a second program runs on the packages and a stretch of netcode work has
+  changed no exported name. Until then `vif` stays spelled where it is, in the signing
+  domain, the schemes and the beacon.
+
+## 5. How a step is done
+
+A step is its cuts, then a move, each a commit. A cut frees the package of the game where
+it stands and is judged as any change. The move changes import paths and package clauses
+alone, which comparing the machine code of both sides shows. A step is done when:
+
+- `go list -deps -test ./pkg/network/...` names nothing under `internal/`;
+- every function of the moved package, and of those that use it, compiles to the same code
+  across the move;
+- vif's suites, the divergence harness, the lock order, the metric names and what players
+  read are as before;
+- a build from before it and one from after play one session together, each hosting once;
+- it was played and deployed.
+
+## 6. Decisions
 
 - One module with packages, never a repository a layer: the layers change together.
 - `pkg/` first: while the API moves, one PR changes the library and the game, and the
   game's suites run it.
 - A small interface where a layer asks, no type parameters: they would spread to every
   method of the layer above for a body it never reads.
-- A step changes no format. One changed on purpose, as a header that carries its game's
-  identity (seed, scenario, corpus, map) unread would be, is a commit of its own with its
-  version raised.
-- A constant goes with its layer; one a flag or a setting changes becomes a field of the
-  layer's configuration; the sizes of arrays stay constants.
+- A step changes no format. One changed on purpose is a commit of its own with its version
+  raised.
+- No constant of the netcode is set by a flag or a setting but the policies already passed
+  in, so they stay constants.
+- vif imports `pkg/network/session` under the name `network`, as it imports the link as
+  `link`, so that a move changes no line that uses it.
 - The library takes no lock of the program's: each call says whether the world stands
   still while it is made.
 
-## 5. Traps
+## 7. Traps
 
+- `signable` drops the encoder's error, since plain data cannot fail to encode. A record
+  with a raw field can: it is then neither signed nor verified.
 - A capture is a struct copied as it is passed, and `ApplyShardSet` writes into the copy.
-  Behind an opaque body the copy shares it: a repair returns another, or a world held for
-  a later answer is edited.
-- `engine.StoreRow` has to be the index's own row. Converting a store's rows copies each
-  at every index, which `RowEncoder` exists to avoid.
-- The page and section hashes absorb `snapshot.Schema`, a constant: a parameter then.
+  Behind an opaque body the copy shares it: a repair returns another, or a world kept for a
+  later answer is edited.
+- The corrections change three fields of a header they hold: the term, the hold and the
+  start. Those hold over what the program's own header says when it is written again.
+- `make arch-check` does not see a test's imports.
 - The barrier does four things that are no schedule's: it holds a defeat (`settles`),
-  counts own placements as they are dropped, reads `crossingRules` (`ScheduleReplay`)
-  and names the bound kinds (`barrierBound`).
+  counts own placements as they are dropped, reads `crossingRules` (`ScheduleReplay`) and
+  names the bound kinds (`barrierBound`).
 - `NetworkResource` is the epoch layer's wiring (eleven fields) and the hooks membership
   hangs on the system: the first goes, the second stays.
-- A replay copies each part's state as a plain value (`barrierState` and the rest), so
-  the package hands it out and takes it back whole.
+- A replay copies each part's state as a plain value (`barrierState` and the rest), so the
+  epoch layer hands it out and takes it back whole.
 - `internal/system`'s suites credit a file to its system by name: one that leaves is read
   no more. The package then holds what `TestAPartIsReachedByItsMethodsAlone` does, and
   what the file crossed is declared where the system calls it.
-- `internal/converge`'s fixtures build the ECS's captures, which the example's world
-  replaces. The network system's tests drive a whole `World`: they stay, as tests of the
-  binding, and the epoch layer needs its own.
-- `tool/vif-router` stands on the link and the session layer: it is built and deployed
-  with the first step.
