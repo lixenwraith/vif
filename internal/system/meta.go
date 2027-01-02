@@ -14,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/help"
+	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -571,7 +572,7 @@ func (s *MetaSystem) handleMessageRequest(payload *event.MetaStatusMessagePayloa
 
 // handleAnnounce shows what the session's server told everyone in it.
 func (s *MetaSystem) handleAnnounce(text string) {
-	if text = link.PlainLine(text, parameter.SessionAnnounceMax); text != "" {
+	if text = link.PlainLine(text, network.AnnounceMax); text != "" {
 		s.ctx.SetStatusMessage(text, parameter.StatusAnnounce)
 	}
 }

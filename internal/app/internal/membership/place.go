@@ -113,7 +113,7 @@ func (d *proving) proofs(door, session string) (keys []network.Key, passes []*ne
 			}
 			return
 		}
-		if len(keys) == parameter.PlacesKept-1 {
+		if len(keys) == network.PlacesKept-1 {
 			return // beside the dial's fresh key, all a door takes (network.VerifyProofs)
 		}
 		keys = append(keys, p.Key)
@@ -373,7 +373,7 @@ func (k *PlaceKeeper) addLocked(p *place) {
 // and no dial proves giving way, this process's or none's. Caller holds mu.
 func (k *PlaceKeeper) trimLocked() {
 	if k.store == nil {
-		for i := 0; len(k.places) > parameter.PlacesKept && i < len(k.places); i++ {
+		for i := 0; len(k.places) > network.PlacesKept && i < len(k.places); i++ {
 			if !k.places[i].held {
 				k.places = slices.Delete(k.places, i, i+1)
 				i--
@@ -382,7 +382,7 @@ func (k *PlaceKeeper) trimLocked() {
 		return
 	}
 	names, err := k.store.Names()
-	excess := len(names) - parameter.PlacesKept
+	excess := len(names) - network.PlacesKept
 	for _, name := range names {
 		if err != nil || excess <= 0 {
 			return

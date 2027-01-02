@@ -84,7 +84,7 @@ func TestAnEchoIsReadAgainstTheProbeItAnswers(t *testing.T) {
 
 // TestOnlyAProbeThatStopsComingBackIsLost: an echo slower than the probe interval
 // is a slow link, not a lost probe; a link that answers nothing for
-// NetworkProbeLostAfter is.
+// ProbeLostAfter is.
 func TestOnlyAProbeThatStopsComingBackIsLost(t *testing.T) {
 	m := newLinkMeter(testConfig().ProbeInterval, testConfig().ProbeLostAfter)
 	now := time.Unix(0, 0)
@@ -102,7 +102,7 @@ func TestOnlyAProbeThatStopsComingBackIsLost(t *testing.T) {
 		m.nextProbe(now)
 	}
 	if got := m.link.Metrics().Loss; got == 0 {
-		t.Fatal("a link silent past NetworkProbeLostAfter counted no loss")
+		t.Fatal("a link silent past ProbeLostAfter counted no loss")
 	}
 }
 

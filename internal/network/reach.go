@@ -12,8 +12,6 @@ import (
 	"time"
 
 	link "github.com/lixenwraith/vif/pkg/network"
-
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // ChainEntry is one participant, where it listens for peer links and joins, and
@@ -95,7 +93,7 @@ func (c SuccessionChain) Without(id link.PeerID) SuccessionChain {
 // Valid reports a chain a session can hold: no more participants than it has identities,
 // each named once and reached at an address, a door or both.
 func (c SuccessionChain) Valid() bool {
-	if len(c) > parameter.MaxPlayers+1 {
+	if len(c) > MaxPlayers+1 {
 		return false
 	}
 	for i, e := range c {

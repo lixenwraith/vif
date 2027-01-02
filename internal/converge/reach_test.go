@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -240,7 +239,7 @@ func TestAPeerPortBudgetsAnAddress(t *testing.T) {
 		t.Fatalf("a gate bound to no run charged an address (%v) or admitted its dial", err)
 	}
 	gate.Bind(session(t, 2, nil)[1].r)
-	for i := range parameter.NetworkAdmitBurst {
+	for i := range network.AdmitBurst {
 		if err := gate.Charge(from); err != nil {
 			t.Fatalf("dial %d of an address was refused: %v", i+1, err)
 		}

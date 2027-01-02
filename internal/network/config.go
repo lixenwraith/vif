@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth"
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -88,16 +87,16 @@ func SessionRole(authoring bool, behind int) link.Role {
 }
 
 // DefaultConfig is the session's defaults: the link's, the conventional port, the
-// timing parameter sets and the kinds a session exchanges.
+// layer's timing and the kinds a session exchanges.
 func DefaultConfig() *Config {
 	cfg := &Config{Config: *link.DefaultConfig()}
 	cfg.Address = ":7777"
-	cfg.ReadTimeout = parameter.NetworkLinkDeadAfter
-	cfg.ProbeInterval = parameter.NetworkProbeInterval
-	cfg.ProbeLostAfter = parameter.NetworkProbeLostAfter
-	cfg.WriteLinger = parameter.NetworkWriteLinger
-	cfg.StreamLevel = parameter.NetworkStreamLevel
-	cfg.TickInterval = parameter.GameUpdateInterval
+	cfg.ReadTimeout = LinkDeadAfter
+	cfg.ProbeInterval = ProbeInterval
+	cfg.ProbeLostAfter = ProbeLostAfter
+	cfg.WriteLinger = writeLinger
+	cfg.StreamLevel = streamLevel
+	cfg.TickInterval = meshTick
 	cfg.Kinds = kinds
 	return cfg
 }
@@ -114,14 +113,14 @@ func DebugConfig(role link.Role, addr string) *Config {
 // timing and budget; the run adds what it announces and its host's hooks.
 func DiscoveryConfig() link.DiscoveryConfig {
 	return link.DiscoveryConfig{
-		Port:            parameter.NetworkLanPort,
-		Interval:        parameter.NetworkLanInterval,
-		Expiry:          parameter.NetworkLanExpiry,
-		Rows:            parameter.NetworkLanRows,
-		RowsPerSource:   parameter.NetworkLanRowsPerSource,
-		ProbeWindow:     parameter.NetworkLanProbeWindow,
-		ProbesPerSource: parameter.NetworkLanProbesPerSource,
-		Probes:          parameter.NetworkLanProbes,
+		Port:            lanPort,
+		Interval:        lanInterval,
+		Expiry:          lanExpiry,
+		Rows:            lanRows,
+		RowsPerSource:   lanRowsPerSource,
+		ProbeWindow:     lanProbeWindow,
+		ProbesPerSource: lanProbesPerSource,
+		Probes:          lanProbes,
 	}
 }
 

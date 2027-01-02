@@ -593,8 +593,8 @@ func TestTheRoutersCeilingChargesARoutedGamesDials(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if beside := whole.used.Load() - doorCost - carryKinds[carryPlayer].browser; beside < parameter.NetworkTunnelStreamWindow {
-		t.Fatalf("a player's stream on a door is charged %d bytes, and holds up to %d", beside, parameter.NetworkTunnelStreamWindow)
+	if beside := whole.used.Load() - doorCost - carryKinds[carryPlayer].browser; beside < network.TunnelStreamWindow {
+		t.Fatalf("a player's stream on a door is charged %d bytes, and holds up to %d", beside, network.TunnelStreamWindow)
 	}
 	if err := join(addr, ans.ID); !errors.Is(err, &network.Refusal{Code: network.RefusalFull}) || !strings.Contains(err.Error(), carryFull) {
 		t.Fatalf("a player past the ceiling dialing a routed game: %v; want the router's own refusal", err)

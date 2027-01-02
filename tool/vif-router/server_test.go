@@ -22,7 +22,6 @@ import (
 
 	"github.com/lixenwraith/auth/token"
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/siteapi"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
@@ -352,7 +351,7 @@ func TestACreatesAttemptsAreCountedPerAddress(t *testing.T) {
 		return response
 	}
 	named, unnamed := server("X-Real-IP"), server("")
-	for i := range parameter.NetworkAdmitBurst {
+	for i := range network.AdmitBurst {
 		if got := create(named, "192.0.2.1"); got.Code != http.StatusServiceUnavailable {
 			t.Fatalf("attempt %d answered %d, want the full fleet's", i+1, got.Code)
 		}
@@ -376,7 +375,7 @@ func TestACreatesAttemptsAreCountedPerAddress(t *testing.T) {
 	if other := create(named, "192.0.2.2"); other.Code != http.StatusServiceUnavailable {
 		t.Fatalf("another address's first attempt answered %d", other.Code)
 	}
-	for range parameter.NetworkAdmitBurst + 1 {
+	for range network.AdmitBurst + 1 {
 		if got := create(unnamed, "192.0.2.1"); got.Code != http.StatusServiceUnavailable {
 			t.Fatalf("an attempt where no client address is named answered %d", got.Code)
 		}

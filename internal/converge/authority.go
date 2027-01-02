@@ -66,11 +66,11 @@ type Authority struct {
 	roster []network.RosterEntry
 	anchor json.RawMessage
 
-	// chain is the succession candidate list: every participant that declared a
-	// port, in join order, adopted whole from an offer, a handoff or MsgPeerList.
-	// See internal/network/reach.go. chainDue has drive publish it, its holder having
-	// changed it or a guest maybe having dropped what the holder kept; chainAway is who on
-	// it the holder last read as away, touched only by the correction loop (driveReturns).
+	// chain is the succession candidate list (network.SuccessionChain): every participant
+	// that declared a port, in join order, adopted whole from an offer, a handoff or
+	// MsgPeerList. chainDue has drive publish it, its holder having changed it or a guest
+	// maybe having dropped what the holder kept; chainAway is who on it the holder last
+	// read as away, touched only by the correction loop (driveReturns).
 	chain     network.SuccessionChain
 	chainDue  bool
 	chainAway []link.PeerID
@@ -551,8 +551,8 @@ func (u *Authority) watchStall(breached bool) {
 	if stands {
 		breached, silent = true, now.at.Sub(w.at)
 	}
-	answered := time.Duration(now.answers-w.answers) * parameter.NetworkProbeInterval
-	if !breached || silent < window || answered < parameter.NetworkProbeLostAfter || !u.inst.DropParticipant(on) {
+	answered := time.Duration(now.answers-w.answers) * network.ProbeInterval
+	if !breached || silent < window || answered < network.ProbeLostAfter || !u.inst.DropParticipant(on) {
 		return
 	}
 	u.stall = stallWatch{}
@@ -576,7 +576,7 @@ func (u *Authority) standing(at stallWatch, held bool) (window time.Duration, st
 	u.stood = stands
 	switch {
 	case !stands:
-		return parameter.NetworkLinkDeadAfter, false
+		return network.LinkDeadAfter, false
 	case at.on != uint32(at.holder):
 		return parameter.NetworkFollowWindow, true
 	}

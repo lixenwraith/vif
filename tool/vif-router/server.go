@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -137,7 +136,7 @@ func newAPIServer(allocator sessionAllocator, logger *slog.Logger, logStreamURL 
 	held *holds, joins *network.AdmissionLimiter) *apiServer {
 	server := &apiServer{cfg: cfg, allocator: allocator, log: logger, mux: http.NewServeMux(),
 		clientHeader: cfg.ClientAddressHeader, held: held,
-		attempts: network.NewSiteLimiter(parameter.NetworkAdmitWindow, parameter.NetworkAdmitBurst, keysMin)}
+		attempts: network.NewSiteLimiter(network.AdmitWindow, network.AdmitBurst, keysMin)}
 	server.logs.from = make(map[string]int)
 	if logStreamURL != nil {
 		server.logProxy = newLogStreamProxy(logStreamURL, logger)

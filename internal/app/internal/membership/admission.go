@@ -281,7 +281,7 @@ func (s *staleLink) Unwrap() error { return s.Refusal }
 var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this player's place is in use by another of their runs"}
 
 // settleStaleLink is the refusal a dial a place still linked refused is given. A link
-// that stopped (NetworkProbeLostAfter, so jitter closes none) is one its player left,
+// that stopped (network.ProbeLostAfter, so jitter closes none) is one its player left,
 // closed so its departure crosses and the retry takes the place back; one that answers
 // refuses the dial as in use; a place held through a relay waits for that relay, while it
 // stands, to see its link go (leftBehindLocked).
@@ -291,7 +291,7 @@ func (m *Membership) settleStaleLink(err error, port link.Port) error {
 	if !ok || !errors.As(err, &s) {
 		return err
 	}
-	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= parameter.NetworkProbeLostAfter { // [wall] a link's
+	if heard, linked := p.Heard(uint32(s.id)); linked && time.Since(heard) <= network.ProbeLostAfter { // [wall] a link's
 		return errPlaceInUse
 	}
 	if p.Disconnect(uint32(s.id)) {
@@ -584,7 +584,7 @@ func logSessionError(log *vlog.Log) func(error) {
 // budgetTally reports a dial past its address's budget whose refusal this window has
 // written already, and counts it: the window's end logs how many it turned away.
 func budgetTally(log *vlog.Log) func(error) bool {
-	spent := link.NewTally(parameter.NetworkAdmitWindow, parameter.NetworkAdmitTracked)
+	spent := link.NewTally(network.AdmitWindow, network.AdmitTracked)
 	return func(err error) bool {
 		var refused *network.Refusal
 		if !errors.As(err, &refused) || refused.Code != network.RefusalBudget {

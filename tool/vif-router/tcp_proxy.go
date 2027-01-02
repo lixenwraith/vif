@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -120,7 +119,7 @@ var carryKinds = [...]struct {
 	frontDoor, browser, door int64
 	full                     *network.Refusal
 }{
-	carryPlayer:    {28 << 10, 44 << 10, parameter.NetworkTunnelStreamWindow, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
+	carryPlayer:    {28 << 10, 44 << 10, network.TunnelStreamWindow, &network.Refusal{Code: network.RefusalFull, Reason: carryFull}},
 	carrySpectator: {16 << 10, 24 << 10, 0, &network.Refusal{Code: network.RefusalAudience, Reason: carryFull}},
 }
 
@@ -294,8 +293,8 @@ type tcpRouter struct {
 }
 
 func newTCPRouter(sessions sessionAllocator, held *holds, joins *network.AdmissionLimiter, logger *slog.Logger) *tcpRouter {
-	return &tcpRouter{sessions: sessions, holds: held, admit: joins, opens: parameter.NetworkTunnelOpenTimeout,
-		log: logger, turned: link.NewTally(parameter.NetworkAdmitWindow, parameter.NetworkAdmitTracked),
+	return &tcpRouter{sessions: sessions, holds: held, admit: joins, opens: network.TunnelOpenTimeout,
+		log: logger, turned: link.NewTally(network.AdmitWindow, network.AdmitTracked),
 		game: gamePort, placing: make(chan struct{}, routePlacing)}
 }
 

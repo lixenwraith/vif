@@ -688,7 +688,7 @@ func TestAWatchedSessionIsChargedToTheRoutersCeiling(t *testing.T) {
 			if door {
 				addr, _ = watchingRoutes(t, watched, func(r *tcpRouter) { r.ceiling = whole })
 				id, _, away = hostRouted(t, addr, pod, 8)
-				cost, files = cost+parameter.NetworkTunnelStreamWindow, 2 // the spectator's and the door's
+				cost, files = cost+network.TunnelStreamWindow, 2 // the spectator's and the door's
 			} else {
 				id = routedID
 				addr = startFrontDoor(t, &fakeSessionAllocator{podIP: "127.0.0.1"}, newHolds(1), network.NewAdmissionLimiter(),

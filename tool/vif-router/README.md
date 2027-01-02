@@ -502,7 +502,7 @@ life for a first guest, so it holds one of the fleet's places with nobody in it
 relay's door, for good (`TunnelHub.Drop`; `./deploy/game.sh drop <session-id> ['<text>']`),
 a private one by its name. The game's host is told the text, `This game was closed
 by the site` when none is given and nothing when it is empty, and says it to
-everyone in its game as it says an announcement, the door kept `NetworkTunnelDropGrace`
+everyone in its game as it says an announcement, the door kept `tunnelDropGrace`
 (1 s) for that; the control connection then closes, every stream with it, and its
 guests play on alone. The row leaves the list at once, with no host away, and the name is kept for the away window only to
 refuse its run's return for good (`ErrDoorDropped`, a `RefusalDropped`), where a

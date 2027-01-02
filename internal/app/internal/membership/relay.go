@@ -653,7 +653,7 @@ type relayNonce struct {
 
 // relayNonceLife is how long a challenge waits for its proofs: a dial's connect and
 // its ready period.
-const relayNonceLife = parameter.NetworkJoinConnectTimeout + parameter.NetworkJoinPressWindow
+const relayNonceLife = network.JoinConnectTimeout + network.JoinPressWindow
 
 // relayNoncesKept is a link's share of the challenges outstanding, each held from a
 // door's question to its dial's seat: what one door holds at once, in a handshake or

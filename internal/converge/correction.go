@@ -618,7 +618,7 @@ func bulkHeld(port link.Port, id uint32) bool {
 	m := meter.LinkMetric(id)
 	limit := float64(parameter.SnapshotBulkQueueBytes)
 	if m.Ready {
-		window := m.MinRTT + parameter.NetworkProbeInterval + parameter.SnapshotBulkQueue
+		window := m.MinRTT + network.ProbeInterval + parameter.SnapshotBulkQueue
 		limit = max(limit, m.Throughput*window.Seconds())
 	}
 	return float64(m.Backlog) > limit

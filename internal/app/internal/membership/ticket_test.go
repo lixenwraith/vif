@@ -186,8 +186,8 @@ func TestATicketedDoorGoesByItsSessionsNameNow(t *testing.T) {
 
 // phraseGated has m's session take a passphrase, whose verifier its offers carry.
 func phraseGated(m *Membership) {
-	m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: parameter.DoorArgonTime,
-		Memory: parameter.DoorArgonMemory, Threads: parameter.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
+	m.sessionOffer.Gated, m.sessionOffer.Door = true, &network.DoorVerifier{Salt: make([]byte, 16), Time: network.DoorArgonTime,
+		Memory: network.DoorArgonMemory, Threads: network.DoorArgonThreads, StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)}
 }
 
 // TestATicketedSessionSeatsNoRelayedNewcomerWithoutAPass: where the doors take the
@@ -605,7 +605,7 @@ func TestADialerPastItsBudgetWritesOneLineAndOneCount(t *testing.T) {
 			report(&network.Refusal{Code: network.RefusalBudget, Reason: "this account has joined too often"})
 			report(spent(nil))
 		}
-		time.Sleep(parameter.NetworkAdmitWindow)
+		time.Sleep(network.AdmitWindow)
 		synctest.Wait()
 	})
 	vlog.Shutdown(time.Second)

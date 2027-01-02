@@ -32,7 +32,6 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 
 	"github.com/lixenwraith/auth"
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 func testOffer() SessionOffer {
@@ -68,7 +67,7 @@ func TestSilentPeerBecomesDisconnectNotification(t *testing.T) {
 // TestProbesKeepAQuietLinkAlive: a lobby and then a session carry nothing but
 // probes for longer than the read timeout, and neither end calls the other lost.
 func TestProbesKeepAQuietLinkAlive(t *testing.T) {
-	quiet := 5 * parameter.NetworkProbeInterval
+	quiet := 5 * ProbeInterval
 	offer := testOffer()
 	hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
 	hostCfg.ParticipantID = offer.Host
@@ -679,7 +678,7 @@ func TestAPressAfterTheReadyPeriodLeavesNothingHeld(t *testing.T) {
 	if err := late.Prepared(); err != nil {
 		t.Fatal(err)
 	}
-	late.prepared = time.Now().Add(-parameter.NetworkJoinPressWindow)
+	late.prepared = time.Now().Add(-JoinPressWindow)
 	if _, err := late.Seat(); !errors.Is(err, ErrPressLapsed) || assigned.Load() != 0 {
 		t.Fatalf("a press this end saw lapse: %v, %d assigned", err, assigned.Load())
 	}
@@ -1111,7 +1110,7 @@ func TestAnInProcessStreamSpendsNoBudget(t *testing.T) {
 	near, far := link.Pipe()
 	defer near.Close()
 	defer far.Close()
-	for i := range parameter.NetworkAdmitBurst + 1 {
+	for i := range AdmitBurst + 1 {
 		if err := l.Admit(near.RemoteAddr()); err != nil {
 			t.Fatalf("in-process admission %d was refused: %v", i+1, err)
 		}
@@ -1119,12 +1118,12 @@ func TestAnInProcessStreamSpendsNoBudget(t *testing.T) {
 }
 
 // TestADoorsFullTableRefusesANewHost: one session's limiter keeps its rows, so with
-// NetworkAdmitTracked hosts inside one window the next is refused in a dialer's
+// AdmitTracked hosts inside one window the next is refused in a dialer's
 // words, where a site's limiter would end its oldest row for it.
 func TestADoorsFullTableRefusesANewHost(t *testing.T) {
 	t.Parallel()
-	door, site := NewAdmissionLimiter(), NewSiteLimiter(time.Minute, 1, parameter.NetworkAdmitTracked)
-	for i := range parameter.NetworkAdmitTracked {
+	door, site := NewAdmissionLimiter(), NewSiteLimiter(time.Minute, 1, AdmitTracked)
+	for i := range AdmitTracked {
 		from := &net.TCPAddr{IP: net.IPv4(10, 1, byte(i>>8), byte(i)), Port: 1}
 		if door.Admit(from) != nil || site.Admit(from) != nil {
 			t.Fatalf("host %d was refused", i+1)
@@ -1147,7 +1146,7 @@ func TestAParticipantIsACursorNotARosterEntry(t *testing.T) {
 	t.Parallel()
 
 	served := SessionOffer{Roster: []RosterEntry{
-		{ID: 1, Slot: parameter.NoPlayerSlot},
+		{ID: 1, Slot: NoSlot},
 		{ID: 2, Slot: 0},
 	}}
 	if got := served.ParticipantCount(); got != 1 {
@@ -1238,11 +1237,12 @@ func writeIssued(t *testing.T, certFile, caFile string) {
 	}
 }
 
-// TestAPortsShareOutlastsTheLongestStall: four frames of each of the shortest ticks, for
-// twice the time a silent link is given, are within a participant's share of its port's
-// queue, so a run that stood still and lost no link closes none as it goes on.
+// TestAPortsShareOutlastsTheLongestStall: four frames of each of the shortest ticks a
+// session runs at, 10 ms, for twice the time a silent link is given, are within a
+// participant's share of its port's queue, so a run that stood still and lost no link
+// closes none as it goes on.
 func TestAPortsShareOutlastsTheLongestStall(t *testing.T) {
-	left := 4 * int(2*parameter.NetworkLinkDeadAfter/parameter.TickIntervalMin)
+	left := 4 * int(2*LinkDeadAfter/(10*time.Millisecond))
 	if share := DefaultConfig().RecvQueueSize; share < left {
 		t.Fatalf("a participant's share is %d frames, want at least the %d one may leave", share, left)
 	}
@@ -1764,10 +1764,10 @@ func TestARedialProvesWithTheKeysItsJoinDerived(t *testing.T) {
 // memory, is refused by the dial before the KDF runs.
 func TestADialRefusesADoorsCostPastTwiceItsFloor(t *testing.T) {
 	for why, cost := range map[string][2]uint32{
-		"seven passes": {2*parameter.DoorArgonTime + 1, parameter.DoorArgonMemory},
-		"129 MiB":      {parameter.DoorArgonTime, 2*parameter.DoorArgonMemory + 1024},
+		"seven passes": {2*DoorArgonTime + 1, DoorArgonMemory},
+		"129 MiB":      {DoorArgonTime, 2*DoorArgonMemory + 1024},
 	} {
-		door, err := OpenDoor(&DoorVerifier{Salt: make([]byte, 16), Time: cost[0], Memory: cost[1], Threads: parameter.DoorArgonThreads,
+		door, err := OpenDoor(&DoorVerifier{Salt: make([]byte, 16), Time: cost[0], Memory: cost[1], Threads: DoorArgonThreads,
 			StoredKey: make([]byte, 32), ServerKey: make([]byte, 32)})
 		if err != nil {
 			t.Fatal(err)
@@ -2166,7 +2166,7 @@ func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale, early := parameter.TicketLifetime+parameter.AuthClockLeeway+time.Minute, parameter.AuthClockLeeway+time.Minute
+	stale, early := ticketLifetime+authClockLeeway+time.Minute, authClockLeeway+time.Minute
 	for why, shown := range map[string]*Signed{"spent": good, "under another key": order(NewKey(), gate.Session),
 		"another session's": order(router, "0123012301230123"), "a ticket": ticket,
 		"past its window": orderAt(router, gate.Session, now.Add(-stale)), "from the future": orderAt(router, gate.Session, now.Add(early))} {

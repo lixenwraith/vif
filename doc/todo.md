@@ -1841,7 +1841,7 @@ that leaves:
   refused as not started (`ErrUnstarted`), for a person to retry; held at the door
   and fed from the first tick, a spectator would see the start.
 - **Spectators behind one address.** A watch dial is one of an address's twenty a
-  minute at a host's door (`NetworkAdmitBurst`), and the router adds
+  minute at a host's door (`AdmitBurst`), and the router adds
   `-spectators-per-address` (4): a
   classroom behind one NAT shares both. A viewer shows no sign-in, so no account's
   budget applies. Options: a wider budget for a dial that only watches, or an

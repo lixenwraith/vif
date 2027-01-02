@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/auth/signed"
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -137,15 +136,15 @@ func TestAPassAdmitsItsKeyUntilItExpires(t *testing.T) {
 		t.Error("a pass renews past half its life")
 	}
 	capped, _ := SignPass(authority, body, now, 0)
-	if c, err := VerifyPass(capped, terms, now); err != nil || time.Duration(c.Expires-c.Issued)*time.Second != parameter.PassLifetime {
+	if c, err := VerifyPass(capped, terms, now); err != nil || time.Duration(c.Expires-c.Issued)*time.Second != passLifetime {
 		t.Errorf("a life of zero is the cap: %v %v", c.Expires-c.Issued, err)
 	}
 	tampered := *pass
 	tampered.Body = []byte(strings.Replace(string(pass.Body), `"acct:7"`, `"acct:8"`, 1))
 	asTicket := *pass
 	for name, err := range map[string]error{
-		"expired":            second(VerifyPass(pass, terms, now.Add(time.Hour+parameter.AuthClockLeeway+time.Second))),
-		"from the future":    second(VerifyPass(pass, terms, now.Add(-parameter.AuthClockLeeway-time.Second))),
+		"expired":            second(VerifyPass(pass, terms, now.Add(time.Hour+authClockLeeway+time.Second))),
+		"from the future":    second(VerifyPass(pass, terms, now.Add(-authClockLeeway-time.Second))),
 		"an unknown term":    second(VerifyPass(pass, func(AuthorityTerm) []byte { return nil }, now)),
 		"another authority":  second(VerifyPass(pass, func(AuthorityTerm) []byte { return other.Public() }, now)),
 		"a tampered body":    second(VerifyPass(&tampered, terms, now)),
@@ -166,7 +165,7 @@ func TestAPassAdmitsItsKeyUntilItExpires(t *testing.T) {
 }
 
 // TestATicketAdmitsItsSubjectOnceWithinItsMinute: a ticket verifies under the
-// router's key for TicketLifetime and its id is spent once; a door remembers at
+// router's key for ticketLifetime and its id is spent once; a door remembers at
 // most its bound of spent ids and refuses a fresh one past it.
 func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	router, participant := NewKey(), NewKey()
@@ -176,12 +175,12 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := VerifyTicket(ticket, now.Add(parameter.TicketLifetime), router.Public())
+	got, err := VerifyTicket(ticket, now.Add(ticketLifetime), router.Public())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Subject != "addr:192.0.2.1" || got.ID == "" || !bytes.Equal(got.Key, participant.Public()) ||
-		time.Duration(got.Expires-got.Issued)*time.Second != parameter.TicketLifetime {
+		time.Duration(got.Expires-got.Issued)*time.Second != ticketLifetime {
 		t.Errorf("the ticket read back is %+v", got)
 	}
 	again, _ := SignTicket(router, body, now)
@@ -204,7 +203,7 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 	if spent.Spend(fb, now) {
 		t.Error("a door past its bound spends more")
 	}
-	last, late := now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway), SpentTickets{}
+	last, late := now.Add(ticketLifetime+authClockLeeway), SpentTickets{}
 	if a, err := VerifyTicket(again, last, router.Public()); err != nil || !late.Spend(a, last) || late.Spend(a, last) || spent.Spend(got, last) {
 		t.Errorf("in the last second a ticket verifies (%v) it is not spent once", err)
 	}
@@ -214,7 +213,7 @@ func TestATicketAdmitsItsSubjectOnceWithinItsMinute(t *testing.T) {
 		t.Error("expired ids are not swept, or a ticket that ended was spent")
 	}
 	for name, err := range map[string]error{
-		"expired":         second(VerifyTicket(ticket, now.Add(parameter.TicketLifetime+parameter.AuthClockLeeway+time.Second), router.Public())),
+		"expired":         second(VerifyTicket(ticket, now.Add(ticketLifetime+authClockLeeway+time.Second), router.Public())),
 		"another key":     second(VerifyTicket(ticket, now, participant.Public())),
 		"shown as a pass": second(VerifyPass(ticket, func(AuthorityTerm) []byte { return router.Public() }, now)),
 	} {
@@ -293,7 +292,7 @@ func TestATicketGateAdmitsAProvedKeyToItsSessionOnce(t *testing.T) {
 	if body, err := routed.Admit(atDoor, proved, AdmitPlay); err != nil || body.Door != door {
 		t.Fatalf("a ticket for the name a door holds was answered %+v, %v", body, err)
 	}
-	stale, err := SignTicket(previous, own, time.Now().Add(-parameter.TicketLifetime-parameter.AuthClockLeeway-time.Second))
+	stale, err := SignTicket(previous, own, time.Now().Add(-ticketLifetime-authClockLeeway-time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +329,7 @@ func TestATicketsLeavesAreTheRoutersWord(t *testing.T) {
 		}
 	}
 	longest := TicketBody{Session: strings.Repeat("n", MaxSessionName), Kind: AdmitCreate, Subject: strings.Repeat("s", maxSubject),
-		Name: strings.Repeat("n", parameter.ParticipantNameMax), Key: participant.Public(), Leaves: slices.Repeat([][]byte{leaf}, MaxLeaves)}
+		Name: strings.Repeat("n", 32), Key: participant.Public(), Leaves: slices.Repeat([][]byte{leaf}, MaxLeaves)}
 	if err := second(SignTicket(router, longest, time.Now())); err != nil {
 		t.Errorf("a ticket of every field at its longest is not signed: %v", err)
 	}
@@ -384,24 +383,24 @@ func TestATokenOpensWithinItsBoundAndItsKindsLifeAlone(t *testing.T) {
 	later := seal("ticket", struct {
 		TicketBody
 		Admin bool `json:"admin"`
-	}{body(parameter.TicketLifetime, ""), true})
+	}{body(ticketLifetime, ""), true})
 	pass := func(life time.Duration) *Signed {
 		return seal("pass", PassBody{Authority: key.Public(), Key: participant.Public(), Kind: AdmitPlay, Term: FirstTerm,
 			Issued: now.Unix(), Expires: now.Add(life).Unix()})
 	}
-	if _, err := VerifyTicket(ticket(parameter.TicketLifetime, ""), now, key.Public()); err != nil {
+	if _, err := VerifyTicket(ticket(ticketLifetime, ""), now, key.Public()); err != nil {
 		t.Fatalf("a ticket sealed as the router seals one: %v", err)
 	}
-	if _, err := VerifyPass(pass(parameter.PassLifetime), terms, now); err != nil {
+	if _, err := VerifyPass(pass(passLifetime), terms, now); err != nil {
 		t.Fatalf("a pass sealed as an authority seals one: %v", err)
 	}
 	for why, err := range map[string]error{
-		"a ticket past its bound":        second(VerifyTicket(ticket(parameter.TicketLifetime, strings.Repeat("n", signed.MaxBody)), now, key.Public())),
+		"a ticket past its bound":        second(VerifyTicket(ticket(ticketLifetime, strings.Repeat("n", signed.MaxBody)), now, key.Public())),
 		"a ticket with no life":          second(VerifyTicket(ticket(0, ""), now, key.Public())),
-		"a ticket of two minutes":        second(VerifyTicket(ticket(2*parameter.TicketLifetime, ""), now, key.Public())),
+		"a ticket of two minutes":        second(VerifyTicket(ticket(2*ticketLifetime, ""), now, key.Public())),
 		"a ticket with a field unknown":  second(VerifyTicket(later, now, key.Public())),
 		"a pass with no life":            second(VerifyPass(pass(0), terms, now)),
-		"a pass past the longest issued": second(VerifyPass(pass(parameter.PassLifetime+time.Second), terms, now)),
+		"a pass past the longest issued": second(VerifyPass(pass(passLifetime+time.Second), terms, now)),
 	} {
 		if err == nil {
 			t.Errorf("%s verifies", why)
@@ -494,7 +493,7 @@ func TestAnAdmissionFrameFitsItsBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonce := NewNonce()
-	proofs := make([]Proof, parameter.PlacesKept)
+	proofs := make([]Proof, PlacesKept)
 	for i := range proofs {
 		proofs[i] = NewKey().Prove(nonce, ChannelBinding([]byte{1}))
 	}
@@ -586,7 +585,7 @@ func TestADialProvesEveryKeyItNamesOrNone(t *testing.T) {
 		"another nonce":  []Proof{a.Prove(NewNonce(), nil)},
 		"another door":   []Proof{a.Prove(nonce, ChannelBinding([]byte("another leaf")))},
 		"no key":         nil,
-		"too many":       slices.Repeat(proofs[:1], parameter.PlacesKept+1),
+		"too many":       slices.Repeat(proofs[:1], PlacesKept+1),
 	} {
 		if _, err := VerifyProofs(bad, nonce, nil); !errors.Is(err, &Refusal{Code: RefusalCredential}) {
 			t.Errorf("%s verifies: %v", name, err)
@@ -722,10 +721,10 @@ func TestAHandoffRecordsListsAreASessions(t *testing.T) {
 		ok      bool
 	}{
 		"none":                {nil, 0, chain, true},
-		"one a term":          {[]string{first.ID(), author.ID()}, parameter.KeepOutKept, chain, true},
+		"one a term":          {[]string{first.ID(), author.ID()}, KeepOutKept, chain, true},
 		"a term short":        {[]string{author.ID()}, 0, chain, false},
 		"not the author's":    {[]string{first.ID(), first.ID()}, 0, chain, false},
-		"too many kept out":   {[]string{first.ID(), author.ID()}, parameter.KeepOutKept + 1, chain, false},
+		"too many kept out":   {[]string{first.ID(), author.ID()}, KeepOutKept + 1, chain, false},
 		"a participant twice": {nil, 0, append(chain[:2:2], chain[1]), false},
 	} {
 		r := rec
@@ -752,7 +751,7 @@ func TestAnOffersListsAreASessions(t *testing.T) {
 		ok      bool
 	}{
 		"none":                        {FirstTerm + 1, nil, 0, nil, true},
-		"one a term":                  {FirstTerm + 1, []string{first, second}, parameter.KeepOutKept, SuccessionChain{listed}, true},
+		"one a term":                  {FirstTerm + 1, []string{first, second}, KeepOutKept, SuccessionChain{listed}, true},
 		"none for an earlier term":    {FirstTerm + 1, []string{"", second}, 0, nil, true},
 		"a term short":                {FirstTerm + 1, []string{second}, 0, nil, false},
 		"a term over":                 {FirstTerm, []string{first, second}, 0, nil, false},
@@ -760,7 +759,7 @@ func TestAnOffersListsAreASessions(t *testing.T) {
 		"none, for the most terms":    {maxTermUnkeyed, nil, 0, nil, true},
 		"none, for one term more":     {maxTermUnkeyed + 1, nil, 0, nil, false},
 		"none, for a term past all":   {math.MaxUint64, nil, 0, nil, false},
-		"too many kept out":           {FirstTerm, []string{first}, parameter.KeepOutKept + 1, nil, false},
+		"too many kept out":           {FirstTerm, []string{first}, KeepOutKept + 1, nil, false},
 		"a participant twice":         {FirstTerm, nil, 0, SuccessionChain{listed, listed}, false},
 	} {
 		offer := testOffer()

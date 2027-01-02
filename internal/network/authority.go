@@ -8,8 +8,6 @@ import (
 	"slices"
 
 	link "github.com/lixenwraith/vif/pkg/network"
-
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // AuthorityTerm is the authority generation. Term zero is "no session"; a session
@@ -207,8 +205,8 @@ func listsFit(term AuthorityTerm, termKeys, keepOut []string, chain SuccessionCh
 		return fmt.Errorf("names the authority keys of %d terms; term %d is the %dth", len(termKeys), term, n)
 	case len(termKeys) == 0 && term > maxTermUnkeyed:
 		return fmt.Errorf("names no authority key of its %d terms", n)
-	case len(keepOut) > parameter.KeepOutKept:
-		return fmt.Errorf("keeps out %d keys; a session keeps %d at most", len(keepOut), parameter.KeepOutKept)
+	case len(keepOut) > KeepOutKept:
+		return fmt.Errorf("keeps out %d keys; a session keeps %d at most", len(keepOut), KeepOutKept)
 	case !chain.Valid():
 		return errors.New("lists more participants than a session holds, one twice, or one at no address a dial takes")
 	}

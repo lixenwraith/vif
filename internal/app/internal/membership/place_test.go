@@ -267,12 +267,12 @@ func TestAStoreKeepsItsPlacesAcrossARestart(t *testing.T) {
 	k = NewPlaceKeeper(store)
 	oldest := person(k, 1)
 	held := placed(k, false, 2, kept)
-	for range parameter.PlacesKept - 1 {
+	for range network.PlacesKept - 1 {
 		person(k, 3)
 	}
-	if names, _ := store.Names(); len(names) != parameter.PlacesKept || slices.Contains(k.places, oldest) || !slices.Contains(k.places, held) {
+	if names, _ := store.Names(); len(names) != network.PlacesKept || slices.Contains(k.places, oldest) || !slices.Contains(k.places, held) {
 		t.Fatalf("the store keeps %d places, the oldest %t, the held one %t; want %d, the oldest given way",
-			len(names), slices.Contains(k.places, oldest), slices.Contains(k.places, held), parameter.PlacesKept)
+			len(names), slices.Contains(k.places, oldest), slices.Contains(k.places, held), network.PlacesKept)
 	}
 }
 
@@ -324,7 +324,7 @@ func TestADialProvesItsOwnPlacesThenTheFreeLowestSlotFirst(t *testing.T) {
 func TestADialProvesNoMorePlacesThanADoorTakes(t *testing.T) {
 	user := newPlaces()
 	gone := NewPlaceKeeper(user.process())
-	for i := range parameter.PlacesKept {
+	for i := range network.PlacesKept {
 		person(gone, uint8(i))
 	}
 	gone.store.(*memoryPlaces).end()
@@ -336,9 +336,9 @@ func TestADialProvesNoMorePlacesThanADoorTakes(t *testing.T) {
 	for _, key := range append([]network.Key{network.NewKey()}, keys...) {
 		proofs = append(proofs, key.Prove(nonce, nil))
 	}
-	if taken, err := network.VerifyProofs(proofs, nonce, nil); err != nil || len(taken) != parameter.PlacesKept || len(dial.kept) != len(keys) {
+	if taken, err := network.VerifyProofs(proofs, nonce, nil); err != nil || len(taken) != network.PlacesKept || len(dial.kept) != len(keys) {
 		t.Fatalf("a keeper of %d places proves %d, of which the seat may ask for %d: %v; want all a door takes beside a fresh key",
-			parameter.PlacesKept, len(keys), len(dial.kept), err)
+			network.PlacesKept, len(keys), len(dial.kept), err)
 	}
 }
 
@@ -728,7 +728,7 @@ func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
 		t.Fatal("a redial ends on a refusal no retry helps and on its host's door gone, and dials a relay's door again")
 	}
 	var pace network.Redial
-	const first = parameter.SessionRedialBackoff
+	const first = network.RedialBackoff
 	waits, want := []time.Duration{redialPause(&pace, inUse)}, []time.Duration{first, first, first, 2 * first}
 	for _, err := range []error{syscall.ECONNREFUSED, syscall.ECONNREFUSED, inUse} {
 		waits = append(waits, redialPause(&pace, err))

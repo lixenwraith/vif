@@ -145,7 +145,7 @@ func TestAPressRefusedForAMomentBacksOffInsideTheJoinBudget(t *testing.T) {
 	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
 
 	gate := pressGate(waiting, screen)
-	time.Sleep(2 * parameter.SessionRedialBackoff) // [wall] the other dial holding the place
+	time.Sleep(2 * network.RedialBackoff) // [wall] the other dial holding the place
 	_ = taking.Close()
 	if next, err := gate.answer(t); next != nil || err != nil || waiting.membership.LocalParticipant() != uint32(id) {
 		t.Fatalf("the press was answered %v, %v, seated as %d; want participant %d's place",
@@ -744,11 +744,11 @@ func TestAJoinRefusedForAMomentWaitsLongerBeforeEachDial(t *testing.T) {
 		t.Fatalf("the join ended with %v; want the refusal no retry helps", err)
 	}
 	first, second, third := <-dialed, <-dialed, <-dialed
-	if gap := second.Sub(first); gap < parameter.SessionRedialBackoff {
-		t.Fatalf("the second dial came %s after the first; want %s at least", gap, parameter.SessionRedialBackoff)
+	if gap := second.Sub(first); gap < network.RedialBackoff {
+		t.Fatalf("the second dial came %s after the first; want %s at least", gap, network.RedialBackoff)
 	}
-	if gap := third.Sub(second); gap < 2*parameter.SessionRedialBackoff {
-		t.Fatalf("the third dial came %s after the second; want %s at least", gap, 2*parameter.SessionRedialBackoff)
+	if gap := third.Sub(second); gap < 2*network.RedialBackoff {
+		t.Fatalf("the third dial came %s after the second; want %s at least", gap, 2*network.RedialBackoff)
 	}
 }
 

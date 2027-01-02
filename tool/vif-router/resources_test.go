@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 const mib = 1 << 20
@@ -147,7 +146,7 @@ func TestSettlingGivesEachPartItsShare(t *testing.T) {
 		l.doors == 0 || room.most != l.waiting {
 		t.Fatalf("settled on %+v: the ceiling %d MiB, %d descriptors, %d doors", l, r.whole.max.Load()/mib, r.whole.files.Load(), hub.Max())
 	}
-	for i := range parameter.NetworkAdmitTracked + 1 {
+	for i := range network.AdmitTracked + 1 {
 		if err := budget.Admit(&net.TCPAddr{IP: net.IPv4(10, 0, byte(i>>8), byte(i)), Port: 1}); err != nil {
 			t.Fatalf("the budget's table was not resized: host %d: %v", i+1, err)
 		}

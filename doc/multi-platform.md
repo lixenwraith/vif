@@ -328,7 +328,7 @@ place while that still waits and a new one after; a shorter absence costs the ot
 nothing and resumes where it was. A browser that freezes the tab instead, as Chrome
 may under its energy or memory saving and mobile browsers readily do, stops the
 Worker, so nothing reads the socket: the session drops the participant after
-`NetworkLinkDeadAfter` (5 s) of silence, as it drops any silent peer, and on return
+`LinkDeadAfter` (5 s) of silence, as it drops any silent peer, and on return
 the Worker redials its host under its key ([Multiplayer §5.1](multi-player.md#51-succession))
 and takes its place back while the Wraith waits; a tab frozen past the away window
 reloads as a hidden one does. A page that only spectates
@@ -540,7 +540,7 @@ browser's bars leave, with a Reload button, and Play solo beside it when the run
 joined a game, which opens the page without its `-join`. A refused join's reason
 says whether a retry helps; a socket that does not open says the game may have
 ended or the network dropped, and one that never answers, after
-`NetworkJoinConnectTimeout` (15 s), that it may have ended or the connection is too
+`JoinConnectTimeout` (15 s), that it may have ended or the connection is too
 slow. The page then terminates the Worker and posts it nothing more, so a later
 resize or visibility change cannot replace that reason.
 

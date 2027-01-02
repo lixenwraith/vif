@@ -586,7 +586,7 @@ interactive `-host` plays from its first tick and opens its port once the clock
 runs. Only a driven host (`-script`, or a `-headless`/`-watch` bot) that names
 `-players` waits in its lobby for that whole party before releasing tick zero
 (`lobbyQuorum`, `internal/app/internal/membership/lobby.go`). A dialing host is
-admitted at most `parameter.NetworkAdmitBurst` times per `NetworkAdmitWindow`,
+admitted at most `network.AdmitBurst` times per `AdmitWindow`,
 because the admission that follows a handshake reads and sends a whole world and a
 peer cycling through it would otherwise spend one connect per capture. A run's own
 bots join in-process and spend none.
@@ -1024,8 +1024,9 @@ Components are pure data and their logic lives in the owning system; renderers
 reading shared state are the exception. A system file serves only its own system:
 no system calls another's helpers, apart from the unattributed files pinned in
 `helperFiles` (`internal/system/domain_test.go`) and the timer slot's `armTimer`
-and `timerRunning`. Math constants live in `lixenwraith/vmath` and tunables in
-`internal/parameter` and `internal/parameter/visual`, never inline. Host service
+and `timerRunning`. Math constants live in `lixenwraith/vmath`, tunables in
+`internal/parameter` and `internal/parameter/visual` and the session layer's constants
+in the layer (`internal/network/constants.go`), never inline. Host service
 implementations stay behind their package boundaries. Anything iterating a map
 before a write, an RNG draw or an event push has to sort first; determinism
 across instances is the invariant the domain model rests on.

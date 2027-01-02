@@ -406,7 +406,7 @@ func TestTheFirstGuestSucceedsAHostThatLeaves(t *testing.T) {
 // stands breached, since its epochs keep coming.
 func TestAGuestLeavesAHostThatStallsAndKeepsOneThatIsSlow(t *testing.T) {
 	t.Parallel()
-	const window = int(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
+	const window = int(network.LinkDeadAfter / parameter.GameUpdateInterval)
 	apps := meshSession(t, stormWorldSeed, 2, [][2]int{{1, 2}})
 	guest := apps[1]
 	fight, _ := pacedFightOf(t, apps, link.LinkShape{LatencyTicks: 1})

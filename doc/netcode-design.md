@@ -40,7 +40,7 @@ Four streams carry what a receiver cannot re-derive:
   per link.
 
 Each link is one TCP or WebSocket stream per direction, deflated at level 7
-(`NetworkStreamLevel`) against its own history, so a broadcast is deflated once per
+(`streamLevel`) against its own history, so a broadcast is deflated once per
 link and compresses about 3× against that history. The stream is segmented: a deflate
 run of frames, opened by a kind byte, its wire length and its frame count, or one
 raw frame whose body the snapshot codec deflated already

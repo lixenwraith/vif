@@ -69,7 +69,7 @@ func routerStandIn(t *testing.T, scheme string) (string, *network.TunnelHub) {
 						hub.Serve(d)
 					}
 				case network.MsgSessionRoute, network.MsgSessionWatch:
-					upstream, session, err := hub.Open(string(first.Payload), parameter.NetworkTunnelOpenTimeout)
+					upstream, session, err := hub.Open(string(first.Payload), network.TunnelOpenTimeout)
 					if err != nil {
 						network.RefuseJoin(conn, err, time.Second)
 						_ = conn.Close()
@@ -379,7 +379,7 @@ func TestARelaysDoorSpendsNoBudgetOnTheDialsTheRouterPlaces(t *testing.T) {
 	e, _ := link.ParseEndpoint(door)
 	cfg := network.DebugConfig(link.RolePeer, "")
 	cfg.SessionName, cfg.Keys = e.Name, []network.Key{network.NewKey()}
-	for i := range parameter.NetworkAdmitBurst + 1 {
+	for i := range network.AdmitBurst + 1 {
 		pending, _, err := network.PreviewSession(e.Addr, cfg)
 		if err != nil {
 			t.Fatalf("dial %d the router placed on the relay's door was refused: %v", i+1, err)
@@ -410,7 +410,7 @@ func TestARoutedGameIsWatchedThroughItsDoor(t *testing.T) {
 	}
 	cfg := network.DebugConfig(link.RolePeer, "")
 	cfg.SessionName, cfg.Keys = e.Name, []network.Key{network.NewKey()}
-	for i := range parameter.NetworkAdmitBurst + 1 {
+	for i := range network.AdmitBurst + 1 {
 		pending, _, err := network.WatchSession(e.Addr, cfg)
 		if err != nil {
 			t.Fatalf("watch dial %d through the routed game's door was refused: %v", i+1, err)

@@ -130,12 +130,6 @@ const (
 	// it is equipped again, long enough to be seen. Game time, in the run's ticks.
 	BotRespawn = time.Second
 
-	// PlacesKept is how many places a process keeps the keys of to come back to its
-	// sessions with: a player and every bot it can hold, twice, so one joined since
-	// still leaves the last session's places to return to. A dial proves at most
-	// this many keys.
-	PlacesKept = 2 * MaxPlayers
-
 	// PlaceStoreInterval is how often at most a run writes its place to its store as it
 	// plays, with the hosts its session's chain names and an age a page reads (web/vif.js
 	// PLACE_WAITS_MS); taking or giving up a place writes at once. Wall time: a restart is.
@@ -145,16 +139,6 @@ const (
 	// retry: a first join, a pressed seat, a rejoin, a bot's seat, a viewer. As long
 	// as its place waits. Wall time: neither run has a clock while this is measured.
 	SessionRejoinWindow = SessionAwayWindow
-	// SessionRedialBackoff is how long such a run waits to dial again, twice as long
-	// after each refusal since and SessionRedialMost at most (network.Redial): seven
-	// dials in its first minute, so one run's retries leave its address's join budget
-	// to whoever else is behind it. Wall time: a link wait.
-	SessionRedialBackoff = time.Second
-	SessionRedialMost    = 16 * time.Second
-
-	// SessionAnnounceMax bounds a line a session's server tells everyone in it, in
-	// bytes: one status line, which nobody's terminal wraps.
-	SessionAnnounceMax = 120
 
 	// ParticipantNameMax bounds the account name a participant is shown under, in
 	// bytes: the longest a site's accounts take.
@@ -165,13 +149,6 @@ const (
 	// bound: a participant that needs longer cannot keep the playout lead, and its
 	// crossings would arrive after the ticks they name.
 	NetworkJoinReadyTimeout = 5 * time.Second
-
-	// NetworkJoinPressWindow is a joiner's ready period: how long a coordinator keeps
-	// the stream of a dialer that prepared, which holds no handshake and no place in
-	// the session, for its player's press. A person reads the gate and presses inside
-	// it, so a join is one dial; past it the candidate is dropped and a later press dials
-	// again. Under the minute an edge keeps an idle stream. Wall time: a person's wait.
-	NetworkJoinPressWindow = 30 * time.Second
 
 	// NetworkSessionRequestTimeout bounds asking a site for a session, which answers
 	// once the session's pod is ready rather than when the request arrives. Wall time.
@@ -185,66 +162,9 @@ const (
 	// its web link. Wall time.
 	NetworkScenarioFileTimeout = 20 * time.Second
 
-	// NetworkTunnelKeepInterval is how often each end of a door's control connection
-	// through the router says it is there, NetworkTunnelKeepLost how long a silent one
-	// is kept, and NetworkTunnelOpenTimeout how long a dial placed on a door waits for
-	// its run to take the stream, the route timeout a pod gets.
-	NetworkTunnelKeepInterval = 20 * time.Second
-	NetworkTunnelKeepLost     = 3 * NetworkTunnelKeepInterval
-	NetworkTunnelOpenTimeout  = 5 * time.Second
-	// NetworkTunnelStreams is how many streams a door's control connection carries at
-	// once: a full roster's links, each join waiting on its press, the router's feed.
-	NetworkTunnelStreams = 2 * MaxPlayers
-	// NetworkTunnelStreamWindow is what a stream's receiver holds unread, the credit
-	// its sender spends: memory the router keeps for each dial it placed, so modest,
-	// and a stream moves a window a round trip at most.
-	NetworkTunnelStreamWindow = 64 << 10
-	// NetworkTunnelChunk is the most of a stream one frame carries, so a stream
-	// sending a capture holds the control connection's writer no longer than that.
-	NetworkTunnelChunk = 16 << 10
-	// NetworkTunnelStateInterval is how often a host's door reads its game, reporting
-	// it to the router when it changed, so the site's listing follows within a poll.
-	NetworkTunnelStateInterval = 2 * time.Second
-	// NetworkTunnelResumeWindow is how long a router keeps a door's name and token
-	// after its control connection went, for the run that held it to resume it, a
-	// public routed game listed as its host away meanwhile.
-	NetworkTunnelResumeWindow = SessionAwayWindow
-	// NetworkTunnelEndWait bounds how long a run that ended its door waits for the
-	// router to close it, its streams' last bytes sent first, and so the run's own end.
-	NetworkTunnelEndWait = 3 * time.Second
-	// NetworkTunnelDropGrace is how long a game its router's operator drops keeps its
-	// door after its host was told why, for the host to say so to everyone in it.
-	NetworkTunnelDropGrace = time.Second
-
-	// NetworkLanPort is the UDP port a run announces its game and looks for games
-	// on, the default game port's twin. NetworkLanInterval is a visible host's
-	// beacon period and a looking run's probe period; NetworkLanExpiry is how long a
-	// game stays listed after its last beacon, and a run keeps looking after its
-	// list was last read.
-	NetworkLanPort     = 7777
-	NetworkLanInterval = 2 * time.Second
-	NetworkLanExpiry   = 5 * time.Second
-
-	// NetworkLanRows is the most games a looking run lists, and
-	// NetworkLanRowsPerSource the most from one address.
-	NetworkLanRows          = 64
-	NetworkLanRowsPerSource = 8
-
-	// NetworkLanProbeWindow, NetworkLanProbesPerSource and NetworkLanProbes bound
-	// the probes a visible host answers in each window, from one address and in
-	// all: 16 KB a second at most. A looking run sends one a network each interval.
-	NetworkLanProbeWindow     = NetworkLanInterval
-	NetworkLanProbesPerSource = 8
-	NetworkLanProbes          = 64
-
 	// NetworkLanAnswerWait is how long :lan gives the hosts on the network to answer
 	// its first probe before it reports what it found.
 	NetworkLanAnswerWait = time.Second
-
-	// NetworkJoinConnectTimeout bounds a join's connect. A browser opens its socket
-	// through TLS, an HTTP upgrade and the site's proxy, round trips a loaded link
-	// stretches past the ConnectTimeout a session's own redials keep.
-	NetworkJoinConnectTimeout = 15 * time.Second
 
 	// NetworkJoinLagTicks is how far behind the session, in ticks, a freshly
 	// installed participant may land and still be admitted. It is the default playout
@@ -366,23 +286,6 @@ const (
 	// the link has not regained.
 	SnapshotCadenceRecoverTicks    = 2
 	SnapshotCadenceRecoverKeyframe = 2
-
-	// NetworkProbeInterval is how often a link measures a real round trip, in wall
-	// time because it measures the wire: a paused instance still has a link. Five
-	// small probes a second are nothing beside the correction stream, and with the
-	// estimator's 1/8 smoothing a link change is steerable in about 1.5 seconds.
-	NetworkProbeInterval = 200 * time.Millisecond
-
-	// NetworkProbeLostAfter is how long a link may go without any echo before its
-	// probes count as lost. A stream loses nothing, so this is a link that stopped.
-	NetworkProbeLostAfter = time.Second
-
-	// NetworkLinkDeadAfter is how long a session stream may go without a frame before it is
-	// closed as lost. The far end answers each probe on receipt, off its tick, so a live
-	// link is never this quiet, a paused or stalled run's included, but a dropped network's
-	// or a sleeping machine's is. A guest gives its authority's epochs, and its relay's own
-	// tick, as long over a link that answers (Authority.watchStall), unless it stands.
-	NetworkLinkDeadAfter = 5 * time.Second
 
 	// SnapshotFloorGraceTicks is how far past the floor a receiver waits before
 	// calling its own condition unrecoverable: the floor bounds publication, and a
@@ -529,62 +432,12 @@ const (
 	// and to what the crossings' handlers push.
 	NetworkScheduledPerTick = EventQueueSize / (4 * MaxPlayers)
 
-	// NetworkAdmitWindow, NetworkAdmitBurst and NetworkAdmitTracked bound how often one
-	// dialing address is admitted, a join costing the session a whole world, and apart
-	// from its joins links a peer. One NAT is one key, so the burst covers a household,
-	// four players each joining, coming back and spectating, beside one run's redials.
-	// Tracked bounds the limiter itself.
-	NetworkAdmitWindow  = time.Minute
-	NetworkAdmitBurst   = 20
-	NetworkAdmitTracked = 1024
-
-	// AuthNonceBytes is the randomness in a door's admission nonce: past guessing for
-	// the seconds a dial's proof is good. TicketLifetime is one dial's worth, spent at
-	// its door, and SpentTicketsKept bounds the ids a door remembers for that long.
-	AuthNonceBytes   = 16
-	TicketLifetime   = time.Minute
-	SpentTicketsKept = 4096
-
-	// PassLifetime caps a session pass, which a redial renews past half of; a session
-	// shorter than it caps it sooner. AuthClockLeeway is the skew a token's window
-	// allows either way, so a phone's clock a half-minute off is still admitted.
-	PassLifetime    = 24 * time.Hour
-	AuthClockLeeway = 30 * time.Second
-
-	// KeepOutKept bounds the keys and accounts a session keeps out, the oldest drop
-	// giving way: a list every offer and handoff record carries whole.
-	KeepOutKept = 256
-
-	// DoorArgonMemory (KiB), DoorArgonTime and DoorArgonThreads are the Argon2id cost
-	// a passphrase door's credential is derived at, and the least a dial accepts in
-	// a challenge: 64 MiB three times over, on one lane, since a page and a phone run
-	// one and the work is the same. A dial pays it once a join: a pass spares it, or the
-	// keys that join derived (DoorKeysKept).
-	DoorArgonMemory  = 64 * 1024
-	DoorArgonTime    = 3
-	DoorArgonThreads = 1
-
-	// DoorKeysKept is how many salts a run keeps what its passphrase derived at, the one
-	// longest unused giving way, so a redial derives nothing: the doors of one session
-	// serve one, and another is a session opened anew under the phrase, as a scenario
-	// change opens it.
-	DoorKeysKept = 4
-
 	// SiteArgonMemory (KiB), SiteArgonTime and SiteArgonThreads are an account's
 	// Argon2id cost and the least a sign-in accepts: auth's defaults, named so a
 	// release that raises them changes no record and no dial's floor unseen.
 	SiteArgonMemory  = 64 * 1024
 	SiteArgonTime    = 3
 	SiteArgonThreads = 4
-
-	// NetworkStreamLevel is the deflate level each link's stream runs at. Levels 1-6
-	// drop their history on any flushed block under 128 bytes, which is most bursts;
-	// 7 is the cheapest that keeps it, a third of level 1's bytes on recorded traffic.
-	NetworkStreamLevel = 7
-
-	// NetworkWriteLinger is how long a link's writer waits after the first frame of
-	// a burst for the rest of it, so one tick's frames leave in one write.
-	NetworkWriteLinger = 2 * time.Millisecond
 
 	// NetworkEpochWindow is how far behind a source's newest epoch a late one may
 	// still be admitted. A mesh delivers by several paths at once, so epochs from one

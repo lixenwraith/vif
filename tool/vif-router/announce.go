@@ -17,7 +17,6 @@ import (
 	"unicode"
 
 	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // endLeads are how long ahead of the end its Job's deadline sets a session is told
@@ -265,9 +264,9 @@ func (s *apiServer) handleAnnounce(w http.ResponseWriter, r *http.Request) {
 	}
 	var req announceRequest
 	if err := decodeBody(r, &req); err != nil ||
-		req.Text == "" || len(req.Text) > parameter.SessionAnnounceMax || strings.ContainsFunc(req.Text, isNotPrint) {
+		req.Text == "" || len(req.Text) > network.AnnounceMax || strings.ContainsFunc(req.Text, isNotPrint) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
-			fmt.Sprintf("Request body names text, one printable line of at most %d bytes", parameter.SessionAnnounceMax))
+			fmt.Sprintf("Request body names text, one printable line of at most %d bytes", network.AnnounceMax))
 		return
 	}
 	// A routed game hears it on its door's control connection, a pod by an order.
@@ -320,11 +319,11 @@ func (s *apiServer) handleDrop(w http.ResponseWriter, r *http.Request) {
 	}
 	req := dropRequest{Text: dropSaid} // an empty text drops the game unsaid
 	if err := decodeBody(r, &req); err != nil ||
-		!sessionIDPattern.MatchString(req.Session) || len(req.Text) > parameter.SessionAnnounceMax ||
+		!sessionIDPattern.MatchString(req.Session) || len(req.Text) > network.AnnounceMax ||
 		strings.ContainsFunc(req.Text, isNotPrint) {
 		writeAPIError(w, http.StatusBadRequest, "invalid_request",
 			fmt.Sprintf("Request body names session, 16 hex characters, and may name text, one printable line of at most %d bytes",
-				parameter.SessionAnnounceMax))
+				network.AnnounceMax))
 		return
 	}
 	if s.tunnels != nil && s.tunnels.Drop(req.Session, req.Text) {

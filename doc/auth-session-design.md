@@ -182,7 +182,7 @@ What each surface checks, and what it trusts:
   `vifs://` where TLS fronts the door, its tunnel and its passphrase exchange then
   under that TLS, bound to its leaf):
   `PublishRequest` names the session, and its `Resume` token, a bearer secret, keeps
-  the door's name for `NetworkTunnelResumeWindow` (the away window) after a lost control
+  the door's name for `tunnelResumeWindow` (the away window) after a lost control
   connection, the hub, past the names it keeps, aging out the losing address's own
   first (`TunnelHub.lose`); `-doors-per-address`, and the join budget per
   publication. The token is the last bearer secret on the wire (§9).
@@ -206,8 +206,8 @@ What each surface checks, and what it trusts:
   session of more than one place gives it to a newcomer
   ([Multiplayer §5.4](multi-player.md#54-wraiths)).
 - **A peer link** (`network.PeerAcceptor`, `converge.PeerLinkGate`): the dialing
-  address spends a budget of its own first, `NetworkAdmitBurst` a
-  `NetworkAdmitWindow` as at a join door and apart from it, before its build, the
+  address spends a budget of its own first, `AdmitBurst` an
+  `AdmitWindow` as at a join door and apart from it, before its build, the
   roster or a signature is looked at. Then a challenge both ways, each end proving
   the roster's key for itself over both ends' nonces and both identities
   (`peerExchange`), in a domain of its role's own (`peer dial`, `peer answer`), the
@@ -249,13 +249,13 @@ as signed and the signature under a domain tag (`signable`, a `signed.Message`:
 `vif <domain>\0`, then each field behind its length), so a proof, a pass, a ticket,
 either end's proof of a peer link and a succession message under one key never stand
 in for each other; `PassBody`, `SignPass`, `VerifyPass` (the term's key looked up by
-the term the body names, `PassLifetime` the cap, `Renewable` past half-life) and
-`TicketBody`, `SignTicket`, `VerifyTicket` (`TicketLifetime`, a fresh `jti`), each
+the term the body names, `passLifetime` the cap, `Renewable` past half-life) and
+`TicketBody`, `SignTicket`, `VerifyTicket` (`ticketLifetime`, a fresh `jti`), each
 opened by a `signed.Verifier` (`tokens`): the body bounded before the signature, read
 strictly, so a field a build does not know refuses the token and a new one rides a
-`ProtocolVersion` bump, `AuthClockLeeway` of skew either way and no life longer than
+`ProtocolVersion` bump, `authClockLeeway` of skew either way and no life longer than
 its kind is issued for; `SpentTickets`, a `signed.Spent` bounded by
-`SpentTicketsKept`, which holds an id until its ticket can no longer verify;
+`spentTicketsKept`, which holds an id until its ticket can no longer verify;
 `AdmissionKind` (play, watch, create, publish), by name on the wire; `SubjectOf`, an
 address as the budgets key it; `AuthResponse` and `AuthRequest`, the 0x31 and 0x30
 bodies, `MaxAuthFrame` the answer's bound and each later step's; the refusal kinds
@@ -429,7 +429,7 @@ time all the same (§3.5).
   a run opens after another counts its terms on from that one's, so its first terms
   hold none), so a later session under the same name refuses it, the participant's key,
   the kind, the account and name when a ticket named one, the term and an expiry
-  (`PassBody`, `PassLifetime`). A redial showing a pass of the current term for the
+  (`PassBody`, `passLifetime`). A redial showing a pass of the current term for the
   place it takes, still under half its life, takes none in its offer (`Renewable`), nor
   does a relay's newcomer or bot whose dial showed none where a relay's word is not
   enough (§3.5, §3.6), since nobody vouched for it yet; any other seat takes a fresh
@@ -487,7 +487,7 @@ bytes an entry.
 once and shown by `:session`), eight bytes at least (`CheckPassphrase`); `:host ...
 passphrase off` forgets it, for the doors and the run's dials alike. The host derives
 one SCRAM credential from it before its first door opens (`PassphraseDoor`,
-`auth.NewCredential` under the fixed name `door`, Argon2id at `parameter.DoorArgon*`),
+`auth.NewCredential` under the fixed name `door`, Argon2id at `network.DoorArgon*`),
 under no lock: `:host` binds its address and opens the session, derives, and takes the
 world lock again to serve (`Membership.openGated`), so no tick waits for the KDF (the
 lock held 1 ms where it was 109 to 149, on a 2.1 GHz core), a dial meanwhile waits at
@@ -504,7 +504,7 @@ final in a third question, which the dial verifies before it reads the preview; 
 dial's KDF runs once a salt, at the door's cost, no lower than its own and no higher
 than twice it (`dialCost`: 6 passes and 128 MiB at most, as a site's sign-in takes),
 and the memory is returned to the system as each derivation ends. The run keeps what it
-derived beside the phrase (`Config.PhraseKeys`, `DoorKeysKept` of them), so a redial,
+derived beside the phrase (`Config.PhraseKeys`, `doorKeysKept` of them), so a redial,
 one at a relay's door or a successor's included, proves with the keys its join derived,
 the door still proving its half: a whole exchange in one process takes 0.3 ms against
 170 to 290 ms natively, and 1.2 ms against 320 to 600 as js/wasm under Node. Kept keys
@@ -693,7 +693,7 @@ Every budget is a fixed window per key (`AdmissionLimiter` over `pkg/network`'s
 whole host would let one prefix's addresses take a share each) or an account. A
 table's rows end in the order they began, an IPv6 /48 holds a sixteenth of them
 and shares one row past that, as all of IPv6 does past half of them, and a full table
-refuses a new key at a session's doors (`NetworkAdmitTracked`) and ends its oldest row
+refuses a new key at a session's doors (`AdmitTracked`) and ends its oldest row
 at the router, whose tables hold eight keys for each player its ceiling carries
 (`keysPerPlayer`), where refusing would refuse the site:
 
@@ -705,14 +705,14 @@ at the router, whose tables hold eight keys for each player its ceiling carries
   held to its own budget.
 - **Creates**: `-client-creates` per address and `-account-creates` per account, each
   a `-first-join` window; a refused or full-fleet request spends none. An address's
-  attempts are budgeted apart and never given back, `NetworkAdmitBurst` a
-  `NetworkAdmitWindow`, before the identity service is asked whose the sign-in is, and a
+  attempts are budgeted apart and never given back, `AdmitBurst` an
+  `AdmitWindow`, before the identity service is asked whose the sign-in is, and a
   full fleet is answered from the reading its list requests share.
 - **At a pod**: every dial arrives from the node's address, so a pod run with
   `-admit ticket` spends no address budget and charges the ticket's subject, the
   player the router named; a pass, a participant's own redial, spends none.
 - **At a run's own port**: an address's joins and, apart from them, its peer links
-  (`PeerLinkGate.Charge`) are `NetworkAdmitBurst` a `NetworkAdmitWindow` each, charged
+  (`PeerLinkGate.Charge`) are `AdmitBurst` an `AdmitWindow` each, charged
   before a key or a proof is read; a participant refused a peer link so dials that end
   again once its window is over.
 - **Doors**: `-doors-per-address` publications an address holds, an IPv6 one's
@@ -1041,6 +1041,10 @@ The session layer, `internal/network`:
 - `tunnel.go`: `PublishRequest`, `Published`, `TunnelHub`, `DoorTunnel`, the resume
   token.
 - `config.go`: `Config.Keys`, `Config.Identity`, `Config.SignIn`, `Config.Listed`.
+- `constants.go`: `PlacesKept`, `KeepOutKept`, `AdmitWindow`, `AdmitBurst`,
+  `AdmitTracked`, `tunnelResumeWindow`, `authNonceBytes`, `ticketLifetime`,
+  `spentTicketsKept`, `passLifetime`, `authClockLeeway`, `DoorArgonMemory`,
+  `DoorArgonTime`, `DoorArgonThreads`, `doorKeysKept`.
 - `fuzz_test.go`, `mux_test.go` and `admission_test.go`: the fuzz targets over both
   ends of the handshake, the peer link, a control connection's streams and the tokens.
 
@@ -1104,12 +1108,8 @@ Membership, `internal/app/internal/membership`:
 
 Parameters, paths, settings and commands:
 
-- `internal/parameter/network.go`: `PlacesKept`, `PlaceStoreInterval`,
-  `WraithTimeout`, `NetworkAdmitWindow`, `NetworkAdmitBurst`,
-  `NetworkAdmitTracked`, `NetworkTunnelResumeWindow`,
-  `NetworkSessionRequestTimeout`, `AuthNonceBytes`, `TicketLifetime`,
-  `SpentTicketsKept`, `PassLifetime`, `AuthClockLeeway`, `DoorArgonMemory`,
-  `DoorArgonTime`, `DoorArgonThreads`, `DoorKeysKept`.
+- `internal/parameter/network.go`: `PlaceStoreInterval`, `WraithTimeout`,
+  `NetworkSessionRequestTimeout`, `SiteArgonMemory`, `SiteArgonTime`, `SiteArgonThreads`.
 - `internal/paths/paths.go` (`Places`, `PlacesDir`, `PlaceDir`, `SignInsFile`,
   `PrivateFile`, `stateDir`) and `lock_*.go` (the place's lock)
   and `settings.go` (`Session`, `resume_after_restart`).

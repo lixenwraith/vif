@@ -331,7 +331,7 @@ func TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem(t *testing.T) {
 		_ = conn.Close()
 		select {
 		case <-over:
-		case <-time.After(parameter.NetworkTunnelEndWait / 2):
+		case <-time.After(network.TunnelEndWait / 2):
 			t.Errorf("%s waited on past its router's close", tt.who)
 		}
 	}

@@ -319,7 +319,7 @@ type GameSpeedPayload struct {
 }
 
 // SessionAnnouncePayload is what a session's server tells everyone in it: one line,
-// which its reader holds to parameter.SessionAnnounceMax.
+// which its reader holds to network.AnnounceMax.
 type SessionAnnouncePayload struct {
 	Text string `toml:"text"`
 }

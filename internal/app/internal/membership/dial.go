@@ -86,7 +86,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	netCfg.SessionName = cfg.SessionName
 	netCfg.Listed = siteapi.ListedLinks
 	netCfg.Dial = wire.Relay
-	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
+	netCfg.ConnectTimeout = network.JoinConnectTimeout
 	netCfg.Passphrase, netCfg.PhraseKeys, netCfg.PassphraseForJoin = cfg.Passphrase, cfg.PhraseKeys, cfg.PassphraseForJoin
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
 	netCfg.TLS, netCfg.DoorPin = cfg.Trust, cfg.DoorPin

@@ -345,7 +345,7 @@ func (r *tcpRouter) subscribe(a *audience) {
 	a.door, a.after = r.tunnels != nil && r.tunnels.Has(a.id), errFeedOver
 	cost, files := int64(audienceCost), int64(1)
 	if a.door {
-		cost, files = cost+parameter.NetworkTunnelStreamWindow, 0
+		cost, files = cost+network.TunnelStreamWindow, 0
 	}
 	release, ok := r.ceiling.charge(cost, files)
 	if a.err = carryKinds[carrySpectator].full; ok {

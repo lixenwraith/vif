@@ -18,6 +18,7 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/fsm"
+	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vmath"
 )
@@ -1086,7 +1087,7 @@ func TestAnElectionNobodySpendsLapses(t *testing.T) {
 	ticks := func(d time.Duration) int { return int(d / c.world.TickInterval()) }
 	flight := ticks(component.MaterializeStyles[component.SpawnTypeSwarm].Duration())
 	fastest := engine.ScaleLadder[len(engine.ScaleLadder)-1]
-	stood := ticks(parameter.NetworkLinkDeadAfter) * int(fastest.Num/fastest.Den)
+	stood := ticks(network.LinkDeadAfter) * int(fastest.Num/fastest.Den)
 	sweep(1)
 	sweepFor(2, component.SpeciesDataFirst)
 	sweep(2)
