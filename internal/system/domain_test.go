@@ -494,63 +494,71 @@ func TestCursorDamageGoesThroughStrikeCursor(t *testing.T) {
 	}
 }
 
-// TestANetworkPartIsReachedByItsMethodsAlone: a part of the network system, all it holds that
-// has a station of its own, answers for its state, so no other code of the package names a
-// field of one, its lock included. The replay copy alone takes that state, and whole.
-func TestANetworkPartIsReachedByItsMethodsAlone(t *testing.T) {
+// TestAPartIsReachedByItsMethodsAlone: a part, each struct the network system and the
+// membership embed but those excepted, answers for its state, so no other code of its
+// package names a field of one, its lock included. The replay copy alone takes it, whole.
+func TestAPartIsReachedByItsMethodsAlone(t *testing.T) {
 	t.Parallel()
-	fset := token.NewFileSet()
-	var files []*ast.File
-	for _, n := range packageFiles(t, ".") {
-		f, err := parser.ParseFile(fset, n, nil, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
+	for _, of := range []struct {
+		dir, whole string
+		but        []string
+	}{
+		{".", "NetworkSystem", []string{"toggle", "station"}},              // its switch, and what each part stands on
+		{"../app/internal/membership", "Membership", []string{"doorDesk"}}, // its doors, which its other methods reach into
+	} {
+		fset := token.NewFileSet()
+		var files []*ast.File
+		for _, n := range packageFiles(t, of.dir) {
+			f, err := parser.ParseFile(fset, of.dir+"/"+n, nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, f)
 		}
-		files = append(files, f)
-	}
-	// Its imports go unread, and every part is declared here
-	info := types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	pkg, _ := (&types.Config{Error: func(error) {}}).Check("system", fset, files, &info)
+		// Its imports go unread, and every part is declared here
+		info := types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+		pkg, _ := (&types.Config{Error: func(error) {}}).Check(of.dir, fset, files, &info)
 
-	part := map[types.Object]string{} // a part's fields, to the part
-	home := map[string]string{}       // the types whose methods are a part's own, to the part
-	var hold func(name string, held *types.Var)
-	hold = func(name string, held *types.Var) {
-		home[held.Name()] = name
-		for f := range held.Type().Underlying().(*types.Struct).Fields() {
-			if f.Name() == "station" {
-				continue
-			}
-			if part[f] = name; f.Embedded() {
-				hold(name, f)
-			}
-		}
-	}
-	for f := range pkg.Scope().Lookup("NetworkSystem").Type().Underlying().(*types.Struct).Fields() {
-		if at, _, _ := types.LookupFieldOrMethod(f.Type(), false, pkg, "station"); at != nil {
-			hold(f.Name(), f)
-		}
-	}
-	if len(part) == 0 {
-		t.Fatal("the network system holds no part")
-	}
-
-	for _, f := range files {
-		for _, decl := range f.Decls {
-			name := "a variable"
-			if fn, ok := decl.(*ast.FuncDecl); ok {
-				name = funcKey(fn)
-			}
-			recv, _, _ := strings.Cut(name, ".")
-			copies := name == "NetworkSystem.CopyState" || name == "NetworkSystem.RestoreState"
-			ast.Inspect(decl, func(n ast.Node) bool {
-				sel, _ := n.(*ast.SelectorExpr)
-				if s := info.Selections[sel]; s != nil && part[s.Obj()] != "" && part[s.Obj()] != home[recv] &&
-					!(copies && s.Obj().(*types.Var).Embedded()) {
-					t.Errorf("%s: %s names %s, which is %s's own: ask that by a method", fset.Position(sel.Pos()), name, sel.Sel.Name, part[s.Obj()])
+		part := map[types.Object]string{} // a part's fields, to the part
+		home := map[string]string{}       // the types whose methods are a part's own, to the part
+		var hold func(name string, held *types.Var)
+		hold = func(name string, held *types.Var) {
+			home[held.Name()] = name
+			for f := range held.Type().Underlying().(*types.Struct).Fields() {
+				if slices.Contains(of.but, f.Name()) {
+					continue
 				}
-				return true
-			})
+				if part[f] = name; f.Embedded() {
+					hold(name, f)
+				}
+			}
+		}
+		for f := range pkg.Scope().Lookup(of.whole).Type().Underlying().(*types.Struct).Fields() {
+			if f.Embedded() && !slices.Contains(of.but, f.Name()) {
+				hold(f.Name(), f)
+			}
+		}
+		if len(part) == 0 {
+			t.Fatalf("%s embeds no part", of.whole)
+		}
+
+		for _, f := range files {
+			for _, decl := range f.Decls {
+				name := "a variable"
+				if fn, ok := decl.(*ast.FuncDecl); ok {
+					name = funcKey(fn)
+				}
+				recv, _, _ := strings.Cut(name, ".")
+				copies := name == "NetworkSystem.CopyState" || name == "NetworkSystem.RestoreState"
+				ast.Inspect(decl, func(n ast.Node) bool {
+					sel, _ := n.(*ast.SelectorExpr)
+					if s := info.Selections[sel]; s != nil && part[s.Obj()] != "" && part[s.Obj()] != home[recv] &&
+						!(copies && s.Obj().(*types.Var).Embedded()) {
+						t.Errorf("%s: %s names %s, which is %s's own: ask that by a method", fset.Position(sel.Pos()), name, sel.Sel.Name, part[s.Obj()])
+					}
+					return true
+				})
+			}
 		}
 	}
 }
