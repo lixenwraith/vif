@@ -1138,43 +1138,6 @@ func joinedLink(addr, name string) string {
 	return addr + "/" + name
 }
 
-// storedDoor is the door of a routed game this process hosted through router that no
-// other run holds, newest first, taken and held: kept past a crash, so a host restarted
-// within the router's window resumes its name. A garbled document is removed; zero
-// where none is kept, a name the router no longer keeps being published anew.
-func (m *doorDesk) storedDoor(store config.PlaceStore, router string) network.DoorName {
-	if store == nil {
-		return network.DoorName{}
-	}
-	names, _ := store.Names()
-	for _, name := range slices.Backward(names) {
-		doc, held, err := store.Hold(name)
-		if !held || err != nil {
-			continue
-		}
-		var door storedDoor
-		switch {
-		case json.Unmarshal(doc, &door) != nil || door.ID != name:
-			_ = store.Remove(name)
-		case door.Router != router:
-			store.Release(name)
-		default:
-			m.tunnelMu.Lock()
-			m.doorKept = name
-			m.tunnelMu.Unlock()
-			return network.DoorName{ID: door.ID, Resume: door.Resume}
-		}
-	}
-	return network.DoorName{}
-}
-
-// storedDoor is a routed game's door as DoorStore keeps it, for the user alone.
-type storedDoor struct {
-	Router string `json:"router"`
-	ID     string `json:"id"`
-	Resume string `json:"resume"`
-}
-
 // keepDoor stores the name t, the routed game's door, holds, in place of one it held
 // under another name, which the router no longer keeps. A door this run closed since
 // stores none: closeGame has removed its document by then.
@@ -1208,17 +1171,6 @@ func gameLinks(door, web string) string {
 		return door
 	}
 	return door + " or " + web + " from a browser"
-}
-
-// GameDoor is the link the router named for the game this run routes there, empty
-// before one or with none.
-func (m *doorDesk) GameDoor() string {
-	m.tunnelMu.Lock()
-	defer m.tunnelMu.Unlock()
-	if m.game == nil {
-		return ""
-	}
-	return m.game.Door()
 }
 
 // doorsText names every door a port answers at, as a status line reads them.

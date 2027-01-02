@@ -19,20 +19,6 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// doorDesk is the doors this run serves beside its port's own: its -relay door, bound or
-// published through a router, and the routed game's. tunnelMu guards it, and nests with
-// sessionMu in neither order.
-type doorDesk struct {
-	tunnelMu   sync.Mutex
-	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
-	relayBound string              // where the run bound one itself (serveRelay)
-	returnDoor *leftSession        // the session a fork left, whose people its -relay door alone takes back (keptLocked)
-	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
-	gameStop   context.CancelFunc
-	doorKept   string         // the name of game's document (keepDoor)
-	doors      sync.WaitGroup // the tunnels of either door still running (AwaitDoors)
-}
-
 // relayDesk is a guest's half of admitting participants through its own link: its
 // bots, which share its fate, and people who cannot reach the host, who borrow its
 // uplink. The guest serves a world it proved the authority's; the coordinator still
@@ -161,18 +147,6 @@ func (m *Membership) closeGame(reopened bool) {
 	stop()
 }
 
-// AwaitDoors waits until each door this run published through a router is over, one
-// that went with a session it left among them, NetworkTunnelEndWait at most: the process
-// may end next, and what a door still had to say with it. Caller holds no lock.
-func (m *doorDesk) AwaitDoors() {
-	over := make(chan struct{})
-	go func() { m.doors.Wait(); close(over) }()
-	select {
-	case <-over:
-	case <-time.After(parameter.NetworkTunnelEndWait): // [wall] one still dialing its router sees no end
-	}
-}
-
 // doorHandshake is the port a connection at the -relay door a router publishes
 // joins and the handshake it runs there: the relay's, or a fork's (returnAcceptor).
 // Neither spends a budget, the router having charged each dialer, as a routed game's
@@ -222,10 +196,6 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 	return nil
 }
 
-// leftSession is the session a fork left as its -relay door still goes by it: the name its
-// people dial, and the first authority key their places are kept for (place.Session).
-type leftSession struct{ name, key string }
-
 // returnAcceptor is the -relay door of the session a fork goes on in: the host's
 // handshake, admit's budget first, as the door of the session left, for a dial whose key
 // holds the place of a person kept (keptLocked). It asks no passphrase and reads no pass:
@@ -268,15 +238,6 @@ func (m *Membership) relaySeatingLocked() seating {
 		return seatAnyone
 	}
 	return seatKept
-}
-
-// newcomerDoors is every door port answers at that lets a newcomer in, which a fork's
-// -relay door never does (keptLocked): those :host names and the LAN beacon offers.
-func (m *doorDesk) newcomerDoors(port *link.SocketPort) []net.Addr {
-	doors := port.Doors()
-	m.tunnelMu.Lock()
-	defer m.tunnelMu.Unlock()
-	return slices.DeleteFunc(doors, func(d net.Addr) bool { return m.returnDoor != nil && d.String() == m.relayBound })
 }
 
 // relayAcceptor is the join handshake this run serves for its bots, whose streams
