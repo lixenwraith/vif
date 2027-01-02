@@ -19,6 +19,20 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
+// doorDesk is the doors this run serves beside its port's own: its -relay door, bound or
+// published through a router, and the routed game's. tunnelMu guards it, and nests with
+// sessionMu in neither order.
+type doorDesk struct {
+	tunnelMu   sync.Mutex
+	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
+	relayBound string              // where the run bound one itself (serveRelay)
+	returnDoor *leftSession        // the session a fork left, whose people its -relay door alone takes back (keptLocked)
+	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
+	gameStop   context.CancelFunc
+	doorKept   string         // the name of game's document (keepDoor)
+	doors      sync.WaitGroup // the tunnels of either door still running (AwaitDoors)
+}
+
 // relayDesk is a guest's half of admitting participants through its own link: its
 // bots, which share its fate, and people who cannot reach the host, who borrow its
 // uplink. The guest serves a world it proved the authority's; the coordinator still
@@ -150,7 +164,7 @@ func (m *Membership) closeGame(reopened bool) {
 // AwaitDoors waits until each door this run published through a router is over, one
 // that went with a session it left among them, NetworkTunnelEndWait at most: the process
 // may end next, and what a door still had to say with it. Caller holds no lock.
-func (m *Membership) AwaitDoors() {
+func (m *doorDesk) AwaitDoors() {
 	over := make(chan struct{})
 	go func() { m.doors.Wait(); close(over) }()
 	select {
@@ -258,7 +272,7 @@ func (m *Membership) relaySeatingLocked() seating {
 
 // newcomerDoors is every door port answers at that lets a newcomer in, which a fork's
 // -relay door never does (keptLocked): those :host names and the LAN beacon offers.
-func (m *Membership) newcomerDoors(port *link.SocketPort) []net.Addr {
+func (m *doorDesk) newcomerDoors(port *link.SocketPort) []net.Addr {
 	doors := port.Doors()
 	m.tunnelMu.Lock()
 	defer m.tunnelMu.Unlock()
@@ -863,7 +877,7 @@ func (m *Membership) carriedOnLocked(leaf, behind link.PeerID) {
 
 // relayedOnLocked counts the joins on their way in to a new place on one link; one that
 // takes its own back takes none. Caller holds sessionMu.
-func (m *Membership) relayedOnLocked(on link.PeerID) (n int) {
+func (m *roster) relayedOnLocked(on link.PeerID) (n int) {
 	for leaf, j := range m.relayed {
 		if _, back := m.returning[leaf]; j.on == on && !back {
 			n++

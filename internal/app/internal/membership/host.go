@@ -1142,7 +1142,7 @@ func joinedLink(addr, name string) string {
 // other run holds, newest first, taken and held: kept past a crash, so a host restarted
 // within the router's window resumes its name. A garbled document is removed; zero
 // where none is kept, a name the router no longer keeps being published anew.
-func (m *Membership) storedDoor(store config.PlaceStore, router string) network.DoorName {
+func (m *doorDesk) storedDoor(store config.PlaceStore, router string) network.DoorName {
 	if store == nil {
 		return network.DoorName{}
 	}
@@ -1212,7 +1212,7 @@ func gameLinks(door, web string) string {
 
 // GameDoor is the link the router named for the game this run routes there, empty
 // before one or with none.
-func (m *Membership) GameDoor() string {
+func (m *doorDesk) GameDoor() string {
 	m.tunnelMu.Lock()
 	defer m.tunnelMu.Unlock()
 	if m.game == nil {
