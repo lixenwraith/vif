@@ -38,10 +38,10 @@ func BotSpecs(spec string) ([]string, error) { return membership.BotSpecs(spec) 
 
 // The session API stays the run's for whatever reads it through the run, and the
 // barrier is its own.
-func (a *App) ApplyPendingCorrections()                { a.membership.ApplyPendingCorrections() }
-func (a *App) AttachTransport(port engine.NetworkPort) { a.membership.AttachTransport(port) }
-func (a *App) BeginHosting(addr string) error          { return a.membership.BeginHosting(addr) }
-func (a *App) HostAddr() string                        { return a.membership.HostAddr() }
+func (a *App) ApplyPendingCorrections()       { a.membership.ApplyPendingCorrections() }
+func (a *App) AttachTransport(port link.Port) { a.membership.AttachTransport(port) }
+func (a *App) BeginHosting(addr string) error { return a.membership.BeginHosting(addr) }
+func (a *App) HostAddr() string               { return a.membership.HostAddr() }
 func (a *App) HostSession(o network.SessionOffer) error {
 	return a.membership.HostSession(o)
 }

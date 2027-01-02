@@ -741,7 +741,7 @@ func TestARedialOfItsOwnPlaceWaitsOutTheLinkItLost(t *testing.T) {
 // survivor is a run that lost its host, with no link left.
 type survivor struct{ tickless }
 
-func (survivor) Transport() engine.NetworkPort      { return nil }
+func (survivor) Transport() link.Port               { return nil }
 func (survivor) LocalKey() network.Key              { return network.Key{} }
 func (survivor) LocalParticipant() uint32           { return 3 }
 func (survivor) Position() event.Stamp              { return event.Stamp{} }

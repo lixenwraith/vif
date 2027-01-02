@@ -745,7 +745,7 @@ func menuRow(ctx *engine.GameContext, key string) core.OverlayMenuRow {
 	return core.OverlayMenuRow{}
 }
 
-type menuPeers struct{ engine.NetworkPort }
+type menuPeers struct{ link.Port }
 
 func (menuPeers) PeerCount() int  { return 1 }
 func (menuPeers) IsRunning() bool { return true }

@@ -301,7 +301,7 @@ func (m *Membership) dropAudience(a *audience, reason string) {
 // detachFeedLocked stops the authority copying what it commits to a's feed. Caller
 // MUST hold updateMutex.
 func (m *Membership) detachFeedLocked(a *audience) {
-	if r := m.world.Resources.Network; r != nil && r.Feed == engine.FeedSink(a.writer) {
+	if r := m.world.Resources.Network; r != nil && r.Feed == link.FeedSink(a.writer) {
 		r.Feed = nil
 	}
 }

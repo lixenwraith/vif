@@ -7,6 +7,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/pkg/linkpace"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // relevanceLocked scores, per peer, how many of the shared entities this correction
@@ -15,7 +16,7 @@ import (
 // where a tick can see it. A keyframe moves the whole world, so what is scored there
 // is the shared population near each participant. Caller MUST hold publishMu.
 func (c *Corrections) relevanceLocked(
-	cap snapshot.SharedCapture, keyframe bool, link engine.LinkMeasuringPort, ids []uint32,
+	cap snapshot.SharedCapture, keyframe bool, link link.LinkMeasuringPort, ids []uint32,
 ) map[uint32]int {
 	out := make(map[uint32]int, len(ids))
 	if link == nil {

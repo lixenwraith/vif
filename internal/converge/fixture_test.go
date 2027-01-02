@@ -44,7 +44,7 @@ type stub struct {
 	declines bool
 	roster   []network.RosterEntry
 	arriving []network.RosterEntry // whose arrivals its barrier holds
-	port     engine.NetworkPort
+	port     link.Port
 	u        *Authority // whose offer and records name this run's way up
 	world    snapshot.SharedCapture
 	enc      snapshot.Encoder
@@ -160,7 +160,7 @@ func (s *stub) WorldRoster() []network.RosterEntry {
 	return append([]network.RosterEntry(nil), s.roster...)
 }
 
-func (s *stub) Transport() engine.NetworkPort { return s.port }
+func (s *stub) Transport() link.Port { return s.port }
 
 // Downstream is every link at the authority, else the ones this stub serves, which in a
 // tree built from the host outward is everyone behind it.
@@ -502,7 +502,7 @@ type run struct {
 
 // newRun builds one participant: a world at tick 1 holding a capture nobody has
 // diverged from yet, and the three halves of the protocol over it.
-func newRun(t *testing.T, local uint32, port engine.NetworkPort, roster []network.RosterEntry) *run {
+func newRun(t *testing.T, local uint32, port link.Port, roster []network.RosterEntry) *run {
 	t.Helper()
 	reg := status.NewRegistry()
 	w := &stub{

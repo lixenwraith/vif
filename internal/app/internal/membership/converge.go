@@ -109,7 +109,7 @@ func (m *Membership) Alone() bool {
 	return alone
 }
 
-func (m *Membership) Transport() engine.NetworkPort {
+func (m *Membership) Transport() link.Port {
 	if m.dismissed.Load() {
 		return nil
 	}
@@ -269,7 +269,7 @@ func (m *Membership) DrainOffTick() {
 // DropParticipant closes one participant's link; a direct neighbor observes the
 // loss and the authority turns it into one departure at one agreed tick.
 func (m *Membership) DropParticipant(id uint32) bool {
-	p, ok := m.SessionTransport().(engine.PeerDroppingPort)
+	p, ok := m.SessionTransport().(link.PeerDroppingPort)
 	return ok && p.Disconnect(id)
 }
 

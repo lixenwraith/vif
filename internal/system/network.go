@@ -320,7 +320,7 @@ func (s *NetworkSystem) schedule(ev event.GameEvent) {
 // barrier owns crossings this tick. Every entry point the system has — the startup
 // gate, the update pass, tick open and tick close — needs the same answer, and the
 // endpoint may be attached or lost between any two of them.
-func (s *NetworkSystem) refreshLink(p engine.NetworkPort) bool {
+func (s *NetworkSystem) refreshLink(p link.Port) bool {
 	// The barrier belongs to the run, not to the link: a stretch with no peer — a
 	// lobby, an emptied session, a replay — still stamps by the lead it last adopted,
 	// because the tick an artifact applies at is what a reproduction has to reach.
@@ -460,11 +460,11 @@ func (s *NetworkSystem) takeAhead() {
 // follow closes nextTick's intake for an audience: all the authority committed
 // since the last close is due by this tick, so a viewer that runs a tick from what
 // its close gathered applies what the authority did. A viewer is paced here too.
-func (s *NetworkSystem) follow(p engine.NetworkPort, nextTick uint64) {
+func (s *NetworkSystem) follow(p link.Port, nextTick uint64) {
 	if f := s.feed(); f != nil {
 		f.Mark(nextTick)
 	}
-	if f, ok := p.(engine.FollowingPort); ok {
+	if f, ok := p.(link.FollowingPort); ok {
 		s.paceViewer(f)
 	}
 }
@@ -494,7 +494,7 @@ func (s *NetworkSystem) Flush(completedTick uint64) {
 // from its own transport. They are pushed once the tick body has settled, so a
 // reproduction, which injects a tick's records after the tick, dispatches them
 // where this run does: between ticks.
-func (s *NetworkSystem) pushSessionRecords(p engine.NetworkPort) {
+func (s *NetworkSystem) pushSessionRecords(p link.Port) {
 	// An instance nothing will correct any more owns what it predicted, so the
 	// rewards it is holding are due. Cheap and silent while the ledger is empty,
 	// which is every tick of a host and of a run with no session.
@@ -513,8 +513,8 @@ func (s *NetworkSystem) pushSessionRecords(p engine.NetworkPort) {
 // copies the link estimate into telemetry. It is the only seam between network
 // timing and the simulation, and it only copies: timing may pace a transport but
 // never enter shared state, an RNG stream, a replay or a game decision.
-func (s *NetworkSystem) publishLinkMeasurement(p engine.NetworkPort, completedTick uint64) {
-	meter, ok := p.(engine.LinkMeasuringPort)
+func (s *NetworkSystem) publishLinkMeasurement(p link.Port, completedTick uint64) {
+	meter, ok := p.(link.LinkMeasuringPort)
 	if !ok || !s.enabled || !p.IsRunning() {
 		return
 	}
@@ -571,8 +571,8 @@ func (s *NetworkSystem) linkReport(completedTick uint64) link.LinkReport {
 
 // drain translates one tick's transport notifications into events: one poll, and a
 // viewer's every one, since its tick runs from all its feed carried for it.
-func (s *NetworkSystem) drain(p engine.NetworkPort) {
-	_, follows := p.(engine.FollowingPort)
+func (s *NetworkSystem) drain(p link.Port) {
+	_, follows := p.(link.FollowingPort)
 	for s.drainWith(p, p.Drain) == len(s.buf) && follows {
 	}
 }
@@ -589,13 +589,13 @@ func (s *NetworkSystem) DrainOffTick() (settle bool) {
 	s.refreshLink(p)
 	// A viewer's feed closing the tick past its own is its host going on, which a
 	// held viewer hears nowhere else: its ticks, and so its feed's, are stopped
-	if f, ok := p.(engine.FollowingPort); ok && f.Ready(s.localTick()+1) {
+	if f, ok := p.(link.FollowingPort); ok && f.Ready(s.localTick()+1) {
 		if r := s.world.Resources.Network; r != nil && r.OnAuthorityAhead != nil {
 			r.OnAuthorityAhead()
 		}
 	}
 	poll := p.Drain
-	if off, ok := p.(engine.OffTickDrainPort); ok {
+	if off, ok := p.(link.OffTickDrainPort); ok {
 		poll = off.DrainOffTick
 	}
 	s.drainWith(p, poll)
@@ -605,7 +605,7 @@ func (s *NetworkSystem) DrainOffTick() (settle bool) {
 
 // drainWith is one poll of the endpoint, whichever door it came through, and
 // returns how many notifications it took.
-func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound) int) int {
+func (s *NetworkSystem) drainWith(p link.Port, poll func([]link.Inbound) int) int {
 	s.takeAhead()
 	n := poll(s.buf[:])
 	for i := range n {
@@ -653,7 +653,7 @@ func (s *NetworkSystem) drainWith(p engine.NetworkPort, poll func([]link.Inbound
 }
 
 // publishConnectionTelemetry exposes the poll endpoint and D-14 latch state.
-func (s *NetworkSystem) publishConnectionTelemetry(p engine.NetworkPort) {
+func (s *NetworkSystem) publishConnectionTelemetry(p link.Port) {
 	peers, state := 0, "off"
 	if session := s.world.Session(); p == nil && s.world.FollowsJournal() && s.world.SessionShared() {
 		peers, state = int(session.Peers), session.Link
@@ -840,7 +840,7 @@ func (s *NetworkSystem) receiveSessionRestart(from uint32, addr []byte) {
 // past a participant's share of the port's queue, each of which closed its link, and
 // outbound ones a peer's send queue refused, which silently desynchronize two
 // instances. A new loss is logged as well as counted.
-func (s *NetworkSystem) publishTransportLoss(p engine.NetworkPort) {
+func (s *NetworkSystem) publishTransportLoss(p link.Port) {
 	if p == nil {
 		return
 	}
@@ -865,7 +865,7 @@ func (s *NetworkSystem) publishTransportLoss(p engine.NetworkPort) {
 // publishLinkBytes exposes what the links carried, by kind before the stream's
 // deflate and on the wire after it: the reading the netcode is planned by, which
 // an in-process mesh, which deflates nothing, has no figures for.
-func (s *NetworkSystem) publishLinkBytes(p engine.NetworkPort) {
+func (s *NetworkSystem) publishLinkBytes(p link.Port) {
 	totals, ok := p.(interface{ LinkTotals() link.LinkTotals })
 	if !ok {
 		return
@@ -879,7 +879,7 @@ func (s *NetworkSystem) publishLinkBytes(p engine.NetworkPort) {
 }
 
 // flushCrossings closes the epoch completedTick ends and sends it.
-func (s *NetworkSystem) flushCrossings(p engine.NetworkPort, completedTick uint64, active bool) {
+func (s *NetworkSystem) flushCrossings(p link.Port, completedTick uint64, active bool) {
 	batch, closed := s.closeEpoch(completedTick, active, s.authorityClosed())
 	if !closed {
 		return
@@ -1004,8 +1004,8 @@ func (s *NetworkSystem) scheduleCrossings(from uint32, body []byte) {
 }
 
 // release sends each link what a drain or the tick's close left it, as one frame.
-func (s *NetworkSystem) release(p engine.NetworkPort) {
-	if b, ok := p.(engine.BundlingPort); ok {
+func (s *NetworkSystem) release(p link.Port) {
+	if b, ok := p.(link.BundlingPort); ok {
 		b.Release()
 	}
 }
@@ -1173,7 +1173,7 @@ func (s *NetworkSystem) dispatch(tick uint64, holds bool) (local, peer int) {
 }
 
 // publishBarrierTelemetry reports playout lead and epochs that ran before a marker.
-func (s *NetworkSystem) publishBarrierTelemetry(nextTick uint64, p engine.NetworkPort) {
+func (s *NetworkSystem) publishBarrierTelemetry(nextTick uint64, p link.Port) {
 	if p == nil || !p.IsRunning() || p.PeerCount() == 0 {
 		s.statPeerLag.Store(0)
 		return

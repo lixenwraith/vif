@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
@@ -300,7 +299,7 @@ func (r *Reach) dialSuccessor() {
 	if !ok || successor == 0 || successor == u.Local() {
 		return
 	}
-	dialer, ok := r.inst.Transport().(engine.PeerDialingPort)
+	dialer, ok := r.inst.Transport().(link.PeerDialingPort)
 	if !ok {
 		return
 	}
@@ -335,7 +334,7 @@ func (r *Reach) dialHost() {
 	if !ok {
 		return
 	}
-	dialer, ok := r.inst.Transport().(engine.PeerDialingPort)
+	dialer, ok := r.inst.Transport().(link.PeerDialingPort)
 	if !ok {
 		return
 	}
@@ -382,7 +381,7 @@ func (r *Reach) retrySuccession() {
 	if again {
 		r.authority.sendReport()
 	}
-	dialer, ok := r.inst.Transport().(engine.PeerDialingPort)
+	dialer, ok := r.inst.Transport().(link.PeerDialingPort)
 	if !ok {
 		return
 	}
@@ -415,7 +414,7 @@ func (r *Reach) await(now time.Time) {
 // which a :leave may have replaced since; none in a session pinned to its host, which
 // nobody takes over. One refused for a time waits that out. A link opened is announced:
 // a record naming the new host was flooded before it, so the far end has to be asked.
-func (r *Reach) dial(dialer engine.PeerDialingPort, id link.PeerID, addr string) {
+func (r *Reach) dial(dialer link.PeerDialingPort, id link.PeerID, addr string) {
 	if r.authority.Fixed() {
 		return
 	}

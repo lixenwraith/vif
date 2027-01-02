@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
@@ -138,7 +137,7 @@ func silenceLimit(p *peerPublisher, tick time.Duration) int {
 // none, and the index alone would leave them holding nothing they can act on. Naming them
 // here keeps the skip recorded where it is made.
 // Caller MUST hold publishMu, and MUST NOT hold the world lock.
-func (c *Corrections) publishManifest(port engine.NetworkPort, index *snapshot.Manifest, due []uint32) ([]uint32, error) {
+func (c *Corrections) publishManifest(port link.Port, index *snapshot.Manifest, due []uint32) ([]uint32, error) {
 	started := time.Now() // [wall] telemetry only; outside the world lock
 	summary := index.Summary()
 	tick := summary.Header.Tick
@@ -287,7 +286,7 @@ func (c *Corrections) serveRequests() {
 
 // serveOne answers one request, falling back to a keyframe whenever a repair
 // cannot be built or would not be worth building.
-func (c *Corrections) serveOne(port engine.NetworkPort, pending received) {
+func (c *Corrections) serveOne(port link.Port, pending received) {
 	m := c.tel
 	req, err := func() (req snapshot.CorrectionRequest, err error) {
 		defer c.refusePanic("correction request", pending.from, &err)
@@ -546,7 +545,7 @@ func requestedSections(req snapshot.CorrectionRequest) string {
 // asked about, so a staler baseline is refreshed by reading the world, once a cadence for
 // every link together: a request that needs another sooner is left for the peer's next
 // answer. A held clock passes no cadence, and its one world answers every request.
-func (c *Corrections) sendKeyframeTo(port engine.NetworkPort, id uint32, minTick uint64) bool {
+func (c *Corrections) sendKeyframeTo(port link.Port, id uint32, minTick uint64) bool {
 	if port == nil {
 		return false
 	}

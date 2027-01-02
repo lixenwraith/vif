@@ -20,10 +20,6 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
-// A transport is asked whether it measures its links, so one short of a method would
-// turn the eviction policies off in silence.
-var _, _ engine.LinkMeasuringPort = (*link.SocketPort)(nil), (*link.MeshPort)(nil)
-
 // Authority is this instance's view of who authors and under which generation,
 // plus the succession it runs when that instance goes.
 type Authority struct {
@@ -345,7 +341,7 @@ func (u *Authority) driveEviction(now time.Time) {
 		clear(u.watch)
 		return
 	}
-	meter, _ := u.inst.Transport().(engine.LinkMeasuringPort)
+	meter, _ := u.inst.Transport().(link.LinkMeasuringPort)
 	local, played := u.inst.LocalParticipant(), u.inst.Rate()
 	seen := make(map[link.PeerID]bool, len(u.watch))
 	for _, e := range u.currentRoster() {
@@ -391,7 +387,7 @@ func (u *Authority) driveEviction(now time.Time) {
 // nobody else. A held bot is judged through its holder's link; a person on none of
 // this authority's links may reach it through any, so every link carries them too.
 func (u *Authority) driveIngress(now time.Time) {
-	meter, ok := u.inst.Transport().(engine.LinkMeasuringPort)
+	meter, ok := u.inst.Transport().(link.LinkMeasuringPort)
 	if u.slow.Window <= 0 || u.ingress <= 0 || !u.isAuthority() || !ok {
 		clear(u.metered)
 		return
@@ -526,7 +522,7 @@ type stallWatch struct {
 // too, since one that ticks is sound and its word or its link's end is waited for. A stand
 // after a record has no floor to breach nor ticks to count, and goes by the wall (standing).
 func (u *Authority) watchStall(breached bool) {
-	port, ok := u.inst.Transport().(engine.LinkMeasuringPort)
+	port, ok := u.inst.Transport().(link.LinkMeasuringPort)
 	holder := u.Holder()
 	if !ok || holder == 0 || u.inst.Seated() {
 		return // a seat shares its holder's fate, and stands still beside one that pauses

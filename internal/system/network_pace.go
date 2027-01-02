@@ -4,9 +4,9 @@ import (
 	"slices"
 
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // pacer keeps a guest's clock by its authority's epochs, or a viewer's by its feed. The world
@@ -68,7 +68,7 @@ func (s *playoutLead) reset() { s.pathAge, s.pathEpoch, s.leadCount, s.leadPushe
 // paceViewer trims a viewer's tick interval by the closed ticks it has in hand. The
 // least over a window is its slack against a record that comes late: it runs faster
 // with more than FeedSlackTicks and slower with less, and a tick not closed waits.
-func (s *pacer) paceViewer(f engine.FollowingPort) {
+func (s *pacer) paceViewer(f link.FollowingPort) {
 	r := s.world.Resources.Network
 	if r == nil {
 		return
@@ -179,7 +179,7 @@ func (s *playoutLead) noteAdopted() { s.leadPushed = 0 }
 // same tick. A guest's is the worst reading of the window: it rises at once and
 // falls as the higher readings age out, and with no peer there is no path to
 // read. Nothing commits the authority's crossings late, so it holds no reading.
-func (s *playoutLead) driveOwnLead(p engine.NetworkPort) {
+func (s *playoutLead) driveOwnLead(p link.Port) {
 	r := s.world.Resources.Network
 	authors := s.barrier.isCoordinator()
 	if r == nil || p == nil || !p.IsRunning() || s.world.Watches() || p.PeerCount() == 0 && !authors {

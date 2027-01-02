@@ -314,14 +314,14 @@ func (m *Membership) adoptMapLatch(an event.JournalAnchor) {
 // AttachTransport binds a transport to this run, for a harness or an embedder that
 // builds its own endpoint instead of taking the one NetworkService contributes.
 // NetworkSystem reads the port per tick, so this needs no re-registration.
-func (m *Membership) AttachTransport(port engine.NetworkPort) {
+func (m *Membership) AttachTransport(port link.Port) {
 	m.world.RunSafe(func() { m.attachTransportLocked(port) })
 }
 
 // attachTransportLocked is AttachTransport for a caller that already holds the
 // world lock — the operator command path does, because mode/ runs inside it.
 // Caller MUST hold updateMutex.
-func (m *Membership) attachTransportLocked(port engine.NetworkPort) {
+func (m *Membership) attachTransportLocked(port link.Port) {
 	m.attachResourceLocked(engine.NewNetworkResource(port))
 }
 
@@ -346,7 +346,7 @@ func (m *Membership) BindSessionHooks(r *engine.NetworkResource) {
 	r.Relay = uint32(m.joinedThrough)
 	r.OnDeparture = m.participantDeparted
 	// Replays and staging worlds apply roster changes without ending their viewer.
-	if _, live := r.Port.(engine.PeerDroppingPort); live {
+	if _, live := r.Port.(link.PeerDroppingPort); live {
 		r.OnDismissed = func(shed, dropped bool) {
 			m.shed.Store(shed)
 			m.wasDropped.Store(dropped)

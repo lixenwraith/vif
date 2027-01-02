@@ -56,7 +56,7 @@ type Instance interface {
 
 	// Transport is the attached endpoint, nil outside a session; DrainOffTick
 	// translates what it holds without advancing a tick.
-	Transport() engine.NetworkPort
+	Transport() link.Port
 	// Downstream lists the linked participants behind this instance: the ones it
 	// forwards the authority's artifacts to and answers for.
 	Downstream() []uint32

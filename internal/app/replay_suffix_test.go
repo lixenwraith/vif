@@ -12,7 +12,6 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
@@ -905,7 +904,7 @@ func TestAnInstallIsJournaledWhereItWasWritten(t *testing.T) {
 // ticks they named while the authority's corrections still reach the guest on time.
 func lagHostReceive(t *testing.T, a *App, ticks uint64) {
 	t.Helper()
-	var port engine.NetworkPort
+	var port link.Port
 	a.World().RunSafe(func() {
 		if r := a.World().Resources.Network; r != nil {
 			port = r.Port

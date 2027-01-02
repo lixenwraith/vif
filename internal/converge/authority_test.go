@@ -1290,7 +1290,7 @@ func TestARelayThatBringsALaterTermIsLetGo(t *testing.T) {
 		node := &dialingNode{MeshPort: mesh.Node(4), mesh: mesh, down: true}
 		runs := make([]*run, 4)
 		for i, up := range []link.PeerID{0, 0, 2, 3} {
-			var port engine.NetworkPort = mesh.Node(link.PeerID(i + 1))
+			var port link.Port = mesh.Node(link.PeerID(i + 1))
 			if i == 3 {
 				port = node
 			}
@@ -3123,7 +3123,7 @@ func followThroughRelay(t *testing.T) (*run, *dialingNode) {
 	chain := network.SuccessionChain{{ID: 2, Addr: "mesh:2"}, {ID: 3, Addr: "mesh:3"}}
 	runs := make([]*run, 4)
 	for i := range runs {
-		var port engine.NetworkPort = mesh.Node(link.PeerID(i + 1))
+		var port link.Port = mesh.Node(link.PeerID(i + 1))
 		if i == 3 {
 			port = far
 		}
@@ -3303,7 +3303,7 @@ func successorOutOfReach(t *testing.T) (*run, *dialingNode) {
 	chain := network.SuccessionChain{{ID: 2, Addr: "mesh:2"}, {ID: 3, Addr: "mesh:3"}, {ID: 4, Addr: "mesh:4"}}
 	runs := make([]*run, 4)
 	for i := range runs {
-		var port engine.NetworkPort = mesh.Node(link.PeerID(i + 1))
+		var port link.Port = mesh.Node(link.PeerID(i + 1))
 		if i == 3 {
 			port = node
 		}
@@ -3780,7 +3780,7 @@ func TestAnAuthorityRetiresAPersonItNeitherLinksNorHears(t *testing.T) {
 	}
 	stopped := network.NewMesh().Node(1)
 	stopped.Close()
-	hosting := func(local uint32, port engine.NetworkPort) *run {
+	hosting := func(local uint32, port link.Port) *run {
 		r := newRun(t, local, port, slices.Clone(members))
 		r.open(1, nil, true)
 		r.world.heard = map[uint32]uint64{}

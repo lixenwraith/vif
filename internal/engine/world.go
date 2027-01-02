@@ -14,6 +14,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/prof"
 	"github.com/lixenwraith/vif/internal/vlog"
+	link "github.com/lixenwraith/vif/pkg/network"
 	"github.com/lixenwraith/vif/pkg/position"
 	"github.com/lixenwraith/vmath"
 )
@@ -699,7 +700,7 @@ func (w *World) TickGranted() bool {
 	if r == nil {
 		return true
 	}
-	f, ok := r.Port.(FollowingPort)
+	f, ok := r.Port.(link.FollowingPort)
 	return !ok || f.Ready(w.Resources.Game.State.GetGameTicks()+1)
 }
 

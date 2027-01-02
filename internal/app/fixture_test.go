@@ -10,7 +10,6 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
@@ -67,7 +66,7 @@ func hostMigrating(t *testing.T, a *App) {
 // and the door it takes joins at once it hosts.
 func portOf(t *testing.T, a *App) *link.SocketPort {
 	t.Helper()
-	var port engine.NetworkPort
+	var port link.Port
 	a.World().RunSafe(func() {
 		if r := a.world.Resources.Network; r != nil {
 			port = r.Port
