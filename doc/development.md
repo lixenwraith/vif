@@ -551,7 +551,7 @@ and its slot is `parameter.NoPlayerSlot`.
 A server has no terminal to derive geometry from, so `-size` fixes the D-14 map
 latch every joiner adopts; without it the first person's terminal sizes the map
 before the lobby closes (`adoptLobbyGeometry`,
-`internal/app/internal/membership/session.go`), or a
+`internal/app/internal/membership/lobby.go`), or a
 bot's 120x40 when it seats bots of its own, as those start the game at once. A
 scenario that sets up its own map keeps it either way. It logs a session summary
 periodically rather than drawing a status bar, so `-l -lv info` is how the run is
@@ -585,7 +585,7 @@ example above holds at most four guests but plays as soon as one arrives. An
 interactive `-host` plays from its first tick and opens its port once the clock
 runs. Only a driven host (`-script`, or a `-headless`/`-watch` bot) that names
 `-players` waits in its lobby for that whole party before releasing tick zero
-(`lobbyQuorum`, `internal/app/internal/membership/session.go`). A dialing host is
+(`lobbyQuorum`, `internal/app/internal/membership/lobby.go`). A dialing host is
 admitted at most `parameter.NetworkAdmitBurst` times per `NetworkAdmitWindow`,
 because the admission that follows a handshake reads and sends a whole world and a
 peer cycling through it would otherwise spend one connect per capture. A run's own
@@ -1802,7 +1802,7 @@ A change made for performance reports its reading before and after
 | Browser host | `cmd/vif/browser.go`, `web/index.html`, `web/vif.js`, `web/terminal.css`, `web/fonts/`; the terminal module's `page_js.go`, `web/page.js`, `web/worker.js` |
 | Desktop window and the build's own speakers | `cmd/vif/gui.go`, `gui_windows.go`, `speakers.go`, `pulse.go`, `alsa.go`, `wasapi.go`; the terminal module's `window` |
 | Android host | `android/game`, `android/app/src/main/java/com/lixen/vif`, `android/toolchain.sh` |
-| Session admission: keys, passes, tickets, passphrase doors and accounts | `internal/network/admission.go`, `account.go`, `session.go`, `internal/app/internal/membership/place.go`, `signin.go`, `credential.go`, `site.go`, `session.go`; [Auth and session design](auth-session-design.md) |
+| Session admission: keys, passes, tickets, passphrase doors and accounts | `internal/network/admission.go`, `account.go`, `session.go`, `internal/app/internal/membership/place.go`, `signin.go`, `credential.go`, `site.go`, `admission.go`; [Auth and session design](auth-session-design.md) |
 | Doors, the `vifs://` TLS front door and its trust | `pkg/network/endpoint.go`, `pkg/websocket`, `internal/app/internal/config/membership.go` |
 | Fleet router and the identity service's forward | `tool/vif-router`, `deploy/guest`, `deploy/k3s`, `deploy/website/vif.nginx.example`; the service itself is `lixenwraith/identity` |
 | Logging | `internal/vlog/*.go` |

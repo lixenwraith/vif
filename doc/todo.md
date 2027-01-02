@@ -1516,7 +1516,7 @@ second and third alone. What that leaves (read, not run):
 
 - Priority: P2
 - Status: backlog
-- Affected files: `internal/app/internal/membership/session.go` (`keepOutKey`),
+- Affected files: `internal/app/internal/membership/departure.go` (`keepOutKey`),
   `internal/event/payload.go` (`ParticipantDepartedPayload`)
 - Guide: [Auth and session design §3.4](auth-session-design.md#34-session-passes)
 
@@ -2341,7 +2341,7 @@ transferred world instead of a scenario.
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/app/internal/membership/session.go`,
+- Affected files: `internal/app/internal/membership/lobby.go` (`lobbyQuorum`),
   `internal/app/serve.go`, `wad/scenario/base/td`
 - Guide: [FSM and configuration](fsm-and-configuration.md#3-root-schema) §3
 
@@ -2356,7 +2356,7 @@ spawns that do not anchor on a cursor: the gold cycle fails and retries with non
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/app/loop.go` (`setAway`),
-  `internal/app/internal/membership/session.go` (`admitLateJoiner`)
+  `internal/app/internal/membership/midrun.go` (`admitLateJoiner`)
 - Guide: [Multi-player §5.5](multi-player.md#55-leaving-a-session)
 
 On Android, a run whose session ends while its player is away pauses until they return,

@@ -1517,7 +1517,7 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
   `network_rules.go` (who may author a crossing) and `network_station.go` (what each
   reads of the world, and the status cells)
 - Authority, succession, reach and corrections: `internal/converge`
-- Startup session assembly: `internal/app/internal/membership/session.go`;
+- Startup session assembly: `internal/app/internal/membership/lobby.go`, `dial.go`;
   `internal/app/membership.go`, `app.go`, `loop.go`, `network_socket.go`,
   `network_wasm.go`
 - Session commands, mid-run gate and a joiner's install:
