@@ -10,9 +10,9 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // lostChange is what a reset interrupted of one participant's place: an arrival the

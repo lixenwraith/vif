@@ -21,12 +21,23 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/service"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
+)
+
+// The session layer counts by five constants of its own that the game counts by too: vif
+// compiles only while each is the game's. A duration is divided down, as its nanoseconds
+// overflow a 32-bit length.
+var (
+	_ [network.MaxPlayers]struct{}                    = [parameter.MaxPlayers]struct{}{}
+	_ [network.NoSlot]struct{}                        = [parameter.NoPlayerSlot]struct{}{}
+	_ [network.AwayWindow / time.Millisecond]struct{} = [parameter.SessionAwayWindow / time.Millisecond]struct{}{}
+	_ [network.ScheduledMax]struct{}                  = [parameter.NetworkScheduledMax]struct{}{}
+	_ [network.FeedRecordTicks]struct{}               = [parameter.FeedRecordTicks]struct{}{}
 )
 
 // Membership is the run's place in its session: hosting and joining, the roster and
@@ -335,7 +346,7 @@ type Wiring struct {
 	// :join, whose seat waits for their press (joinWaits). A run dialed on
 	// its own, or whose player already pressed, takes its seat once its world is built.
 	// ReadyPeriod is how long this run's doors keep a prepared join for its press, a
-	// harness's to shorten; zero is parameter.NetworkJoinPressWindow.
+	// harness's to shorten; zero is network.JoinPressWindow.
 	JoinPress   bool
 	ReadyPeriod time.Duration
 

@@ -3,9 +3,9 @@ package converge
 import (
 	"slices"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // authorityFrame is one queued succession message.

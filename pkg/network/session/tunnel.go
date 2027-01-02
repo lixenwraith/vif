@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"cmp"
@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -97,7 +96,7 @@ type Published struct {
 var ErrDoorUnanswered = errors.New("the door did not open in time")
 
 // ErrHostAway refuses a dial on a routed game whose host is away, its name kept for it
-// within NetworkTunnelResumeWindow, or whose door does not open for a watch: a viewer
+// within tunnelResumeWindow, or whose door does not open for a watch: a viewer
 // dials it again for as long as it is told so.
 var ErrHostAway = &Refusal{Code: RefusalAway, Reason: "the game's host is away"}
 
@@ -108,7 +107,7 @@ var ErrDoorTaken = &Refusal{Code: RefusalIdentity, Reason: "this door is publish
 var ErrNoDoor = errors.New("no door is published under this name")
 
 // ErrNoDoorToResume refuses a run resuming a name this router never issued, a pod's or
-// anyone's, one it issued longer ago than NetworkTunnelResumeWindow, or, for a game, a
+// anyone's, one it issued longer ago than tunnelResumeWindow, or, for a game, a
 // relay's door: the run publishes anew.
 var ErrNoDoorToResume = &Refusal{Code: RefusalIdentity, Reason: "no door of this name was published here to resume"}
 
@@ -121,7 +120,7 @@ var ErrDoorDropped = &Refusal{Code: RefusalDropped, Reason: "the site closed thi
 var ErrDoorsPerAddress = &Refusal{Code: RefusalFull, Reason: "this address publishes as many doors as it may"}
 
 // ErrDoorFull refuses a dial on a door carrying as many streams as one may
-// (NetworkTunnelStreams).
+// (tunnelStreams).
 var ErrDoorFull = &Refusal{Code: RefusalFull, Reason: "this door carries as many connections as it may"}
 
 // PublishedDoor is one door a router carries: its name, the name its run answers
@@ -184,7 +183,7 @@ type TunnelHub struct {
 	max          int
 	perAddress   int // doors one address may hold at once; 0 for no bound
 	resumeWindow time.Duration
-	dropGrace    time.Duration // NetworkTunnelDropGrace, a test's to shorten
+	dropGrace    time.Duration // tunnelDropGrace, a test's to shorten
 
 	mu       sync.Mutex
 	numbered uint64 // the last door's number
@@ -215,8 +214,8 @@ const lostKept = 64
 // NewTunnelHub carries at most max doors, perAddress of them from one address, each
 // reached at link(id).
 func NewTunnelHub(link func(id string) string, max, perAddress int) *TunnelHub {
-	return &TunnelHub{link: link, max: max, perAddress: perAddress, resumeWindow: parameter.NetworkTunnelResumeWindow,
-		dropGrace: parameter.NetworkTunnelDropGrace,
+	return &TunnelHub{link: link, max: max, perAddress: perAddress, resumeWindow: tunnelResumeWindow,
+		dropGrace: tunnelDropGrace,
 		doors:     make(map[string]*PublishedDoor), held: make(map[string]int), lost: make(map[string]lostDoor)}
 }
 
@@ -255,7 +254,7 @@ func (h *TunnelHub) Publish(control net.Conn, from string, req PublishRequest) (
 		}
 	}
 	body, _ := json.Marshal(ans) // plain data cannot fail to encode
-	_ = control.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
+	_ = control.SetWriteDeadline(time.Now().Add(TunnelOpenTimeout))
 	written := link.NewMessage(MsgSessionPublished, body).Encode(control)
 	_ = control.SetWriteDeadline(time.Time{})
 	if err == nil {
@@ -451,7 +450,7 @@ func (h *TunnelHub) unlist(l *listing) {
 
 // Serve reads the door's control connection until it ends, its streams with it:
 // keeps are answered, a host's report of its game kept, and a run silent past
-// NetworkTunnelKeepLost is gone. The door is removed with it, for good where its
+// tunnelKeepLost is gone. The door is removed with it, for good where its
 // run ended it, which it reports.
 func (h *TunnelHub) Serve(d *PublishedDoor) (ended bool) {
 	defer h.remove(d, false)
@@ -659,7 +658,7 @@ func RefusePublish(conn net.Conn, cause error) {
 	var ans Published
 	ans.Refuse(cause)
 	body, _ := json.Marshal(ans)
-	_ = conn.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
+	_ = conn.SetWriteDeadline(time.Now().Add(TunnelOpenTimeout))
 	_ = link.NewMessage(MsgSessionPublished, body).Encode(conn)
 }
 
@@ -670,7 +669,7 @@ type DoorTunnel struct {
 	Router  string // the router's front door: host:port, or vifs://host:port under TLS
 	Session string // the name this run's door answers to
 	// Game is what a host's own door reports of its game, read on publishing and each
-	// NetworkTunnelStateInterval after, sent when it changed: the door is then a routed
+	// tunnelStateInterval after, sent when it changed: the door is then a routed
 	// game, listed where Public. Nil publishes a relay's door.
 	Game   func() GameState
 	Public bool
@@ -791,7 +790,7 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 		req.Game = &game
 	}
 	body, _ := json.Marshal(req)
-	_ = conn.SetReadDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
+	_ = conn.SetReadDeadline(time.Now().Add(TunnelOpenTimeout))
 	if err := m.send(MsgSessionPublish, nil, body); err != nil {
 		return m.fail(err) // why the write failed
 	}
@@ -823,7 +822,7 @@ func (t *DoorTunnel) hold(ctx context.Context, published func(string), serve fun
 		serve = func(conn net.Conn) { _ = conn.Close() }
 	}
 	return m.serve(func(msg *link.Message) error {
-		if msg.Type == MsgTunnelSay && t.Said != nil && len(msg.Payload) <= parameter.SessionAnnounceMax {
+		if msg.Type == MsgTunnelSay && t.Said != nil && len(msg.Payload) <= AnnounceMax {
 			t.Said(string(msg.Payload))
 		}
 		return nil
@@ -840,11 +839,11 @@ func (t *DoorTunnel) release(m *mux) {
 		return
 	}
 	// Closed by it, so a router that reads nothing holds no write past it
-	defer time.AfterFunc(parameter.NetworkTunnelEndWait, func() { _ = m.fail(net.ErrClosed) }).Stop()
+	defer time.AfterFunc(TunnelEndWait, func() { _ = m.fail(net.ErrClosed) }).Stop()
 	select {
 	case <-m.finish():
 	case <-m.done:
-	case <-time.After(parameter.NetworkTunnelEndWait / 2): // the router is told, whoever holds a stream open
+	case <-time.After(TunnelEndWait / 2): // the router is told, whoever holds a stream open
 	}
 	_ = m.send(MsgTunnelEnd, nil, nil)
 	<-m.done
@@ -854,11 +853,11 @@ func (t *DoorTunnel) release(m *mux) {
 // game whenever it changed from sent, the one it published with; a write that fails
 // ends the connection.
 func (t *DoorTunnel) keep(ctx context.Context, m *mux, sent *GameState) {
-	keep := time.NewTicker(parameter.NetworkTunnelKeepInterval)
+	keep := time.NewTicker(tunnelKeepInterval)
 	defer keep.Stop()
 	var report <-chan time.Time
 	if sent != nil {
-		read := time.NewTicker(parameter.NetworkTunnelStateInterval)
+		read := time.NewTicker(tunnelStateInterval)
 		defer read.Stop()
 		report = read.C
 	}
@@ -888,7 +887,7 @@ func (t *DoorTunnel) dial() (net.Conn, error) {
 		return t.Dial(t.Router)
 	}
 	cfg := link.DefaultConfig()
-	cfg.ConnectTimeout, cfg.TLS, cfg.DoorPin = parameter.NetworkJoinConnectTimeout, t.Trust, t.DoorPin
+	cfg.ConnectTimeout, cfg.TLS, cfg.DoorPin = JoinConnectTimeout, t.Trust, t.DoorPin
 	return link.Dial(t.Router, cfg)
 }
 

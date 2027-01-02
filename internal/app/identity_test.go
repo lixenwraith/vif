@@ -10,9 +10,9 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/manifest"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // TestTheHostRefusesAPeerThatSkippedItsOwnCheck is the whole point of moving the
@@ -38,7 +38,7 @@ func TestTheHostRefusesAPeerThatSkippedItsOwnCheck(t *testing.T) {
 	}
 	defer pending.Close()
 
-	report := network.JoinerReport{Width: 120, Height: 40, Identity: membership.IdentityFromAnchor(offered.Anchor)}
+	report := network.JoinerReport{Width: 120, Height: 40, Identity: membership.IdentityFromAnchor(anchorOf(t, offered))}
 	report.Identity.Simulation = "0000000000000000"
 
 	// Complete reports the acceptance; the host's refusal reaches its error channel.

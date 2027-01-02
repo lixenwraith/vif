@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"bytes"
@@ -11,8 +11,6 @@ import (
 	"time"
 
 	link "github.com/lixenwraith/vif/pkg/network"
-
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // scripted is a dialer whose bytes are fixed in advance, and keeps what the
@@ -102,7 +100,7 @@ func FuzzAJoinHandshakeHoldsOnlyTheIdentityItAdmits(f *testing.F) {
 	add(frames(MsgSessionRoute, []byte("another"), MsgAuthRequest, proven(player), MsgJoinReply, reply), true, true, true, true)
 	add(frames(MsgSessionRoute, bytes.Repeat([]byte{'n'}, MaxSessionName+1)), true, true, true, true)
 	add(opened(MsgAuthRequest, proven(player, second), MsgJoinSeat, []byte{}, MsgJoinReply, reply), false, true, true, true)
-	add(opened(MsgAuthRequest, proven(slices.Repeat([]Key{player}, parameter.PlacesKept+1)...), MsgJoinReply, reply), false, true, true, true)
+	add(opened(MsgAuthRequest, proven(slices.Repeat([]Key{player}, PlacesKept+1)...), MsgJoinReply, reply), false, true, true, true)
 	add(opened(MsgAuthRequest, AuthRequest{Keys: []Proof{{Key: []byte("not a key"), Sig: []byte("nor a signature")}}}, MsgJoinReply, reply), false, true, true, true)
 	add(opened(MsgAuthRequest, AuthRequest{}, MsgJoinReply, reply), false, true, true, true)
 	add(opened(MsgAuthRequest, []byte("not an answer"), MsgJoinReply, reply), false, true, true, true)
@@ -466,7 +464,7 @@ func FuzzAWatchHeadGivesAViewerNoPlace(f *testing.F) {
 	f.Add(whole)
 	f.Add(placed)
 	for what, edit := range map[string]func(*WatchHead){
-		"more frames than a session schedules": func(h *WatchHead) { h.Epochs = make([][]byte, parameter.NetworkScheduledMax+1) },
+		"more frames than a session schedules": func(h *WatchHead) { h.Epochs = make([][]byte, ScheduledMax+1) },
 		"an offer longer than a frame": func(h *WatchHead) {
 			h.Offer.Roster = slices.Repeat(h.Offer.Roster, link.MaxPayloadSize/len(`{"id":1,"slot":0}`))
 		},
@@ -487,7 +485,7 @@ func FuzzAWatchHeadGivesAViewerNoPlace(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if max(len(h.Epochs), len(h.States)) > parameter.NetworkScheduledMax {
+		if max(len(h.Epochs), len(h.States)) > ScheduledMax {
 			t.Fatalf("a viewer was handed %d epochs and %d states", len(h.Epochs), len(h.States))
 		}
 		o := h.Offer

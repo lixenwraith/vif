@@ -17,6 +17,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/status"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // MetaSystem handles meta-game commands like Reset, Telemetry, Debug, and Help
@@ -571,7 +572,7 @@ func (s *MetaSystem) handleMessageRequest(payload *event.MetaStatusMessagePayloa
 
 // handleAnnounce shows what the session's server told everyone in it.
 func (s *MetaSystem) handleAnnounce(text string) {
-	if text = link.PlainLine(text, parameter.SessionAnnounceMax); text != "" {
+	if text = link.PlainLine(text, network.AnnounceMax); text != "" {
 		s.ctx.SetStatusMessage(text, parameter.StatusAnnounce)
 	}
 }

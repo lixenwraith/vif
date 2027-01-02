@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/pkg/linkpace"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // chainOf renders identities as chain entries, at an address nobody dials: an
@@ -3338,8 +3338,8 @@ func TestADialRefusedForATimeWaitsItOut(t *testing.T) {
 		far.r.mu.Lock()
 		until, tries := far.r.told[2], far.r.succTries+far.r.hostTries
 		far.r.mu.Unlock()
-		if until.Before(from.Add(parameter.NetworkAdmitWindow)) || until.After(time.Now().Add(parameter.NetworkAdmitWindow)) {
-			t.Fatalf("%s: told to wait an hour, the next dial is due in %v; want a window, %v", name, time.Until(until), parameter.NetworkAdmitWindow)
+		if until.Before(from.Add(network.AdmitWindow)) || until.After(time.Now().Add(network.AdmitWindow)) {
+			t.Fatalf("%s: told to wait an hour, the next dial is due in %v; want a window, %v", name, time.Until(until), network.AdmitWindow)
 		}
 		drive(false)
 		dialed := waitDials(t, far, node, base+1)
@@ -3856,8 +3856,8 @@ func (p answering) LinkMetric(uint32) linkpace.Metrics { return *p.far }
 // viewer and an authority judge nobody.
 func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
 	t.Parallel()
-	const probeTicks = uint64(parameter.NetworkProbeInterval / parameter.GameUpdateInterval)
-	wait := uint64(parameter.NetworkLinkDeadAfter / parameter.GameUpdateInterval)
+	const probeTicks = uint64(network.ProbeInterval / parameter.GameUpdateInterval)
+	wait := uint64(network.LinkDeadAfter / parameter.GameUpdateInterval)
 	look := func(r *run, ticks uint64, when string, want ...uint32) {
 		t.Helper()
 		r.world.advance(ticks)
@@ -3892,7 +3892,7 @@ func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
 		look(guest, 1, c.when+" as the bound ran out")
 	}
 	look(guest, wait, "past the bound over a link that answers nothing")
-	far.Samples += int(parameter.NetworkProbeLostAfter / parameter.NetworkProbeInterval)
+	far.Samples += int(network.ProbeLostAfter / network.ProbeInterval)
 	look(guest, 0, "that link answering again, and no epoch", 1)
 	look(guest, 1, "that link still to close", 1)
 
@@ -3907,7 +3907,7 @@ func TestAGuestLeavesALinkItsAuthoritysEpochsStoppedOn(t *testing.T) {
 		r, mesh, far := hearing(t, 2)
 		look(r, 0, "behind a relay")
 		far.Samples += int(wait / probeTicks)
-		look(r, uint64(parameter.NetworkLinkDeadAfter/parameter.GameUpdateInterval), "behind a relay, a tick short of a breach")
+		look(r, uint64(network.LinkDeadAfter/parameter.GameUpdateInterval), "behind a relay, a tick short of a breach")
 		change(r, mesh)
 		look(r, 1, when)
 	}
@@ -3948,19 +3948,19 @@ func TestAGuestJudgesItsRelayByThatOnesOwnTick(t *testing.T) {
 			r, _, far := hearing(t, relay)
 			r.world.rate, r.world.interval = rate, interval
 			tick := rate.Wall(interval)
-			step := parameter.NetworkProbeLostAfter / tick
+			step := network.ProbeLostAfter / tick
 			for in := time.Duration(0); in < parameter.SessionAwayWindow; in += step * tick {
 				if r.c.observeFloor(); len(r.world.dropped) != 0 {
 					return in
 				}
 				r.world.advance(uint64(step))
-				far.Samples += int(step * tick / parameter.NetworkProbeInterval)
+				far.Samples += int(step * tick / network.ProbeInterval)
 				each(r, far)
 			}
 			return 0
 		}
 		host, still := closes(0, ticks), closes(2, nothing)
-		if host < parameter.NetworkLinkDeadAfter || still != host {
+		if host < network.LinkDeadAfter || still != host {
 			t.Errorf("at %s, a tick %v, a guest closes its host's link %v after the last epoch and a still relay's %v after; want both at once, a silent link's wait on at least",
 				rate, interval, host, still)
 		}
@@ -4011,7 +4011,7 @@ func aStandAfterARecordEnds(t *testing.T) {
 				return in
 			}
 			rewind(r, step)
-			far.Samples += int(step / parameter.NetworkProbeInterval)
+			far.Samples += int(step / network.ProbeInterval)
 			each(r, far, in)
 		}
 		return 0
@@ -4110,7 +4110,7 @@ func TestAStandingSurvivorAsksALinkThatIsUp(t *testing.T) {
 		}
 	}
 	stand(passes, func() {
-		far.Samples += int(parameter.NetworkRejoinPassInterval / 2 / parameter.NetworkProbeInterval)
+		far.Samples += int(parameter.NetworkRejoinPassInterval / 2 / network.ProbeInterval)
 		far.Tick++
 	})
 	if got := said(relay); got < passes-2 || got > passes || len(r.world.dropped) != 0 {
@@ -4166,7 +4166,7 @@ func TestAStandingSurvivorLeavesNoHostThatHolds(t *testing.T) {
 			for _, r := range group {
 				rewind(r, step)
 			}
-			far.Samples += int(step / parameter.NetworkProbeInterval)
+			far.Samples += int(step / network.ProbeInterval)
 			if err := host.c.PublishDue(); err != nil {
 				t.Fatal(err)
 			}

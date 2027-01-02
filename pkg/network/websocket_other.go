@@ -58,8 +58,8 @@ func RouteAnswered(err error) bool {
 	return errors.As(err, &refused)
 }
 
-// buildDialsTCP is whether this build has a socket to dial a host:port with.
-const buildDialsTCP = true
+// DialsTCP is whether this build has a socket to dial a host:port with.
+const DialsTCP = true
 
 // wsListener answers ws:// upgrades on a TCP port, under TLS for wss://, and yields
 // each as a stream, so the accept loop's handshake budget and per-address admission

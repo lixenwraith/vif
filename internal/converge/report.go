@@ -2,12 +2,12 @@ package converge
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // PeerCadence is one link's operating point and the measurements it came from.
@@ -157,7 +157,7 @@ type AuthorityReport struct {
 	Retained   int
 	RetainedAt uint64
 	Roster     []network.RosterEntry
-	Anchor     event.JoinAnchor
+	Anchor     json.RawMessage
 }
 
 // Authoring reports whether this instance is the one publishing the world, which

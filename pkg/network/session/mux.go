@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"bufio"
@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -86,7 +85,7 @@ func (m *mux) send(kind link.MessageType, head, body []byte) error {
 
 func (m *mux) sendLocked(kind link.MessageType, head, body []byte) error {
 	m.frame = append(append(m.frame[:0], head...), body...)
-	_ = m.conn.SetWriteDeadline(time.Now().Add(parameter.NetworkTunnelOpenTimeout))
+	_ = m.conn.SetWriteDeadline(time.Now().Add(TunnelOpenTimeout))
 	err := link.NewMessage(kind, m.frame).Encode(m.out)
 	if err == nil {
 		err = m.out.Flush()
@@ -134,12 +133,12 @@ func (m *mux) settle() {
 // serve reads the control connection until it ends, as its one reader, and returns
 // why: a stream's frames go to the stream, any other to control, and a stream the
 // peer opens to taken, on a goroutine of its own. Every stream ends with it. A
-// connection silent past NetworkTunnelKeepLost is gone.
+// connection silent past tunnelKeepLost is gone.
 func (m *mux) serve(control func(*link.Message) error, taken func(net.Conn)) error {
 	defer m.fail(errControlEnded) // where it panicked: every other end has its cause
 	go m.settle()
 	for {
-		_ = m.conn.SetReadDeadline(time.Now().Add(parameter.NetworkTunnelKeepLost))
+		_ = m.conn.SetReadDeadline(time.Now().Add(tunnelKeepLost))
 		msg, err := link.Decode(m.conn)
 		if err == nil {
 			err = m.take(msg, control, taken)
@@ -205,7 +204,7 @@ func (m *mux) opened(id uint32, leaves []byte, taken func(net.Conn)) error {
 	}
 	m.last = id
 	var s *muxStream
-	if m.err == nil && m.empty == nil && len(m.streams) < parameter.NetworkTunnelStreams {
+	if m.err == nil && m.empty == nil && len(m.streams) < tunnelStreams {
 		s = m.addLocked(id)
 		s.accepted, s.leaves = true, shown
 	}
@@ -250,7 +249,7 @@ func (m *mux) next(leaves ...[]byte) (*muxStream, error) {
 			_ = m.fail(errMuxSpent) // an id is never used twice, so its run publishes again
 		}
 		return nil, ErrDoorUnanswered
-	case len(m.streams) >= parameter.NetworkTunnelStreams:
+	case len(m.streams) >= tunnelStreams:
 		m.mu.Unlock()
 		return nil, ErrDoorFull
 	}
@@ -267,7 +266,7 @@ func (m *mux) next(leaves ...[]byte) (*muxStream, error) {
 
 // addLocked registers a stream under id. Caller holds mu.
 func (m *mux) addLocked(id uint32) *muxStream {
-	s := &muxStream{m: m, id: id, recvCredit: parameter.NetworkTunnelStreamWindow, sendCredit: parameter.NetworkTunnelStreamWindow}
+	s := &muxStream{m: m, id: id, recvCredit: TunnelStreamWindow, sendCredit: TunnelStreamWindow}
 	s.wake.L = &s.mu
 	m.streams[id] = s
 	return s
@@ -402,7 +401,7 @@ func (s *muxStream) took(kind link.MessageType, body []byte) (over, broke bool) 
 			s.buf = append(s.buf, body...)
 		}
 	case MsgTunnelWindow:
-		room := int64(parameter.NetworkTunnelStreamWindow - s.sendCredit)
+		room := int64(TunnelStreamWindow - s.sendCredit)
 		if broke = len(body) != 4 || int64(binary.BigEndian.Uint32(body)) > room; !broke {
 			s.sendCredit += int(binary.BigEndian.Uint32(body))
 		}
@@ -459,11 +458,11 @@ func (s *muxStream) read(p []byte) (n, grant int, err error) {
 			n = copy(p, s.buf[s.off:])
 			if s.off += n; s.off == len(s.buf) {
 				s.buf, s.off = s.buf[:0], 0
-				if cap(s.buf) > parameter.NetworkTunnelChunk {
+				if cap(s.buf) > tunnelChunk {
 					s.buf = nil // a burst grew it, and a quiet stream holds no window
 				}
 			}
-			if s.consumed += n; s.consumed >= parameter.NetworkTunnelStreamWindow/2 && !s.rfin && !s.gone {
+			if s.consumed += n; s.consumed >= TunnelStreamWindow/2 && !s.rfin && !s.gone {
 				grant, s.consumed = s.consumed, 0
 				s.recvCredit += grant
 			}
@@ -507,7 +506,7 @@ func (s *muxStream) credit(want int) (int, error) {
 		case s.wd.passed():
 			return 0, os.ErrDeadlineExceeded
 		case s.sendCredit > 0:
-			n := min(want, s.sendCredit, parameter.NetworkTunnelChunk)
+			n := min(want, s.sendCredit, tunnelChunk)
 			s.sendCredit -= n
 			return n, nil
 		}

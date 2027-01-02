@@ -331,7 +331,8 @@ Tests · Locks · Docs · Git and branches.
   built once (`go test -c`), its tests listed (`-test.list`) and dealt to six
   processes run from the package's directory (`-test.run`), an `XDG_STATE_HOME` each,
   take 40 seconds on four cores, where one takes near three minutes. Past eight
-  processes, one can be handed the port another's `freeAddress` just let go.
+  processes, or beside anything else that opens ports, one can be handed the port
+  another's `freeAddress` just let go.
 - No test reads most of what the status line, the menu and the log say, and a scripted
   rename reaches a log key as easily as a name. A change meant to alter none of it is
   held to main: both trees' string literals listed by a `go/parser` pass, and one

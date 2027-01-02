@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // The live load, `vif-router load`: stand-in routed games published through a running

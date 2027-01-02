@@ -14,9 +14,9 @@ import (
 
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // receiver is a guest of a two-participant session, which is the side that

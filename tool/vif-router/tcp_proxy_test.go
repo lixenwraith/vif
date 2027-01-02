@@ -25,9 +25,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
 
@@ -1249,7 +1249,7 @@ func TestADialerRefusedAgainWritesOneRecordAndACount(t *testing.T) {
 			accept("203.0.113.7")
 			spent()
 		}
-		time.Sleep(parameter.NetworkAdmitWindow)
+		time.Sleep(network.AdmitWindow)
 		synctest.Wait()
 		text := logs.String()
 		for _, why := range []string{"front door connection from a peer that is not the edge",

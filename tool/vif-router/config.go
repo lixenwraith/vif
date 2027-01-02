@@ -19,6 +19,7 @@ import (
 	"github.com/lixenwraith/config/flags"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 var (
@@ -175,7 +176,7 @@ func parseConfig(args []string, output io.Writer) (runtimeConfig, error) {
 		"MiB the router's players' connections and spectators may hold together at most, over both routes and every session and door, each charged what one was measured to hold; past it a dial is refused as the router's ceiling; 0 takes what the node's memory gives")
 	set.StringVar(&cfg.Allocator.ClientAddressHeader, "client-address-header", "",
 		"header the site's edge overwrites with the player's address, e.g. X-Real-IP; empty budgets no address on the API or browser route")
-	set.IntVar(&cfg.Allocator.ClientJoins, "client-joins", parameter.NetworkAdmitBurst,
+	set.IntVar(&cfg.Allocator.ClientJoins, "client-joins", network.AdmitBurst,
 		"joins one player address may make per minute, over the front door and the browser route together")
 	set.IntVar(&cfg.Allocator.ClientCreates, "client-creates", 1,
 		"sessions one player address may create per -first-join window; a refused or full-fleet request spends none")

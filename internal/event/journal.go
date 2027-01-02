@@ -1,6 +1,7 @@
 package event
 
 import (
+	"encoding/json"
 	"sync/atomic"
 
 	"github.com/lixenwraith/vif/internal/core"
@@ -161,6 +162,26 @@ type JournalDigest struct {
 // the same identity, and a field added for one is available to the other.
 type JoinAnchor struct {
 	Anchor JournalAnchor
+}
+
+// Encode is j as an offer and a handoff record carry it, which the session layer does
+// without reading it.
+func (j JoinAnchor) Encode() json.RawMessage {
+	body, _ := json.Marshal(j) // plain data cannot fail to encode
+	return body
+}
+
+// ReadJoinAnchor is the anchor Encode wrote: the empty one where raw holds none, and
+// beside the error where it does not read, never what was read of it.
+func ReadJoinAnchor(raw json.RawMessage) (JoinAnchor, error) {
+	var j JoinAnchor
+	if len(raw) == 0 {
+		return j, nil
+	}
+	if err := json.Unmarshal(raw, &j); err != nil {
+		return JoinAnchor{}, err
+	}
+	return j, nil
 }
 
 // AnchorLive is the part of an anchor only the engine can supply, re-read at every

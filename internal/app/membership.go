@@ -18,11 +18,11 @@ import (
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // The authority policies a host names and the graph a bot seat plays where neither
@@ -388,6 +388,7 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 		cfg.wiring.membership.Links = gate
 	}
 	pinned := cfg.Membership.ListenAddress != ""
+	an, _ := event.ReadJoinAnchor(offer.Anchor) // which configForJoin read
 	if cfg.Membership.Watch {
 		// A viewer's transport is its feed, attached once it holds a world: it runs
 		// no port, so it dials no peer and declares no door a session could move to.
@@ -395,7 +396,7 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 	} else {
 		// On this run's gate, whichever run dialed: a :join or a redial hands its dial
 		// to the run built on it, whose reach is the one that holds the roster's keys.
-		cfg.wiring.networkConfig.ConnectPeer = network.PeerDialer(membership.IdentityFromAnchor(offer.Anchor),
+		cfg.wiring.networkConfig.ConnectPeer = network.PeerDialer(membership.IdentityFromAnchor(an),
 			gate, cfg.wiring.networkConfig.ConnectTimeout)
 		if !offer.FixedAuthority && (cfg.Play.Takeover || pinned) && config.SocketNetwork && (offer.Relay == 0 || pinned) {
 			listener, declared = converge.BindAdvertised(cfg.dialLog(), cfg.Membership.ListenAddress, cfg.Membership.JoinAddress)
@@ -406,7 +407,7 @@ func openDial(d *membership.JoinDial, cfg runConfig) (*App, error) {
 		// this listener. The gate holds the App rather than closing over it for the
 		// same reason: it does not exist yet, nor does the identity it answers with.
 		cfg.wiring.networkConfig.PreboundListener = listener
-		cfg.wiring.networkConfig.AcceptPeer = network.PeerAcceptor(gate.Gate(membership.IdentityFromAnchor(offer.Anchor)),
+		cfg.wiring.networkConfig.AcceptPeer = network.PeerAcceptor(gate.Gate(membership.IdentityFromAnchor(an)),
 			cfg.wiring.networkConfig.ConnectTimeout)
 	}
 	a, err := newApp(cfg)

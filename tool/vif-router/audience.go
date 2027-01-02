@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 const (
@@ -345,7 +345,7 @@ func (r *tcpRouter) subscribe(a *audience) {
 	a.door, a.after = r.tunnels != nil && r.tunnels.Has(a.id), errFeedOver
 	cost, files := int64(audienceCost), int64(1)
 	if a.door {
-		cost, files = cost+parameter.NetworkTunnelStreamWindow, 0
+		cost, files = cost+network.TunnelStreamWindow, 0
 	}
 	release, ok := r.ceiling.charge(cost, files)
 	if a.err = carryKinds[carrySpectator].full; ok {
@@ -488,7 +488,7 @@ func (r *tcpRouter) open(a *audience) error {
 		return fail("watch", err)
 	}
 	var scenario []byte
-	digest := shown.Anchor.Anchor.ScenarioDigest
+	digest := shown.Identity.ScenarioDigest
 	if digest != "" {
 		if scenario, err = pending.RequestScenario(digest); err != nil {
 			return fail("scenario", err)

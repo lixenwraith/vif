@@ -21,23 +21,6 @@ import (
 	"unicode/utf8"
 )
 
-// TestALinkIsLookedUpWhereItsSiteAnswers: a front door's site is its host's https
-// origin, and a WebSocket route's is its own, then that host's.
-func TestALinkIsLookedUpWhereItsSiteAnswers(t *testing.T) {
-	for addr, want := range map[string][]string{
-		"lixen.com:7777":            {"https://lixen.com"},
-		"vifs://lixen.com:7777":     {"https://lixen.com"},
-		"[::1]:7777":                {"https://[::1]"},
-		"wss://lixen.com/vif/ws/a1": {"https://lixen.com"},
-		"wss://lixen.com:7777/a1":   {"https://lixen.com:7777", "https://lixen.com"},
-		"ws://127.0.0.1:8080/a1":    {"http://127.0.0.1:8080", "https://127.0.0.1"},
-	} {
-		if got := linkSites(addr); !slices.Equal(got, want) {
-			t.Errorf("linkSites(%q) = %q, want %q", addr, got, want)
-		}
-	}
-}
-
 // TestAnAddressNamesAHost: whatever its scheme, an address's host is none, an IP
 // address or a name, letters, digits, - and _ of any script in labels a resolver
 // takes; and text that does not print, or a WebSocket link with userinfo or a
@@ -84,65 +67,30 @@ func TestAnAddressNamesAHost(t *testing.T) {
 	}
 }
 
-// TestASitesLinkIsOneThisBuildReads: of the routes a site answers with, only a link
-// that is a session's address, its host named, is taken, the next best standing for one
-// that is not.
-func TestASitesLinkIsOneThisBuildReads(t *testing.T) {
-	const front, route = "vifs://lixen.com:7777/7f3c1a", "wss://lixen.com/vif/ws/7f3c1a"
-	for _, tc := range []struct{ join, ws, want string }{
-		{front, route, front},
-		{"vifs://lixen.com:7777/7f\x1b[2J", route, route},
-		{"ssh://lixen.com/7f3c1a", "wss://lixen com/7f3c1a", ""},
-		{"https://lixen.com/7f3c1a", route, route},
-		{"vifs://:7777/7f3c1a", route, route},
-	} {
-		if got := slices.Concat(sessionLinks(tc.join, tc.ws), []string{""})[0]; got != tc.want {
-			t.Errorf("a site answering %q and %q is joined at %q, want %q", tc.join, tc.ws, got, tc.want)
-		}
-	}
-}
-
-// TestAFarEndsWordsAreOnePrintableLine: what a site, a route or a feed says of
-// itself is read as one line a player may be shown: what prints of it, cut within
-// PlainLineMax on a whole character. Words of which none print are none.
+// TestAFarEndsWordsAreOnePrintableLine: what a route or a feed says of itself is read as
+// one line a player may be shown: what prints of it, cut within PlainLineMax on a whole
+// character. Words of which none print are none.
 func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 	said := "The site is full\x1b[2J,\r\n\ttry \u202elater" + strings.Repeat("\u00e9", PlainLineMax)
 	want := "The site is full[2J,try later" + strings.Repeat("\u00e9", (PlainLineMax-29)/2)
 	words := said
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost || r.URL.Path != "/vif/api/sessions" {
-			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": words}})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"limits": map[string]any{
-			"scenarios": []string{words}, "scenario_descriptions": map[string]string{words: words}}})
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": words}})
 	}))
 	defer site.Close()
 	route := strings.Replace(site.URL, "http", "ws", 1) + "/7f3c1a"
 
-	_, _, refused := RequestSession(site.URL, 0, 0, "", "", 5*time.Second)
-	listed, err := SiteScenarios(site.URL, 5*time.Second)
-	if err != nil || len(listed) != 1 {
-		t.Fatalf("a site's scenarios: %+v, %v", listed, err)
-	}
 	_, turned := dialWebSocket(route, 5*time.Second, nil)
 	for what, got := range map[string]string{
-		"a site's refusal":         fmt.Sprint(refused),
-		"a scenario's name":        listed[0].Name,
-		"a scenario's description": listed[0].Description,
-		"a route's refusal":        fmt.Sprint(turned),
-		"a feed's end":             feedEnded(feedRecord(FeedEnd, []byte{1}, []byte(said))).Reason,
+		"a route's refusal": fmt.Sprint(turned),
+		"a feed's end":      feedEnded(feedRecord(FeedEnd, []byte{1}, []byte(said))).Reason,
 	} {
 		if got != want {
 			t.Errorf("%s reads %q, want %q", what, got, want)
 		}
 	}
 
-	misread := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"limits": map[string]any{"scenario_descriptions": map[string]int{said: 1}}})
-	}))
-	defer misread.Close()
 	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 			_, _ = io.WriteString(conn, strings.Repeat("x", 2*PlainLineMax)+"\r\n\r\n")
@@ -150,26 +98,14 @@ func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
 		}
 	}))
 	defer garbled.Close()
-	_, _, unmade := RequestSession(garbled.URL, 0, 0, "", "", 5*time.Second)
-	_, unlisted := SiteScenarios(garbled.URL, 5*time.Second)
-	_, unopened := Dial(strings.Replace(garbled.URL, "http", "ws", 1), DefaultConfig())
-	_, unread := SiteScenarios(misread.URL, 5*time.Second)
-	for what, err := range map[string]error{
-		"a session no HTTP answered": unmade, "a listing no HTTP answered": unlisted, "a route no HTTP answered": unopened,
-		"a listing this build does not read": unread,
-	} {
-		if err == nil || !prints(err.Error()) || len(err.Error()) > PlainLineMax {
-			t.Errorf("%s fails as %q", what, err)
-		}
+	_, err := Dial(strings.Replace(garbled.URL, "http", "ws", 1), DefaultConfig())
+	if err == nil || !prints(err.Error()) || len(err.Error()) > PlainLineMax {
+		t.Errorf("a route no HTTP answered fails as %q", err)
 	}
 
 	words = "\x1b\x07"
-	_, _, refused = RequestSession(site.URL, 0, 0, "", "", 5*time.Second)
-	_, turned = dialWebSocket(route, 5*time.Second, nil)
-	for _, err := range []error{refused, turned} {
-		if err == nil || !strings.Contains(err.Error(), "403 Forbidden") {
-			t.Errorf("a refusal of which nothing prints reads %v, want its status", err)
-		}
+	if _, err := dialWebSocket(route, 5*time.Second, nil); err == nil || !strings.Contains(err.Error(), "403 Forbidden") {
+		t.Errorf("a refusal of which nothing prints reads %v, want its status", err)
 	}
 }
 

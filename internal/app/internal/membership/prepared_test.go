@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,34 +24,40 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // TestASeatTakesOnlyTheGameItsWorldWasBuiltOn: a press seats its run in the game its
 // world was built on, at whatever tick that game has reached: the seed, the session
 // counter and the scenario its anchor named, reached through the same relay, under
-// the same authority. Any one of them moved is another game, which a retry builds a
-// world for.
+// the same authority. Any one of them moved, or an anchor that does not read, is another
+// game, which a retry builds a world for.
 func TestASeatTakesOnlyTheGameItsWorldWasBuiltOn(t *testing.T) {
 	t.Parallel()
-	built := network.SessionOffer{Relay: 3, Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{
-		Seed: 0x3036, Session: 2, ScenarioDigest: "sha256:0a0a", Tick: 40}}}
+	named := event.JournalAnchor{Seed: 0x3036, Session: 2, ScenarioDigest: "sha256:0a0a", Tick: 40}
+	built := network.SessionOffer{Relay: 3, Anchor: event.JoinAnchor{Anchor: named}.Encode()}
 	m := &Membership{sessionOffer: built}
+	anchor := func(move func(*event.JournalAnchor)) func(*network.SessionOffer) {
+		an := named
+		move(&an)
+		return func(o *network.SessionOffer) { o.Anchor = event.JoinAnchor{Anchor: an}.Encode() }
+	}
 	for _, tt := range []struct {
 		name  string
 		moved func(*network.SessionOffer)
 		same  bool
 	}{
-		{"the game further on", func(o *network.SessionOffer) { o.Anchor.Anchor.Tick += 100 }, true},
-		{"another seed", func(o *network.SessionOffer) { o.Anchor.Anchor.Seed++ }, false},
-		{"the session's next game", func(o *network.SessionOffer) { o.Anchor.Anchor.Session++ }, false},
-		{"another scenario", func(o *network.SessionOffer) { o.Anchor.Anchor.ScenarioDigest = "sha256:0b0b" }, false},
+		{"the game further on", anchor(func(an *event.JournalAnchor) { an.Tick += 100 }), true},
+		{"another seed", anchor(func(an *event.JournalAnchor) { an.Seed++ }), false},
+		{"the session's next game", anchor(func(an *event.JournalAnchor) { an.Session++ }), false},
+		{"another scenario", anchor(func(an *event.JournalAnchor) { an.ScenarioDigest = "sha256:0b0b" }), false},
+		{"an anchor that does not read", func(o *network.SessionOffer) { o.Anchor = json.RawMessage(`{"Anchor":[]}`) }, false},
 		{"reached at the host", func(o *network.SessionOffer) { o.Relay = 0 }, false},
 		{"its authority pinned", func(o *network.SessionOffer) { o.FixedAuthority = true }, false},
 	} {
@@ -69,7 +76,7 @@ func TestASeatTakesOnlyTheGameItsWorldWasBuiltOn(t *testing.T) {
 func TestAJoinsStartScreenSaysWhatItJoins(t *testing.T) {
 	t.Parallel()
 	offer := func(scenario string, players int, slots ...uint8) network.SessionOffer {
-		o := network.SessionOffer{Players: players, Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{ScenarioID: scenario}}}
+		o := network.SessionOffer{Players: players, Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{ScenarioID: scenario}}.Encode()}
 		for _, slot := range slots {
 			o.Roster = append(o.Roster, network.RosterEntry{Slot: slot})
 		}
@@ -129,7 +136,7 @@ func TestAJoinTakesItsScenarioFromTheDownloadsBeforeAskingTheHost(t *testing.T) 
 	}
 	cfg := config.Config{Resources: resource.Options{Dir: t.TempDir(), Scenario: "duel", Downloads: downloads}}
 	offer := network.SessionOffer{Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{
-		ScenarioID: "duel", ScenarioDigest: sc.Digest()}}}
+		ScenarioID: "duel", ScenarioDigest: sc.Digest()}}.Encode()}
 	if got, err := ResolveJoinScenario(vlog.Default(), &cfg, nil, offer); err != nil || got != (JoinScenario{Came: "Scenario duel found in your downloads"}) {
 		t.Fatalf("resolve = %+v, %v", got, err)
 	}
@@ -324,7 +331,7 @@ func TestARunsPublishedDoorsAreOverOnceTheirRouterClosedThem(t *testing.T) {
 		_ = conn.Close()
 		select {
 		case <-over:
-		case <-time.After(parameter.NetworkTunnelEndWait / 2):
+		case <-time.After(network.TunnelEndWait / 2):
 			t.Errorf("%s waited on past its router's close", tt.who)
 		}
 	}
@@ -550,6 +557,31 @@ func TestAViewersDialShowsNoSignIn(t *testing.T) {
 	}
 }
 
+// TestADialByALinkAsksItsSiteForAnotherRoute: a join, or a dial that only watches, by a
+// link whose route never answers asks the site that issued it for another, and tells the
+// site's word on the session beside its own failure.
+func TestADialByALinkAsksItsSiteForAnotherRoute(t *testing.T) {
+	t.Parallel()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/vif/api/sessions" {
+			_, _ = w.Write([]byte(`{"sessions":[]}`))
+			return
+		}
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	defer site.Close()
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	for _, watch := range []bool{false, true} {
+		dial := config.Membership{JoinAddress: strings.Replace(site.URL, "http", "ws", 1) + "/vif/ws/7f3c1a", SessionName: "7f3c1a", Watch: watch}
+		_, err := DialJoin(dial, wire, anyBase{}, vlog.Default())
+		if err == nil || !strings.HasSuffix(err.Error(), "; "+site.URL+" lists no session 7f3c1a") {
+			t.Errorf("a dial that only watches %t, by a route that never answers, failed with %v; want its site's word beside", watch, err)
+		}
+	}
+}
+
 // TestAJoinThatFailsSaysWhyInALine: why a run cannot prepare on the session it is shown, or
 // install the world its start gate hands it, may quote what the host sent, and reaches the
 // player and the log as what prints of it within link.PlainLineMax, its cause kept.
@@ -591,6 +623,37 @@ func TestAJoinThatFailsSaysWhyInALine(t *testing.T) {
 	door.Send(2, uint8(network.MsgJoinReply), network.RefusalReply(full))
 	if err = run.StartJoinSession(nil); !errors.Is(err, full) || len(err.Error()) > link.PlainLineMax {
 		t.Fatalf("a gate that fails says %.80q; want its refusal within %d bytes", err, link.PlainLineMax)
+	}
+}
+
+// TestAPreviewWhoseAnchorDoesNotReadIsRefusedAsItArrives: a session whose anchor this
+// build misreads is refused in the words a misread preview is, with nothing prepared on
+// it and its dial closed unanswered.
+func TestAPreviewWhoseAnchorDoesNotReadIsRefusedAsItArrives(t *testing.T) {
+	t.Parallel()
+	preview := network.SessionOffer{Host: 1, Term: network.FirstTerm, Identity: buildIdentity(), Anchor: json.RawMessage(`{"Anchor":{"Seed":"seven"}}`)}
+	accept := network.HostAcceptor(network.Coordinator{
+		Preview: func(network.Admission) (network.SessionOffer, error) { return preview, nil },
+	}, 5*time.Second)
+	left := make(chan error, 1)
+	cfg := network.DebugConfig(link.RoleHost, "127.0.0.1:0")
+	cfg.AcceptSession = func(conn net.Conn) (link.PeerID, error) {
+		id, err := accept(conn)
+		left <- err
+		return id, err
+	}
+	door := link.NewSocketPort(&cfg.Config)
+	defer door.Close()
+	if err := door.Start(); err != nil {
+		t.Fatal(err)
+	}
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	_, err := DialJoin(config.Membership{JoinAddress: door.Addr().String()}, wire, unpreparedBase{cause: errors.New("prepared on")}, vlog.Default())
+	if err == nil || !strings.HasPrefix(err.Error(), "join "+door.Addr().String()+": join handshake preview: json: ") {
+		t.Errorf("a preview whose anchor does not read fails as %v; want it refused as misread", err)
+	}
+	if err := <-left; !errors.Is(err, io.EOF) {
+		t.Errorf("the host's end of the dial ended with %v; want it closed with no reply", err)
 	}
 }
 

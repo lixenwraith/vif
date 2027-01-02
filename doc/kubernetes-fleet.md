@@ -92,8 +92,8 @@ than play.
 
 What bounds a stranger:
 
-- at most `NetworkAdmitBurst` (20) admissions per address in each
-  `NetworkAdmitWindow` (1 minute), tracked for at most `NetworkAdmitTracked` (1024)
+- at most `AdmitBurst` (20) admissions per address in each
+  `AdmitWindow` (1 minute), tracked for at most `AdmitTracked` (1024)
   addresses at a session's own doors, past which a new one is refused, and at the
   router for eight a player its ceiling carries, whose oldest row then goes to the
   next, so the defense
@@ -109,7 +109,7 @@ What bounds a stranger:
   `ConnectTimeout` (5 s), as many dials closing after one that failed, and
   `MaxPrepared` (16) waiting for their player's press, `HandshakeShare` (4) of each from
   one address but at a pod run with `-admit ticket`; and every admitted stream closed
-  after `NetworkLinkDeadAfter` (5 s) without a frame;
+  after `LinkDeadAfter` (5 s) without a frame;
 - a 16-bit frame length, bounded receive queues, and a bounded repair size, so no
   peer can make the host reserve memory by asking;
 - `admissibleFromSource`, which applies a peer's artifact only if its type is one
@@ -126,7 +126,7 @@ What bounds a stranger:
   place its own key holds, and the relays on one link hold four new places at most on
   their way in, twenty seconds each;
 - fuzz targets on what a stranger's bytes reach, the join, the peer link and a
-  published door's streams (`internal/network`, framed by `pkg/network`): whatever a
+  published door's streams (`pkg/network/session`, framed by `pkg/network`): whatever a
   dialer sends, malformed, oversized, replayed or cut short, is answered with an offer
   or a reason, and holds an identity or a link only once admitted, and whatever a door
   answers, the dial ends or holds a seat it checked; and on what the router reads ahead of
@@ -307,7 +307,7 @@ A budget's key holds 147 bytes for an IPv4 host and 230 for an IPv6 /64. A splic
 copying through 32 KiB buffers, as `io.Copy` gives it, held 81 and 97 KiB a player's
 connection to a pod and 89 and 104 to a door, read 2026-12-13: the 4 KiB ones
 (`spliceBuffer`) carry a session's frames, a joiner's world in a few dozen of them.
-A door's stream holds its window, `NetworkTunnelStreamWindow`, only while a joiner's
+A door's stream holds its window, `TunnelStreamWindow`, only while a joiner's
 world passes or its player does not read: a quiet one drops the buffer, and is charged
 the window whole all the same, since its far end says how long it is held.
 
@@ -554,7 +554,7 @@ As many doors are carried at once as the ceiling could carry one guest of each,
 under `-tunnels` where it is set, `-doors-per-address` bounds those one address,
 an IPv6 one's /64, holds, a publication waits while the router's ceiling (§6) has
 no room for its first guest, and a name is resumed only by the run it was issued to,
-within `NetworkTunnelResumeWindow` of losing its control connection, so no run takes
+within `tunnelResumeWindow` of losing its control connection, so no run takes
 a pod's name or another's, and no resume turns a relay's door into a game. A relay's
 door is no session; a host's own is a **routed
 game**, published where `-host-target` names where, its new name spending its

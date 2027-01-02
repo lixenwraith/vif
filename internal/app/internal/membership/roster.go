@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // roster is who holds a place in this run's session: each entry, who of them is away, whose
@@ -46,7 +46,7 @@ type roster struct {
 	passSeats map[string]string
 
 	// keepOut is the keys and accounts the session keeps out, oldest first and
-	// parameter.KeepOutKept at most: the offer's or the record's, then each drop of
+	// network.KeepOutKept at most: the offer's or the record's, then each drop of
 	// the host's as its departure applies here, so every door holds the same list.
 	// keptOutSlots is the slot each key this run saw dropped held, for the refusal.
 	keepOut      []string
@@ -561,13 +561,13 @@ func (m *roster) adoptKeepOutLocked(list []string) {
 	m.keepOut = kept
 }
 
-// addKeepOut is list with key once, the oldest giving way past parameter.KeepOutKept.
+// addKeepOut is list with key once, the oldest giving way past network.KeepOutKept.
 func addKeepOut(list []string, key string) []string {
 	if key == "" || slices.Contains(list, key) {
 		return list
 	}
 	list = append(list, key)
-	if n := len(list) - parameter.KeepOutKept; n > 0 {
+	if n := len(list) - network.KeepOutKept; n > 0 {
 		list = slices.Delete(list, 0, n)
 	}
 	return list

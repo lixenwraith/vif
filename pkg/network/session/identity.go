@@ -1,9 +1,8 @@
-package network
+package session
 
 import (
 	"fmt"
 
-	"github.com/lixenwraith/vif/internal/event"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -29,20 +28,20 @@ type PeerIdentity struct {
 	Build string `json:"build,omitempty"`
 }
 
-// SessionFrom fills the session half from an anchor, leaving the build half to the
-// caller. An anchor describes a session, not the binary that produced it, and the
+// SessionFrom fills the session half from what an anchor says, leaving the build half to
+// the caller. An anchor describes a session, not the binary that produced it, and the
 // build values to compare against are always this build's own — reading them out of
 // something a peer sent would compare a claim with itself.
-func (local PeerIdentity) SessionFrom(an event.JournalAnchor) PeerIdentity {
-	local.TickIntervalNS = an.TickInterval
-	local.Seed = an.Seed
-	local.Session = an.Session
-	local.ScenarioDigest = an.ScenarioDigest
+func (local PeerIdentity) SessionFrom(tickNS int64, seed, session uint64, scenarioDigest string) PeerIdentity {
+	local.TickIntervalNS = tickNS
+	local.Seed = seed
+	local.Session = session
+	local.ScenarioDigest = scenarioDigest
 	return local
 }
 
 // buildHalf is what a peer says of itself to an end that has proved nothing.
-func (local PeerIdentity) buildHalf() PeerIdentity { return local.SessionFrom(event.JournalAnchor{}) }
+func (local PeerIdentity) buildHalf() PeerIdentity { return local.SessionFrom(0, 0, 0, "") }
 
 // identityField is one comparable pair, named for the refusal message.
 type identityField struct {

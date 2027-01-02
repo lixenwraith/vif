@@ -4,8 +4,8 @@ import (
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/manifest"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // buildIdentity is what this binary is, with no world required: four compile-time
@@ -33,7 +33,8 @@ func (m *Membership) sessionIdentity() network.PeerIdentity {
 // IdentityFromAnchor is the same for an anchor already in hand — the offer a
 // coordinator sent, which is what it later compares a joiner's report against.
 func IdentityFromAnchor(j event.JoinAnchor) network.PeerIdentity {
-	return buildIdentity().SessionFrom(j.Anchor)
+	an := j.Anchor
+	return buildIdentity().SessionFrom(an.TickInterval, an.Seed, an.Session, an.ScenarioDigest)
 }
 
 // joinerReport is what this instance tells a coordinator about itself when it

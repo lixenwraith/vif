@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"bytes"
@@ -20,7 +20,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -59,7 +58,7 @@ type muxPair struct {
 func newMuxPair(t *testing.T) *muxPair {
 	t.Helper()
 	a, b := tcpPair(t)
-	p := &muxPair{router: newMux(a), run: newMux(b), taken: make(chan *muxStream, parameter.NetworkTunnelStreams),
+	p := &muxPair{router: newMux(a), run: newMux(b), taken: make(chan *muxStream, tunnelStreams),
 		control: make(chan link.MessageType, 8), ended: make(chan error, 2)}
 	go func() {
 		p.ended <- p.router.serve(func(msg *link.Message) error {
@@ -190,7 +189,7 @@ func (r rawPeer) take(m *mux) *muxStream {
 func TestStreamsCarryInterleavedPayloadsIntactBothWays(t *testing.T) {
 	t.Parallel()
 	const streams, seed = 12, 20260511
-	chunk, window := parameter.NetworkTunnelChunk, parameter.NetworkTunnelStreamWindow
+	chunk, window := tunnelChunk, TunnelStreamWindow
 	edges := []int{1, chunk - 1, chunk, chunk + 1, window - 1, window, window + 1}
 	// source seeds what stream id carries one way, and the sizes each end moves it in.
 	source := func(id uint32, toRun bool, part uint64) *rand.Rand {
@@ -273,7 +272,7 @@ func TestStreamsCarryInterleavedPayloadsIntactBothWays(t *testing.T) {
 // reads, the writer writes on.
 func TestAStalledStreamBlocksOnlyItsOwnWriter(t *testing.T) {
 	t.Parallel()
-	window := parameter.NetworkTunnelStreamWindow
+	window := TunnelStreamWindow
 	p := newMuxPair(t)
 	stalled, unread := p.open(t)
 	near, far := p.open(t)
@@ -317,7 +316,7 @@ func TestAStalledStreamBlocksOnlyItsOwnWriter(t *testing.T) {
 // calls pending on its stream, whose peer reads what was sent and then the end.
 func TestAStreamsDeadlinesAndItsCloseEndItsPendingCalls(t *testing.T) {
 	t.Parallel()
-	window := parameter.NetworkTunnelStreamWindow
+	window := TunnelStreamWindow
 	p := newMuxPair(t)
 	near, far := p.open(t)
 	_ = near.SetReadDeadline(time.Now().Add(-time.Second))
@@ -391,12 +390,12 @@ func TestAHalfClosedStreamIsReadToItsEndAndWrittenBack(t *testing.T) {
 	}
 }
 
-// TestADoorCarriesAsManyStreamsAsItMay: past NetworkTunnelStreams the hub refuses to
+// TestADoorCarriesAsManyStreamsAsItMay: past tunnelStreams the hub refuses to
 // open the next as full, until either end closes one, which frees its place; and a
 // run's end, its router opening one more than that, resets it.
 func TestADoorCarriesAsManyStreamsAsItMay(t *testing.T) {
 	t.Parallel()
-	most := parameter.NetworkTunnelStreams
+	most := tunnelStreams
 	r := startDoorRouter(t, 1)
 	published, taken := make(chan string, 4), make(chan net.Conn, most)
 	tunnel := &DoorTunnel{Router: r.addr}
@@ -521,7 +520,7 @@ func TestEveryStreamEndsWithItsControlConnection(t *testing.T) {
 // stream that kept the rules carries its bytes throughout.
 func TestAPeerBreakingAStreamsRulesResetsThatStreamAlone(t *testing.T) {
 	t.Parallel()
-	chunk, window := parameter.NetworkTunnelChunk, parameter.NetworkTunnelStreamWindow
+	chunk, window := tunnelChunk, TunnelStreamWindow
 	conn, wire := tcpPair(t)
 	m := newMux(conn)
 	go m.serve(nil, nil)
@@ -703,7 +702,7 @@ func TestAFrameNothingCanTakeEndsItsConnection(t *testing.T) {
 // that breaks its rules resets it alone, no more stand than a door carries, and the
 // connection ends early only for a frame nothing can take.
 func FuzzAStreamReadsWhatItsFramesCarriedWithinItsWindow(f *testing.F) {
-	const window = parameter.NetworkTunnelStreamWindow
+	const window = TunnelStreamWindow
 	open := func(id uint32) []byte { return streamFrame(MsgTunnelOpen, id) }
 	accept := func(id uint32) []byte { return streamFrame(MsgTunnelAccept, id) }
 	data := func(id uint32, n int) []byte {
@@ -724,10 +723,10 @@ func FuzzAStreamReadsWhatItsFramesCarriedWithinItsWindow(f *testing.F) {
 	// script, which an engine is quick with, reaches each edge.
 	spend := slices.Concat(data(1, window-16), data(1, 16), data(1, 3*window/4-20), data(2, window-8))
 	var rest []byte // the streams a door carries beside them
-	for id := range uint32(parameter.NetworkTunnelStreams - 2) {
+	for id := range uint32(tunnelStreams - 2) {
 		rest = append(rest, open(id+3)...)
 	}
-	const past = parameter.NetworkTunnelStreams + 1
+	const past = tunnelStreams + 1
 	for _, script := range [][]byte{
 		slices.Concat(accept(1), data(1, 5), data(1, 0), frames(MsgTunnelKeep, []byte{}), data(1, 9), half(1), whole(1)),
 		slices.Concat(data(2, 8), data(1, 16), half(2)), // to the byte
@@ -767,7 +766,7 @@ func FuzzAStreamReadsWhatItsFramesCarriedWithinItsWindow(f *testing.F) {
 // has opened two. At each of its frames a stream of an odd id reads half of what waits for
 // it, and one of an even id reads nothing until its end.
 func playFarEnd(t *testing.T, script []byte, run bool) {
-	const most, window = parameter.NetworkTunnelStreams, parameter.NetworkTunnelStreamWindow
+	const most, window = tunnelStreams, TunnelStreamWindow
 	near, far := net.Pipe()
 	defer far.Close()
 	m := newMux(near)

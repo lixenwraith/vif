@@ -12,8 +12,8 @@ import (
 
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // SectionRequest is one section's page hashes as the requester computed them, under

@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/asset"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/probe"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 type fakeKube struct {

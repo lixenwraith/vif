@@ -11,10 +11,11 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // errJoinMidRun is returned by Join, the admission that re-derives the world, when
@@ -79,7 +80,8 @@ func (m *Membership) JoinSession(o network.SessionOffer) error {
 	if err := m.validateSessionOffer(o, o.Assigned); err != nil {
 		return err
 	}
-	if err := m.Join(o.Anchor); err != nil {
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	if err := m.Join(an); err != nil {
 		return err
 	}
 	m.openAuthority(o, o.Assigned)
@@ -95,7 +97,8 @@ func (m *Membership) JoinSessionAt(o network.SessionOffer, cap snapshot.SharedCa
 	if err := m.validateSessionOffer(o, o.Assigned); err != nil {
 		return err
 	}
-	if err := m.JoinAt(o.Anchor); err != nil {
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	if err := m.JoinAt(an); err != nil {
 		return err
 	}
 	m.openAuthority(o, o.Assigned)
@@ -134,7 +137,8 @@ func (m *Membership) HostSession(o network.SessionOffer) error {
 	if err := m.validateSessionOffer(o, o.Host); err != nil {
 		return err
 	}
-	m.adoptMapLatch(o.Anchor.Anchor)
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	m.adoptMapLatch(an.Anchor)
 	m.openAuthority(o, o.Host)
 	m.authority.PublishChain()
 	return m.configureSessionRoster(o, o.Host)
@@ -525,7 +529,7 @@ func (m *Membership) joinSessionLocked(target, phrase string, players, bots int,
 		door, err := target, error(nil)
 		if site.Scheme == link.SchemeSite {
 			var pin link.DoorPin
-			if door, pin, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
+			if door, pin, err = siteapi.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
 				m.ctx.SetStatusMessage(doing+link.Shown(door)+"...", parameter.StatusProgress)
 				if next, err = entering(next, door); err == nil {
 					err = base.ValidateWith(next)

@@ -27,10 +27,10 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 	"github.com/lixenwraith/vmath"
 	"github.com/lixenwraith/vmath/physics"
 )
@@ -1202,7 +1202,7 @@ func TestHostCarriesItsAuthorityPolicy(t *testing.T) {
 
 // admitPace is how often a dial its host's admission budget refused asks again: the
 // budget's own rate, so a window's reopening is met within one burst's share of it.
-const admitPace = parameter.NetworkAdmitWindow / parameter.NetworkAdmitBurst
+const admitPace = network.AdmitWindow / network.AdmitBurst
 
 // scriptedRun starts cfg's run as RunScript does. A joiner dials until its host
 // answers: a host not listening yet, a refusal, or a dial its transport closed
@@ -1260,8 +1260,8 @@ func mustSocketJoiner(t *testing.T, addr string, seed uint64, w, h int, configur
 // lets a burst in each window: a larger lobby fills over windows, at admitPace.
 func lobbySession(t *testing.T, host Config, players int, guest Config) []*App {
 	t.Helper()
-	windows := max(players-2, 0) / parameter.NetworkAdmitBurst // after the first
-	wait := socketWait + time.Duration(windows)*(parameter.NetworkAdmitWindow+admitPace)
+	windows := max(players-2, 0) / network.AdmitBurst // after the first
+	wait := socketWait + time.Duration(windows)*(network.AdmitWindow+admitPace)
 	addr := freeAddress(t)
 	host.Mode, host.Membership.HostAddress, host.Membership.Participants = ModeHeadless, addr, players
 	guest.Mode, guest.Membership.JoinAddress = ModeHeadless, addr
@@ -1822,9 +1822,9 @@ func TestAGuestAGameAheadRedialsIntoItsHostsGame(t *testing.T) {
 		t.Fatalf("a guest a game ahead of its host, at %+v beside %+v, was not dialed back in: %+v", guest.Position(), host.Position(), req)
 	}
 	defer req.Dialed.Abandon(errors.New("the test is over"))
-	if o := req.Dialed.Offer(); uint32(o.Assigned) != id || o.Anchor.Anchor.Run != host.Position().Run {
+	if o := req.Dialed.Offer(); uint32(o.Assigned) != id || anchorOf(t, o).Anchor.Run != host.Position().Run {
 		t.Fatalf("the guest was dialed into game %d as participant %d, want its host's %d as %d",
-			o.Anchor.Anchor.Run, o.Assigned, host.Position().Run, id)
+			anchorOf(t, o).Anchor.Run, o.Assigned, host.Position().Run, id)
 	}
 }
 
@@ -1979,7 +1979,7 @@ func TestAShedIsToldToEveryParticipant(t *testing.T) {
 
 // TestAnAnnouncementReachesEveryParticipant: what a session's authority announces is
 // read by each participant, one behind a relay too, as one printable line held to
-// SessionAnnounceMax; a guest's own tells nobody.
+// network.AnnounceMax; a guest's own tells nobody.
 func TestAnAnnouncementReachesEveryParticipant(t *testing.T) {
 	t.Parallel()
 	apps := meshSession(t, 0xA1AB, 3, [][2]int{{1, 2}, {2, 3}})
@@ -1997,9 +1997,9 @@ func TestAnAnnouncementReachesEveryParticipant(t *testing.T) {
 			t.Fatalf("participant %d read a guest's announcement", i+1)
 		}
 	}
-	tail := strings.Repeat("x", parameter.SessionAnnounceMax)
+	tail := strings.Repeat("x", network.AnnounceMax)
 	say(apps[0], "This server closes in 5 minutes\n"+tail)
-	want := ("This server closes in 5 minutes" + tail)[:parameter.SessionAnnounceMax]
+	want := ("This server closes in 5 minutes" + tail)[:network.AnnounceMax]
 	for i, a := range apps {
 		if got := a.Context().GetStatusMessage(); got != want {
 			t.Fatalf("participant %d read %q, want %q", i+1, got, want)
@@ -4447,7 +4447,7 @@ func TestAReturnThatDoesNotCompleteLeavesItsWraithWaiting(t *testing.T) {
 // TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet: a dial proving the key of a
 // place whose link answers is refused as another run's of its player, for good, and the
 // link kept, through a gap jitter leaves. Once that link has stopped, as a machine that
-// slept leaves it (NetworkProbeLostAfter), the dial is told to retry in a moment and the
+// slept leaves it (network.ProbeLostAfter), the dial is told to retry in a moment and the
 // link closed; the session answers so until the departure applies, and the retry takes it.
 func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 	// Not parallel: real sockets against wall-clock deadlines.
@@ -4466,12 +4466,12 @@ func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 		t.Fatalf("a key on a place whose link answers was answered %v, the link kept %t; want it refused for good, kept", err, linked)
 	}
 	quiet()
-	time.Sleep(2 * parameter.NetworkProbeInterval) // [wall] a gap jitter or a stalled edge leaves
+	time.Sleep(2 * network.ProbeInterval) // [wall] a gap jitter or a stalled edge leaves
 	_, _, err = dialOnce(host.HostAddr(), store.key(t))
 	if linked := portOf(t, host).Connected(uint32(id)); !errors.Is(err, &network.Refusal{Code: network.RefusalInUse}) || !linked {
 		t.Fatalf("a key on a place whose link carried nothing for two probe intervals was answered %v, the link kept %t; want it in use still, kept", err, linked)
 	}
-	time.Sleep(parameter.NetworkProbeLostAfter) // [wall] the link's far end asleep
+	time.Sleep(network.ProbeLostAfter) // [wall] the link's far end asleep
 	refused := func(place string) {
 		t.Helper()
 		_, _, err := dialOnce(host.HostAddr(), store.key(t))
@@ -4480,7 +4480,7 @@ func TestAKeyOnAPlaceStillLinkedClosesOnlyALinkGoneQuiet(t *testing.T) {
 		}
 		// The refusal leaves ahead of the link's monitor taking its close in; a link
 		// nothing closed stands seconds longer, until its host gives it up
-		for closing := time.Now().Add(parameter.NetworkProbeLostAfter); portOf(t, host).Connected(uint32(id)); time.Sleep(time.Millisecond) { // [wall]
+		for closing := time.Now().Add(network.ProbeLostAfter); portOf(t, host).Connected(uint32(id)); time.Sleep(time.Millisecond) { // [wall]
 			if time.Now().After(closing) {
 				t.Fatal("the link the returning player left is still open")
 			}

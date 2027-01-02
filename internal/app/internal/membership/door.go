@@ -10,9 +10,8 @@ import (
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // doorDesk is the doors this run serves beside its port's own: its -relay door, bound or
@@ -232,13 +231,13 @@ func (m *doorDesk) runDoor(run func()) {
 }
 
 // AwaitDoors waits until each door this run published through a router is over, one
-// that went with a session it left among them, NetworkTunnelEndWait at most: the process
+// that went with a session it left among them, network.TunnelEndWait at most: the process
 // may end next, and what a door still had to say with it. Caller holds no lock.
 func (m *doorDesk) AwaitDoors() {
 	over := make(chan struct{})
 	go func() { m.doors.Wait(); close(over) }()
 	select {
 	case <-over:
-	case <-time.After(parameter.NetworkTunnelEndWait): // [wall] one still dialing its router sees no end
+	case <-time.After(network.TunnelEndWait): // [wall] one still dialing its router sees no end
 	}
 }

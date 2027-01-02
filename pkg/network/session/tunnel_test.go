@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"bytes"
@@ -18,7 +18,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -592,7 +591,7 @@ func TestAnAddressPublishesAsManyDoorsAsItMay(t *testing.T) {
 // eventually polls cond until it holds, or two report intervals and a second pass.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(2*parameter.NetworkTunnelStateInterval + time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(2*tunnelStateInterval + time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
@@ -796,7 +795,7 @@ func TestADoorItsRunEndedKeepsNoName(t *testing.T) {
 	tunnel.End()
 	cancel()
 	time.Sleep(50 * time.Millisecond) // [wall] a door that did not wait for its streams is over by now
-	goodbye := bytes.Repeat([]byte("goodbye."), parameter.NetworkTunnelStreamWindow/8)
+	goodbye := bytes.Repeat([]byte("goodbye."), TunnelStreamWindow/8)
 	for i, back := range links {
 		_, err := back.Write(goodbye)
 		_ = back.Close()
@@ -842,7 +841,7 @@ func TestAStreamOpenAsItsDoorEndsIsReadToItsEnd(t *testing.T) {
 }
 
 // TestAnEndedDoorWaitsForItsRouterWithinItsBound: a run whose router answers nothing is
-// over at once as its context ends, and where it ended its door NetworkTunnelEndWait
+// over at once as its context ends, and where it ended its door TunnelEndWait
 // later, though that router reads nothing; one that reads is told of the end, though a
 // stream nobody closed stands. Meanwhile the run takes no stream more.
 func TestAnEndedDoorWaitsForItsRouterWithinItsBound(t *testing.T) {
@@ -850,8 +849,8 @@ func TestAnEndedDoorWaitsForItsRouterWithinItsBound(t *testing.T) {
 	for _, tt := range []struct {
 		ended, stream, read bool
 		want                time.Duration
-	}{{false, true, true, 0}, {true, false, true, parameter.NetworkTunnelEndWait},
-		{true, true, true, parameter.NetworkTunnelEndWait}, {true, false, false, parameter.NetworkTunnelEndWait}} {
+	}{{false, true, true, 0}, {true, false, true, TunnelEndWait},
+		{true, true, true, TunnelEndWait}, {true, false, false, TunnelEndWait}} {
 		synctest.Test(t, func(t *testing.T) {
 			near, router := net.Pipe()
 			defer router.Close()

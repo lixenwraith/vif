@@ -13,19 +13,19 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // sessionOfferFor builds the closed roster a coordinator would hand out, for a test
 // that drives HostSession and JoinSessionAt directly instead of over a socket.
 func sessionOfferFor(an event.JoinAnchor, n int) network.SessionOffer {
 	o := network.SessionOffer{
-		Anchor:   an,
+		Anchor:   an.Encode(),
 		Host:     engine.CoordinatorParticipant,
 		Assigned: 2,
 		Term:     network.FirstTerm,
@@ -261,7 +261,7 @@ func TestAJoinerAdoptsTheHostsRngSession(t *testing.T) {
 	}
 
 	cfg, err := configForJoin(runConfig{Config: Config{Mode: ModeHeadless, Width: 120, Height: 40}}, network.SessionOffer{
-		Anchor: an, Host: 1, Assigned: 2, Term: network.FirstTerm,
+		Anchor: an.Encode(), Host: 1, Assigned: 2, Term: network.FirstTerm,
 		Roster: []network.RosterEntry{
 			{ID: 1, Slot: 0}, {ID: 2, Slot: 1},
 		},
@@ -296,7 +296,7 @@ func TestAJoinerAdoptsTheHostsTick(t *testing.T) {
 	defer host.Close()
 	an := host.JoinAnchor()
 	cfg, err := configForJoin(runConfig{Config: Config{Mode: ModeHeadless, Width: 120, Height: 40}}, network.SessionOffer{
-		Anchor: an, Host: 1, Assigned: 2, Term: network.FirstTerm,
+		Anchor: an.Encode(), Host: 1, Assigned: 2, Term: network.FirstTerm,
 		Roster: []network.RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1}},
 	})
 	if err != nil {
@@ -342,7 +342,7 @@ func TestAnOffersScenarioIsLookedForBelowTheRootsAlone(t *testing.T) {
 		"duel": "duel", "http://host.example/duel": "", filepath.Join(here, "duel"): "", "../duel": "", "duel/../../x": "",
 	} {
 		an.Anchor.ScenarioID = named
-		cfg, err := configForJoin(runConfig{Config: Config{Mode: ModeHeadless, Width: 120, Height: 40}}, network.SessionOffer{Anchor: an})
+		cfg, err := configForJoin(runConfig{Config: Config{Mode: ModeHeadless, Width: 120, Height: 40}}, network.SessionOffer{Anchor: an.Encode()})
 		if err != nil {
 			t.Fatalf("a session of %q: %v", named, err)
 		}

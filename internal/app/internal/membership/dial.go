@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
-	"github.com/lixenwraith/vif/internal/network"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // JoinDial is a session this instance dialed and whose scenario it holds: everything
@@ -36,9 +38,9 @@ type JoinDial struct {
 
 // DialJoin dials cfg's session and prepares on its preview: the scenario it plays.
 // A peer running a different protocol or simulation is refused here, before it has
-// built a world, and nothing is held for it: its place is assigned at its seat. It
-// proves every place of its kind it keeps, so a place one of them waits under is the
-// one its seat is offered.
+// built a world, as is a preview whose anchor does not read, and nothing is held for
+// it: its place is assigned at its seat. It proves every place of its kind it keeps, so
+// a place one of them waits under is the one its seat is offered.
 func DialJoin(cfg config.Membership, wire Wiring, base JoinBase, log *vlog.Log) (*JoinDial, error) {
 	dial := network.PreviewSession
 	netCfg, proving := joinNetConfig(cfg, wire, log)
@@ -47,6 +49,12 @@ func DialJoin(cfg config.Membership, wire Wiring, base JoinBase, log *vlog.Log) 
 		dial, netCfg.SignIn = network.WatchSession, ""
 	}
 	pending, preview, err := dial(cfg.JoinAddress, netCfg)
+	if err == nil {
+		if _, err = event.ReadJoinAnchor(preview.Anchor); err != nil {
+			_ = pending.Close()
+			err = link.PlainFailure(fmt.Errorf("join handshake preview: %w", err))
+		}
+	}
 	if err != nil {
 		proving.done()
 	}
@@ -76,8 +84,9 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	netCfg.OnError = logSessionError(log)
 	netCfg.Identity = buildIdentity()
 	netCfg.SessionName = cfg.SessionName
+	netCfg.Listed = siteapi.ListedLinks
 	netCfg.Dial = wire.Relay
-	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
+	netCfg.ConnectTimeout = network.JoinConnectTimeout
 	netCfg.Passphrase, netCfg.PhraseKeys, netCfg.PassphraseForJoin = cfg.Passphrase, cfg.PhraseKeys, cfg.PassphraseForJoin
 	netCfg.SignIn = wire.SignIns.Token(cfg.JoinAddress)
 	netCfg.TLS, netCfg.DoorPin = cfg.Trust, cfg.DoorPin
@@ -141,7 +150,8 @@ func (m *Membership) TakeDial(d *JoinDial) error {
 	// refused before the host spends a seat or the rest of the lobby on it. The
 	// position is deliberately not checked — the gate carries the host's world, so
 	// what tick it has reached is no longer this instance's problem to reproduce.
-	if err := m.JoinAt(offer.Anchor); err != nil {
+	an, _ := event.ReadJoinAnchor(offer.Anchor)
+	if err := m.JoinAt(an); err != nil {
 		d.Abandon(err)
 		return err
 	}
@@ -349,8 +359,9 @@ func (m *Membership) redialSeat(place config.JoinPlace, choice network.SeatChoic
 // to adopt, as it is for any joiner.
 func (m *Membership) preparedFor(o network.SessionOffer) bool {
 	built := m.currentOffer()
-	was, now := built.Anchor.Anchor, o.Anchor.Anchor
-	return was.Seed == now.Seed && was.Session == now.Session && was.ScenarioDigest == now.ScenarioDigest &&
+	was, _ := event.ReadJoinAnchor(built.Anchor)
+	now, _ := event.ReadJoinAnchor(o.Anchor) // the empty one where it does not read, another game's
+	return was.Anchor.Seed == now.Anchor.Seed && was.Anchor.Session == now.Anchor.Session && was.Anchor.ScenarioDigest == now.Anchor.ScenarioDigest &&
 		o.Relay == built.Relay && o.FixedAuthority == built.FixedAuthority
 }
 
@@ -400,8 +411,9 @@ type JoinScenario struct{ Came, Notice string }
 // the downloads hold with those bytes, whatever it is called, else the coordinator's,
 // held in memory for the run and saved in the downloads when the player asked.
 func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.PendingJoin, o network.SessionOffer) (JoinScenario, error) {
-	want := o.Anchor.Anchor.ScenarioDigest
-	name := cmp.Or(link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax), "scenario")
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	want := an.Anchor.ScenarioDigest
+	name := cmp.Or(link.PlainLine(an.Anchor.ScenarioID, link.PlainLineMax), "scenario")
 	if want == "" {
 		return JoinScenario{}, nil // nothing to match against; the identity check is the verdict
 	}
@@ -437,7 +449,8 @@ func ResolveJoinScenario(log *vlog.Log, cfg *config.Config, pending *network.Pen
 // it.
 func (m *Membership) JoinSteps() []string {
 	o := m.currentOffer()
-	name := link.PlainLine(o.Anchor.Anchor.ScenarioID, link.PlainLineMax)
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	name := link.PlainLine(an.Anchor.ScenarioID, link.PlainLineMax)
 	if m.pendingJoin == nil || name == "" {
 		return nil
 	}

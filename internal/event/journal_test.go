@@ -43,6 +43,22 @@ func TestJournalPayloadRoundTrip(t *testing.T) {
 	})
 }
 
+// TestAJoinAnchorReadsWholeOrEmpty: the anchor an offer carries reads back as it was
+// written, none reads as the empty one, and one of which a part does not read is the
+// empty one beside why, so a caller that compares it holds none of the rest.
+func TestAJoinAnchorReadsWholeOrEmpty(t *testing.T) {
+	an := JoinAnchor{Anchor: JournalAnchor{ScenarioID: "a <b> & \u2028", Seed: 1<<63 + 5, Tick: 40, CellAspect: 0.5, MapWidth: 80}}
+	if got, err := ReadJoinAnchor(an.Encode()); err != nil || got != an {
+		t.Errorf("an anchor reads back as %+v, %v; want %+v", got, err, an)
+	}
+	if got, err := ReadJoinAnchor(nil); err != nil || got != (JoinAnchor{}) {
+		t.Errorf("no anchor reads as %+v, %v; want the empty one", got, err)
+	}
+	if got, err := ReadJoinAnchor([]byte(`{"Anchor":{"Seed":7,"Tick":"forty","MapWidth":80}}`)); err == nil || got != (JoinAnchor{}) {
+		t.Errorf("an anchor with a tick of words reads as %+v, %v; want the empty one and why", got, err)
+	}
+}
+
 func TestRecycledExplosionRetainsStorageButNoArtifactState(t *testing.T) {
 	p := AcquireExplosionBatchRequest()
 	p.StampCrossing(2, 17)

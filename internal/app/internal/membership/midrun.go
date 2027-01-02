@@ -9,9 +9,9 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // admitLateJoiner gates a dial that arrives after the startup lobby closed.
@@ -109,7 +109,8 @@ func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffe
 	deadline := time.Now().Add(parameter.NetworkJoinReadyTimeout) // [wall] a link bound
 	var body []byte
 	var pending [][]byte
-	run := offer.Anchor.Anchor.Run
+	an, _ := event.ReadJoinAnchor(offer.Anchor)
+	run := an.Anchor.Run
 	for {
 		at := m.run.Position()
 		minTick := at.Tick + parameter.NetworkBarrierDelayTicks

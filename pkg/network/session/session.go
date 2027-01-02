@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"cmp"
@@ -15,13 +15,10 @@ import (
 
 	"github.com/lixenwraith/auth"
 	link "github.com/lixenwraith/vif/pkg/network"
-
-	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 // RosterEntry is one identity the coordinator admitted and the cursor slot it drives:
-// NoPlayerSlot for none, a dedicated coordinator's, in the roster and no participant.
+// NoSlot for none, a dedicated coordinator's, in the roster and no participant.
 // Away is one that left, a Wraith waiting in its slot, both still taken. Key is the
 // public half of its participant key (EncodeKey), which a dial proves to come back
 // and a peer link or succession message is signed with. Bot: a bot drives its cursor.
@@ -38,11 +35,13 @@ type RosterEntry struct {
 	Name    string `json:"name,omitempty"`
 }
 
-// SessionOffer carries the replay identity and the coordinator-owned roster.
+// SessionOffer carries the replay identity and the coordinator-owned roster. Anchor is
+// that identity, what a joiner reproduces the session by, as the coordinator's program
+// wrote it and the joiner's reads it: this package carries the bytes.
 type SessionOffer struct {
-	Anchor   event.JoinAnchor `json:"anchor"`
-	Host     link.PeerID      `json:"host"`
-	Assigned link.PeerID      `json:"assigned"`
+	Anchor   json.RawMessage `json:"anchor"`
+	Host     link.PeerID     `json:"host"`
+	Assigned link.PeerID     `json:"assigned"`
 
 	// Term is the authority generation this offer was written under, and Host the
 	// participant authoring it. A joiner adopts both: an admission is an
@@ -236,7 +235,7 @@ func (o SessionOffer) Validate() error {
 		// coordinator may be one: every other peer is in the session to drive a
 		// cursor, and one that is not would take an identity and a roster
 		// entry while contributing nothing the roster describes.
-		if p.Slot == parameter.NoPlayerSlot {
+		if p.Slot == NoSlot {
 			if cursorless != 0 {
 				return errors.New("join offer carries more than one cursorless peer")
 			}
@@ -302,7 +301,7 @@ func (o SessionOffer) Entry(id link.PeerID) (RosterEntry, bool) {
 func (o SessionOffer) ParticipantCount() int {
 	n := 0
 	for _, e := range o.Roster {
-		if e.Slot != parameter.NoPlayerSlot {
+		if e.Slot != NoSlot {
 			n++
 		}
 	}
@@ -353,7 +352,7 @@ type Coordinator struct {
 	Leaves func(shown *Signed) ([][]byte, error)
 
 	// PressWindow is the ready period a prepared dialer has to seat in; zero is
-	// parameter.NetworkJoinPressWindow.
+	// JoinPressWindow.
 	PressWindow time.Duration
 
 	// Prepared says a dialer from addr is ready and its player has the ready period
@@ -563,7 +562,7 @@ func (h *hostHandshake) awaitSeat(a *Admission) error {
 				return err
 			}
 			prepared = true
-			window = cmp.Or(h.c.PressWindow, parameter.NetworkJoinPressWindow)
+			window = cmp.Or(h.c.PressWindow, JoinPressWindow)
 			if h.c.Prepared != nil {
 				h.c.Prepared(h.conn.RemoteAddr())
 			}
@@ -835,7 +834,7 @@ func DecodeWatchHead(b []byte) (WatchHead, error) {
 		if !ok {
 			return h, short
 		}
-		if n > parameter.NetworkScheduledMax { // a body may be empty, and holds more than its byte
+		if n > ScheduledMax { // a body may be empty, and holds more than its byte
 			return h, fmt.Errorf("watch head lists %d frames", n)
 		}
 		for range n {
@@ -854,7 +853,7 @@ func DecodeWatchHead(b []byte) (WatchHead, error) {
 // FeedConfig sizes a session's feed for audience viewers, and a viewer's end of one.
 func FeedConfig(audience int) link.FeedConfig {
 	cfg := link.DefaultFeedConfig()
-	cfg.Marks, cfg.Subscribers = parameter.FeedRecordTicks, audience
+	cfg.Marks, cfg.Subscribers = FeedRecordTicks, audience
 	return cfg
 }
 
@@ -1081,7 +1080,7 @@ func answerAdmission(conn net.Conn, base *Config, question *link.Message) (*link
 			return nil, &Refusal{Code: RefusalSignIn, Reason: "this door takes a passphrase, and this dial has none"}
 		}
 		client = auth.NewScramClient(doorUser, base.Passphrase,
-			append(dialCost(parameter.DoorArgonTime, parameter.DoorArgonMemory), auth.WithKeyCache(base.PhraseKeys))...)
+			append(dialCost(DoorArgonTime, DoorArgonMemory), auth.WithKeyCache(base.PhraseKeys))...)
 		first, err := client.StartAuthentication()
 		if err != nil {
 			return nil, err
@@ -1211,13 +1210,13 @@ func RetryOf(err error) Retry {
 }
 
 // Redial paces a run's dials of one session after a refusal a retry may pass:
-// SessionRedialBackoff, twice as long after each refusal since, SessionRedialMost at
+// RedialBackoff, twice as long after each refusal since, redialMost at
 // most. Every loop that dials again waits by one, so none outspends a join budget.
 type Redial struct{ wait time.Duration }
 
 // Next is how long to wait before the next dial.
 func (r *Redial) Next() time.Duration {
-	r.wait = min(max(2*r.wait, parameter.SessionRedialBackoff), parameter.SessionRedialMost)
+	r.wait = min(max(2*r.wait, RedialBackoff), redialMost)
 	return r.wait
 }
 
@@ -1556,7 +1555,7 @@ func dialConfig(addr string, cfg *Config) *Config {
 func openJoinStream(addr string, cfg *Config, kind link.MessageType) (*PendingJoin, error) {
 	base := dialConfig(addr, cfg)
 	conn, err := link.Dial(addr, &base.Config)
-	if err != nil && base.Dial == nil && base.SessionName != "" && !link.RouteAnswered(err) {
+	if err != nil && base.Listed != nil && base.Dial == nil && base.SessionName != "" && !link.RouteAnswered(err) {
 		conn, err = dialListed(base, err)
 	}
 	if err != nil {
@@ -1648,7 +1647,7 @@ func (p *PendingJoin) SeatAs(choice SeatChoice) (SessionOffer, error) {
 	switch {
 	case p.replied || p.offer.Assigned != 0:
 		return SessionOffer{}, errors.New("join handshake already seated")
-	case !p.prepared.IsZero() && time.Since(p.prepared) >= parameter.NetworkJoinPressWindow:
+	case !p.prepared.IsZero() && time.Since(p.prepared) >= JoinPressWindow:
 		return SessionOffer{}, ErrPressLapsed
 	}
 	if p.base.ConnectTimeout > 0 {
@@ -1723,13 +1722,13 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 	return p.conn, nil
 }
 
-// dialListed dials base's session by another link its site lists, once nothing answered
-// at its own address: a player may hold the link another kind of client joins by. With no
-// site answering, that failure stands, as it does beside one that lists no such session.
+// dialListed dials base's session by another link Listed names, once nothing answered at
+// its own address: a player may hold the link another kind of client joins by. With none
+// named, that failure stands, as it does beside the word of a site that lists none.
 // A pin names its own door alone, so a route in that door's place is one the system's
 // roots vouch for; there, and under -ca, none in the clear is taken.
 func dialListed(base *Config, failed error) (net.Conn, error) {
-	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
+	links, err := base.Listed(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w; %v", failed, err)
 	}
@@ -1919,14 +1918,14 @@ func (p *PendingJoin) Close() error {
 type AdmissionLimiter struct{ of *link.Limiter }
 
 func NewAdmissionLimiter() *AdmissionLimiter {
-	return NewAdmissionLimiterOf(parameter.NetworkAdmitWindow, parameter.NetworkAdmitBurst)
+	return NewAdmissionLimiterOf(AdmitWindow, AdmitBurst)
 }
 
 // NewAdmissionLimiterOf counts burst admissions per key in each window at one
-// session's doors: a table of NetworkAdmitTracked keys, which refuses a new key
+// session's doors: a table of AdmitTracked keys, which refuses a new key
 // once full.
 func NewAdmissionLimiterOf(window time.Duration, burst int) *AdmissionLimiter {
-	return &AdmissionLimiter{link.NewLimiter(window, burst, parameter.NetworkAdmitTracked, false)}
+	return &AdmissionLimiter{link.NewLimiter(window, burst, AdmitTracked, false)}
 }
 
 // NewSiteLimiter counts burst admissions per key in each window over a site's every

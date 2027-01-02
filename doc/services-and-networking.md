@@ -240,13 +240,14 @@ sessions on an address and `vifs://` dialing it over TLS, or a `ws(s)://` route 
 the name. The host is an IP address, a name in any script or none (`namesHost`). Text
 that does not print is no address, nor is a WebSocket link with userinfo or a
 fragment, typed or answered by a site. An `http(s)://` URL names a site instead:
-`network.RequestSession` posts to its `/vif/api/sessions` and the returned link is
+`siteapi.RequestSession` posts to its `/vif/api/sessions` and the returned link is
 what `-join` or `:join` dials, pinned to the fingerprint that came with it
 (`network.DoorPin`), so a restart or rejoin follows that session, to that door, rather
 than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
-of the site that issued it (the link's own origin, then its host's `https`), and the
+of the site that issued it (the link's own origin, then its host's `https`:
+`siteapi.ListedLinks`, which a dial asks as its `Config.Listed`), and the
 routes listed for this build are dialed. A route's own refusal stands, and the
 failure of the route dialed stands beside the word of a site that answers but does
 not list the session, since a private routed game is on no list. The scheme picks the transport
@@ -295,7 +296,10 @@ between — not in the capture, because the capture predates it; not on the wire
 because the participant was not yet a peer. Nothing would detect that.
 
 The join anchor owns the seed, RNG session, tick rate, the scenario and its digest,
-the speed and the D-14 map latch. `configForJoin` runs before `newApp`, so
+the speed and the D-14 map latch. An offer and a handoff record carry it as bytes the
+session layer never reads: the run writes and reads them (`JoinAnchor.Encode`,
+`event.ReadJoinAnchor`), and a preview whose anchor does not read is refused as one
+misread (`DialJoin`). `configForJoin` runs before `newApp`, so
 `initWorld` cannot draw a different seed. The coordinator assigns canonical
 participant IDs and roster slots; every instance creates the roster in slot order
 and marks only its own cursor human-controlled.
@@ -524,8 +528,8 @@ made about a dialer before it costs the session anything. The expensive part of 
 join is not the handshake but what follows it: on a running host the admission
 sends a whole world, so a peer that joins and leaves in a loop costs one capture
 per connect.
-`network.AdmissionLimiter` gives each dialing host `parameter.NetworkAdmitBurst`
-admissions per `NetworkAdmitWindow`, keyed by address rather than by identity — an
+`network.AdmissionLimiter` gives each dialing host `network.AdmitBurst`
+admissions per `AdmitWindow`, keyed by address rather than by identity — an
 identity is what the attack consumes and is released the moment the connection drops.
 A holder's bot seats join on in-process streams (`network.Pipe`), which have no
 dialer and spend nothing. A refusal is written back as a `MsgJoinReply` carrying its
@@ -543,7 +547,7 @@ lasting one window from its first admission, so rows end in the order they began
 and nothing is swept. An IPv6 /48 fills a sixteenth of the table with rows of its
 own and its /64s past that share one; all of IPv6 fills half by the same rule, so
 IPv4 hosts and names have the other half. A session's doors bound the table by
-`NetworkAdmitTracked` and refuse a new host past it: a completed TCP handshake
+`AdmitTracked` and refuse a new host past it: a completed TCP handshake
 proves the source address, so a table that wide is many real hosts at once rather
 than one forging them. A site's limiter (`NewSiteLimiter`, the router's) ends its
 oldest row for the new host instead, since refusing there refuses the site.
@@ -591,12 +595,12 @@ Ack is observational—there is no retransmission policy.
 
 The handshake travels plain. From the join reply on, each direction of a link is a
 sequence of segments, each opened by a kind byte: a **deflate run**, its wire length
-and frame count as uvarints and then frames deflated at `NetworkStreamLevel` against
+and frame count as uvarints and then frames deflated at `streamLevel` against
 every run before it, or one **raw frame**, whose body the snapshot codec deflated
 already (`Traits.Precompressed`: capture, correction and scenario chunks, shard
 sets) and which a run would only deflate again. A coordinator that refuses the reply
 writes its refusal on that stream, where the joiner reads it. The writer takes the
-frames queued within `NetworkWriteLinger` of a burst's first and flushes the run once,
+frames queued within `writeLinger` of a burst's first and flushes the run once,
 and before each raw frame; the run's count tells the reader how many frames the
 inflater still owes it, so no raw frame is read as deflate. A run is never cut on the
 inflater's 32 KiB window, where its last frame would be delivered before the flush
@@ -644,7 +648,7 @@ who left holds one past a session's one place, which waits for its own player, a
 whether that place is taken back or given up is the seat's to settle. On the preview
 the dialer checks the build identity, asks for the scenario it lacks, builds and
 checks its world, and says it is ready (`MsgJoinPrepared`, 0x08), which opens its
-**ready period**, `NetworkJoinPressWindow`, and tells the coordinator's player who is
+**ready period**, `JoinPressWindow`, and tells the coordinator's player who is
 about to join (`Coordinator.Prepared`, a status notice naming the dialer's address),
 since nothing stands for the dialer on the map before its seat. It asks for its place
 (`MsgJoinSeat`, 0x09) at its player's press, or at once when nobody is to press,
@@ -667,8 +671,8 @@ closing the stream. The dialer acts on the kind, never the wording: one table gi
 each kind's retry (`RetryOf`: a seat and a first join retry only a `RetrySoon` kind,
 a rejoin anything but `RetryNever`) and the advice its player reads after the reason,
 and `cmd/vif` exits 76 (`EX_PROTOCOL`) on any refusal. Every loop that dials again
-waits by one rule (`network.Redial`): `parameter.SessionRedialBackoff`, a second,
-twice as long after each refusal since, `SessionRedialMost` (16 s) at most, so one
+waits by one rule (`network.Redial`): `network.RedialBackoff`, a second,
+twice as long after each refusal since, `redialMost` (16 s) at most, so one
 run dials seven times in its first minute and leaves its address's budget to others.
 A state that can last, as a lobby does for a dial that only watches, still takes a
 refusal a person retries instead (`ErrUnstarted`,
@@ -739,7 +743,7 @@ for a key a scenario captures (`EventInputPressed`).
 protocol times. Everything else says only what this instance sent and how far
 behind the newest tick it has *heard about* it stands, so they are what lets the
 correction cadence follow the link rather than a constant. A probe goes to every
-link each `NetworkProbeInterval`, which also keeps a live link inside its read
+link each `ProbeInterval`, which also keeps a live link inside its read
 deadline (§10). They are unusual in one way that matters:
 **neither ever reaches the game**. `SocketPort` answers a probe from the read
 goroutine and swallows an echo there, `MeshPort` does the same inside `Drain`, so
@@ -1214,7 +1218,7 @@ late or its lead is growing; the badge names it `desync` with
 trip already states. `network.lag_ticks`, how far behind the newest peer tick this
 instance stands, is the margin pacing holds on a jittery link and qualifies
 nothing. `network.link_loss_pct` is the share of probes sent
-while no echo had come back for `NetworkProbeLostAfter`, named past
+while no echo had come back for `ProbeLostAfter`, named past
 `StatusNetLossWarnPct`. And the `snapshot.cadence` group is the operating point,
 of which the bar draws only which of two conditions holds — `cadence_constrained`,
 which is the design working, drawn as `slow`, or `cadence_floor_breached`, which
@@ -1234,8 +1238,8 @@ counted.
 `network.Config` applies connection, read and write deadlines, read/write buffer
 sizes, bounded send/receive queues, peer cap, handshake budget and optional TLS.
 Every frame a stream carries after the offer, in a lobby, a join transfer or a
-session, is read within `parameter.NetworkLinkDeadAfter` (5 s). The far end answers
-each `NetworkProbeInterval` (200 ms) probe on receipt, off its tick, so a live link,
+session, is read within `network.LinkDeadAfter` (5 s). The far end answers
+each `ProbeInterval` (200 ms) probe on receipt, off its tick, so a live link,
 paused or stalled, never comes near it, though a run that drains nothing closes a link
 that leaves its share waiting (§9); a stream that silent (a dropped network, an
 expired NAT mapping, a sleeping machine, a frozen tab) closes through the normal
@@ -1245,7 +1249,7 @@ once the authority has had no news of it for `NetworkSilenceWindow` (15 s, [Mult
 §5.4](multi-player.md#54-wraiths)).
 
 The one wait in a handshake a person paces is a join's ready period,
-`parameter.NetworkJoinPressWindow` (30 s, a person's reading of the gate, under
+`network.JoinPressWindow` (30 s, a person's reading of the gate, under
 the minute an edge keeps an idle stream): the coordinator keeps a prepared dialer's
 stream that long for its seat and holds nothing else for it but one of its
 `Config.MaxPrepared` (16) places, shared by address as its handshakes are, and,
@@ -1311,7 +1315,7 @@ input immediately after the lobby gate.
 published and is not a state a session is stuck in;
 `TestTheComparedSurfaceDropsWhatOneInstanceAloneMoves` keeps per-instance counts
 out of the compared surface. Framing has focused tests in `pkg/network`, timeout and
-mismatch in `internal/network`, and encoding budgets in `internal/event`.
+mismatch in `pkg/network/session`, and encoding budgets in `internal/event`.
 `TestCoordinatorLossRaisesLocalStatus` pins the guest's own warning once its host
 link is gone and no correction can arrive.
 
@@ -1321,7 +1325,7 @@ clock the caller carries: the estimator's three claims, the controller's
 degradation order and hysteresis, and — swept and then fuzzed — that no plan
 leaves its declared bounds or the convergence floor. `pkg/network` covers the
 round trip itself, including that a probe and its echo are answered inside the
-transport and never reach a game-side drain, and `internal/network` that probes keep
+transport and never reach a game-side drain, and `pkg/network/session` that probes keep
 a quiet link alive. `internal/app` covers the
 composition over a deterministically shaped in-process link:
 `TestAHealthyLinkKeepsTheNominalPointAndHidesItsTiming` (no link measurement
@@ -1505,8 +1509,10 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
 - Link layer (framing, transport, port, probe, mesh, chunking, addresses): `pkg/network`
 - Finding sessions on the local network: `pkg/network/discovery.go`;
   `internal/app/internal/membership/nearby.go`
-- Session layer (handshakes, kinds, authority term and chain, identity, admission):
-  `internal/network`
+- Session layer (handshakes, kinds, authority term and chain, identity, admission, its
+  constants): `pkg/network/session`
+- A site's client (a session requested, a link's other routes, accounts):
+  `internal/siteapi`; `internal/app/internal/membership/site.go`
 - WebSocket transport: `pkg/websocket`, `pkg/network/websocket_other.go`,
   `websocket_wasm.go`; the router's route in `tool/vif-router/ws_proxy.go`
 - Tick-owned ECS wire bridge: `internal/system/network.go`, and by what each keeps
@@ -1524,7 +1530,7 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
   `internal/app/internal/membership/control.go`, `host.go`, `leave.go`, `midrun.go`,
   `join.go`
 - An audience's feed, its hub and a viewer's port, the watch dial, a host's audience and
-  a viewer's run, the router's: `pkg/network/feed.go`; `internal/network/session.go`
+  a viewer's run, the router's: `pkg/network/feed.go`; `pkg/network/session/session.go`
   (`WatchAcceptor`, `ServeWatch`); `internal/app/internal/membership/watch.go`;
   `tool/vif-router/audience.go`
 - Supervised run's endpoint: `internal/probe`, `internal/app/probe.go`

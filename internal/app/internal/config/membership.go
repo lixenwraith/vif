@@ -7,8 +7,8 @@ import (
 
 	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/converge"
-	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // Membership is the session half of Config: the session this run hosts or joins and

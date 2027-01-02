@@ -14,11 +14,11 @@ import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // The manifest suite works on captures rather than on sessions, deliberately: a
@@ -705,7 +705,7 @@ func TestCostAtTheStormHighWater(t *testing.T) {
 	}
 	handoffBody, err := network.EncodeHandoff(network.HandoffRecord{
 		Term: network.FirstTerm + 1, Authority: 2, Predecessor: 1,
-		Roster: roster, Anchor: a.JoinAnchor(),
+		Roster: roster, Anchor: a.JoinAnchor().Encode(),
 		EvidenceTick: base.Header.Tick,
 	}.Sign(successor))
 	if err != nil {

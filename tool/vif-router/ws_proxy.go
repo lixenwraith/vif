@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 	"github.com/lixenwraith/vif/pkg/websocket"
 )
 

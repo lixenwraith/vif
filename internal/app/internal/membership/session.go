@@ -7,10 +7,10 @@ import (
 
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/resource"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // SessionCapacity is how many guests this host will ever hold, excluding itself:
@@ -172,7 +172,7 @@ func (m *Membership) offerLocked(anchor event.JoinAnchor, assigned link.PeerID) 
 		m.offered[assigned] = m.door
 	}
 	return network.SessionOffer{
-		Anchor:   anchor,
+		Anchor:   anchor.Encode(),
 		Host:     m.authorityID(),
 		Assigned: assigned,
 		Term:     term,

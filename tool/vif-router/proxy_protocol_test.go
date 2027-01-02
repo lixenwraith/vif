@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // proxyHeader is what a connection under an edge opens with: the source it names, or the

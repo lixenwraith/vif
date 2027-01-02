@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/probe"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // TestTheRouterKeepsTheStandingSessionsItNames: each standing session is made under

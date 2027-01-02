@@ -15,12 +15,12 @@ import (
 	"github.com/lixenwraith/terminal"
 	"github.com/lixenwraith/vif/internal/app/internal/membership"
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // pressPresentation is a screen with a keyboard: what a test sends on events is what
@@ -145,7 +145,7 @@ func TestAPressRefusedForAMomentBacksOffInsideTheJoinBudget(t *testing.T) {
 	waiting, screen := waitingJoinerOn(t, host.HostAddr(), user.process())
 
 	gate := pressGate(waiting, screen)
-	time.Sleep(2 * parameter.SessionRedialBackoff) // [wall] the other dial holding the place
+	time.Sleep(2 * network.RedialBackoff) // [wall] the other dial holding the place
 	_ = taking.Close()
 	if next, err := gate.answer(t); next != nil || err != nil || waiting.membership.LocalParticipant() != uint32(id) {
 		t.Fatalf("the press was answered %v, %v, seated as %d; want participant %d's place",
@@ -697,8 +697,9 @@ func TestARelayRefusesAGateItsSessionsNewGameOutran(t *testing.T) {
 	waitForCursors(t, host, 3)
 	waitListening(t, relayAddr)
 	pending, offered := dialSession(t, relayAddr)
+	was := anchorOf(t, offered).Anchor.Session
 	host.World().RunSafe(func() { host.router.Execute("n") })
-	waitUntil(t, func() bool { return relay.JoinAnchor().Anchor.Session != offered.Anchor.Anchor.Session }, "the relay's next game")
+	waitUntil(t, func() bool { return relay.JoinAnchor().Anchor.Session != was }, "the relay's next game")
 	if err := pending.Complete(nil, network.JoinerReport{Width: 120, Height: 40, Identity: offered.Identity}); err != nil {
 		t.Fatalf("the joiner's reply: %v", err)
 	}
@@ -743,11 +744,11 @@ func TestAJoinRefusedForAMomentWaitsLongerBeforeEachDial(t *testing.T) {
 		t.Fatalf("the join ended with %v; want the refusal no retry helps", err)
 	}
 	first, second, third := <-dialed, <-dialed, <-dialed
-	if gap := second.Sub(first); gap < parameter.SessionRedialBackoff {
-		t.Fatalf("the second dial came %s after the first; want %s at least", gap, parameter.SessionRedialBackoff)
+	if gap := second.Sub(first); gap < network.RedialBackoff {
+		t.Fatalf("the second dial came %s after the first; want %s at least", gap, network.RedialBackoff)
 	}
-	if gap := third.Sub(second); gap < 2*parameter.SessionRedialBackoff {
-		t.Fatalf("the third dial came %s after the second; want %s at least", gap, 2*parameter.SessionRedialBackoff)
+	if gap := third.Sub(second); gap < 2*network.RedialBackoff {
+		t.Fatalf("the third dial came %s after the second; want %s at least", gap, 2*network.RedialBackoff)
 	}
 }
 

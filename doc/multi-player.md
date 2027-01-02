@@ -537,7 +537,7 @@ its tick, a lone guest within 30 s; with `-shed-window 0` the guest plays on so
 
 A host whose loop stalls sends nothing while its port still answers probes. A guest whose
 floor stands breached, and that took none of its authority's epochs for
-`NetworkLinkDeadAfter`, wall time over its own ticks at the rate played, while the link
+`LinkDeadAfter`, wall time over its own ticks at the rate played, while the link
 answered, closes that link (`Authority.watchStall`), and what follows is a silent link's
 loss (§5.1). Behind a relay it closes the relay's link by the same wait, and only where the
 relay's own tick, which its echoes carry, stood still as long: one that ticks judges its
@@ -653,7 +653,7 @@ keep it sheds load (§3.5). A guest on its host's machine at 8x held a lead of 3
 A session's server tells everyone in it a line the same way: the authority crosses
 `EventSessionAnnounce` (`Membership.Announce`), not bound to the barrier since it
 changes no world, and each instance shows it as an announcement, one printable line
-of `SessionAnnounceMax` bytes (`MetaSystem.handleAnnounce`); a relayed player and a
+of `network.AnnounceMax` bytes (`MetaSystem.handleAnnounce`); a relayed player and a
 spectator read it as they read every committed crossing. A fleet session says what
 its router orders ([router: Announcements](../tool/vif-router/README.md#announcements)),
 and any dedicated host that it is closing as its drain begins.
@@ -1413,7 +1413,7 @@ that one had brought, is of a run that plays on, and the authority crosses its r
 (`NetworkResource.OnReturn`).
 The person watches its relay as a guest watches its host (§3.5): with its floor breached,
 one whose authority's epochs stopped closes that relay's link once the relay's own tick
-stood still for `NetworkLinkDeadAfter` too, and looks for another path
+stood still for `LinkDeadAfter` too, and looks for another path
 (`Authority.watchStall`). A relay that ticks is sound, so only the guest next to a stalled
 one leaves it, and those further behind wait on their own relay: for its notice, for the
 path it finds, or for its link to close.
@@ -1456,7 +1456,7 @@ it seats them again.
 **The pass.** The seat's offer carries a **session pass** (`SessionOffer.Pass`): the
 authority's signed word, under its own key for its term, that this key was admitted
 to this session, naming the session's first authority key so no other session takes
-it, good for `PassLifetime` and renewed by a redial past half of it. The keeper keeps
+it, good for `passLifetime` and renewed by a redial past half of it. The keeper keeps
 it beside the key (`place.Pass`); a dial shows the one for the first authority key
 the door's question names (`network.ChoosePass`), and every door checks it under the
 key of the term it names, which the offer and the handoff record carry for every term
@@ -1538,7 +1538,7 @@ to police. A Wraith is driven by nobody, its own participant included, until tha
 arrival.
 
 A key whose place is still linked closes that link only once it has stopped, carrying
-nothing for `NetworkProbeLostAfter`, five probes, so a gap jitter or a stalled edge
+nothing for `ProbeLostAfter`, five probes, so a gap jitter or a stalled edge
 leaves closes none (`Membership.settleStaleLink`, `PeerDroppingPort.Heard`); a live
 link never goes that long, its far end answering each probe on receipt: the link is one
 its player left that the host has not seen go, its departure crosses as any lost
@@ -1768,7 +1768,7 @@ publishes its door through the router (`-relay vif://<site>:7777`, `vifs://` whe
 fronts it, the router's address and no name) by holding a control connection open to
 the front door: the router names the door, from the pods' identifier space, and answers
 with the link (`vif://<site>:7777/<session-id>`, `vifs://` under TLS) and a token the
-run resumes the same name with after a blip, within `NetworkTunnelResumeWindow` of
+run resumes the same name with after a blip, within `tunnelResumeWindow` of
 losing its control connection, a name the router never issued being nobody's to take;
 the run declares that link as its door. For each dial the front door places on it,
 after the route frame, the budget and the ceiling it applies to a pod, the router opens
@@ -1776,15 +1776,15 @@ a stream on the control connection, which the run takes, and splices the dial to
 re-encoding to the door the name the run answers to; a run that takes none within the
 route timeout refuses the dial as a pod out of reach does. The streams are multiplexed
 on that one connection (`mux`: a frame names its stream, each end grants the other
-credit as its reader reads, a window of `NetworkTunnelStreamWindow`, and a chunk of
-`NetworkTunnelChunk` is the most a frame holds), `NetworkTunnelStreams` at once, so a
+credit as its reader reads, a window of `TunnelStreamWindow`, and a chunk of
+`tunnelChunk` is the most a frame holds), `tunnelStreams` at once, so a
 publishing run costs its address one connection whatever its roster, a stalled stream
 blocks its own writer alone, and every stream ends with the control connection: a run
 ends its feed and its links before its door (`App.Close`, `FeedHub.Settled`). A door
 its run ends for good, a relay's or a routed game's, takes no further dial, lets each
 stream end with what its holder still sends, and says so (`MsgTunnelEnd`): the router
 gives the name up and closes the connection, which the run waits for, reading on, since
-a close over unread bytes would reset it (`DoorTunnel.release`), `NetworkTunnelEndWait`
+a close over unread bytes would reset it (`DoorTunnel.release`), `TunnelEndWait`
 at most. A run that quits waits so for each of its doors, one `:leave` ended in the
 background among them (`doorDesk.AwaitDoors`). One lost with no word keeps its name
 for the resume window. So a door behind a NAT is reached at the site's address, with
@@ -1821,7 +1821,7 @@ tunnel. A stream runs the session's handshake, or the watch handshake of
 the router's one subscription to its feed (§5.8), with no address budget, the router
 having budgeted the dial. A game lives as long as its control connection; its host
 away, its row is listed unroutable and its name kept for the away window
-(`NetworkTunnelResumeWindow`), for the host's token, which the run keeps beside its
+(`tunnelResumeWindow`), for the host's token, which the run keeps beside its
 places (a file a door for the user alone, `DoorStore`, while `resume_after_restart`
 says), so a host restarted within the window resumes the name and the link. A host that quits or
 leaves ends it at once (`MsgTunnelEnd`), its kept door with it, and a scenario change
@@ -1853,7 +1853,7 @@ the offer and the handoff record carry nothing of it. A bot's run announces
 nothing, and neither does a door bound to this machine alone. The join, the
 session stream and the simulation are unchanged.
 
-- **Datagrams** (`pkg/network` `Discovery`). UDP on port 7777 (`NetworkLanPort`),
+- **Datagrams** (`pkg/network` `Discovery`). UDP on port 7777 (`lanPort`),
   the default game port's twin; each opens with the magic `vif?`, a version and a
   kind. A **beacon** is that header and a JSON object, 512 bytes at most: the
   session's nonce, name, scenario, players and ceiling, whether its game waits to
@@ -1861,21 +1861,21 @@ session stream and the simulation are unchanged.
   the header padded to 512 bytes, so no answer outweighs its question.
   `DecodeBeacon` takes only the bytes `EncodeBeacon` writes, text held to
   printable ASCII a JSON string carries unescaped; `FuzzDiscoveryDatagram` holds it.
-- **A visible host** broadcasts its beacon every `NetworkLanInterval` (2 s) to
+- **A visible host** broadcasts its beacon every `lanInterval` (2 s) to
   the directed broadcast of each network it is on, those of its interfaces that
   are up, have a carrier and broadcast, and to 255.255.255.255; it answers a probe
   with the same beacon, unicast to its source. It answers only the probe itself,
   from a private, link-local, loopback or on-link source, at most
-  `NetworkLanProbesPerSource` (8) a source and `NetworkLanProbes` (64) in all each
-  `NetworkLanProbeWindow` (2 s). What it announces is read once a period under
+  `lanProbesPerSource` (8) a source and `lanProbes` (64) in all each
+  `lanProbeWindow` (2 s). What it announces is read once a period under
   the world lock (`Membership.Announced`), and a probe is answered from the bytes
   that read left, so a datagram takes no lock of the run's.
 - **A looking run** probes at once and every 2 s while the Multiplayer page shows
   its list, on a host that draws its own menu while the menu is open, or after
-  `:lan` asked, and for `NetworkLanExpiry` (5 s) more. It lists each session once,
+  `:lan` asked, and for `lanExpiry` (5 s) more. It lists each session once,
   at the address it was first heard from, until 5 s after its last beacon there,
-  whatever another address says under its nonce: `NetworkLanRows` (64) at most, and
-  `NetworkLanRowsPerSource` (8) from one address. A row joins as `:join` joins, at
+  whatever another address says under its nonce: `lanRows` (64) at most, and
+  `lanRowsPerSource` (8) from one address. A row joins as `:join` joins, at
   the datagram's source and the session's tcp door, else its first WebSocket one; a
   session of another protocol is listed with why its row joins nothing. A beacon
   proves nothing of who sent it: what authenticates the host a row joins is its door,
@@ -2496,8 +2496,8 @@ linked in memory and ticked by the test, and sockets (`mustHosting`,
 - **Dials and succession.**
   - A `:host` behind a passphrase returns before its door opens: a test waits on
     `HostAddr` (`exGated`), where `App.BeginHosting` returns once the door answers.
-  - A host admits `NetworkAdmitBurst` (20) dials from one address per
-    `NetworkAdmitWindow` (a minute), a fixed window, and loopback is one address: a
+  - A host admits `AdmitBurst` (20) dials from one address per
+    `AdmitWindow` (a minute), a fixed window, and loopback is one address: a
     test lobby past a burst of dials fills a window more per burst (`lobbySession`
     sizes its wait so); a dial refused after admission counts and a budget refusal
     does not. A participant's own port takes as many peer links from one address,

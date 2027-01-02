@@ -17,10 +17,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
-	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 func main() {
@@ -154,7 +153,7 @@ func run(args []string, logger *slog.Logger, stdout io.Writer) error {
 		return fmt.Errorf("parse log stream URL: %w", err)
 	}
 	held := newHolds(cfg.Allocator.RouteMax)
-	joins := network.NewSiteLimiter(parameter.NetworkAdmitWindow, cfg.Allocator.ClientJoins, keysMin)
+	joins := network.NewSiteLimiter(network.AdmitWindow, cfg.Allocator.ClientJoins, keysMin)
 	// Doors runs publish through this router are reached at the front door's own
 	// address, by the name the router gives them, as a pod is.
 	var tunnels *network.TunnelHub
