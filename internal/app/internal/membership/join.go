@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -525,7 +526,7 @@ func (m *Membership) joinSessionLocked(target, phrase string, players, bots int,
 		door, err := target, error(nil)
 		if site.Scheme == link.SchemeSite {
 			var pin link.DoorPin
-			if door, pin, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
+			if door, pin, err = siteapi.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
 				m.ctx.SetStatusMessage(doing+link.Shown(door)+"...", parameter.StatusProgress)
 				if next, err = entering(next, door); err == nil {
 					err = base.ValidateWith(next)

@@ -550,6 +550,31 @@ func TestAViewersDialShowsNoSignIn(t *testing.T) {
 	}
 }
 
+// TestADialByALinkAsksItsSiteForAnotherRoute: a join, or a dial that only watches, by a
+// link whose route never answers asks the site that issued it for another, and tells the
+// site's word on the session beside its own failure.
+func TestADialByALinkAsksItsSiteForAnotherRoute(t *testing.T) {
+	t.Parallel()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/vif/api/sessions" {
+			_, _ = w.Write([]byte(`{"sessions":[]}`))
+			return
+		}
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	defer site.Close()
+	wire := Wiring{Places: NewPlaceKeeper(nil), SignIns: NewSignInKeeper(nil)}
+	for _, watch := range []bool{false, true} {
+		dial := config.Membership{JoinAddress: strings.Replace(site.URL, "http", "ws", 1) + "/vif/ws/7f3c1a", SessionName: "7f3c1a", Watch: watch}
+		_, err := DialJoin(dial, wire, anyBase{}, vlog.Default())
+		if err == nil || !strings.HasSuffix(err.Error(), "; "+site.URL+" lists no session 7f3c1a") {
+			t.Errorf("a dial that only watches %t, by a route that never answers, failed with %v; want its site's word beside", watch, err)
+		}
+	}
+}
+
 // TestAJoinThatFailsSaysWhyInALine: why a run cannot prepare on the session it is shown, or
 // install the world its start gate hands it, may quote what the host sent, and reaches the
 // player and the log as what prints of it within link.PlainLineMax, its cause kept.

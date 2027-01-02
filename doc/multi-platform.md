@@ -142,7 +142,7 @@ for a page that hosts through the router
 ([todo](todo.md#host-a-routed-game-from-a-page)); cutting `Listen` saved nothing.
 A build tag leaves out what an import would link (`net/http` behind `pkg/fetch`,
 `internal/probe`), and a constant tested before the call leaves out the rest
-(`buildDialsTCP`, `paths.ExternalFiles`); a function held in a package-level map
+(`network.DialsTCP`, `paths.ExternalFiles`); a function held in a package-level map
 is linked whatever guards its call, so `:debug`'s timed captures start through a
 switch.
 

@@ -16,6 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -57,8 +58,8 @@ type menuSession struct {
 	bots   []parameter.BotSeat
 	graphs []parameter.BotGraph
 	near   []link.Found
-	sites  []link.SiteScenario // what every site offers a requested session
-	asked  []string            // the sites asked for what they offer
+	sites  []siteapi.SiteScenario // what every site offers a requested session
+	asked  []string               // the sites asked for what they offer
 	calls  []string
 	err    error
 	botErr error // why it refuses any bot, as a scenario seating one player does
@@ -75,7 +76,7 @@ func (s *menuSession) NearbyError(f link.Found) error {
 	}
 	return errors.New("another build, " + f.Build)
 }
-func (s *menuSession) SiteScenarios(string) ([]link.SiteScenario, string) {
+func (s *menuSession) SiteScenarios(string) ([]siteapi.SiteScenario, string) {
 	return s.sites, ""
 }
 func (s *menuSession) AskSiteScenarios(site string) { s.asked = append(s.asked, site) }
@@ -1053,7 +1054,7 @@ func TestTheMenuSearchFindsRowsOnEveryPageAndActsInPlace(t *testing.T) {
 
 // requestForm opens Request a session on a run whose sites offer sites, its Scenario
 // field focused, and types text into it
-func requestForm(t *testing.T, sites []link.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
+func requestForm(t *testing.T, sites []siteapi.SiteScenario, text string) (*engine.GameContext, *Router, *menuSession) {
 	t.Helper()
 	ctx := engine.NewGameContext(engine.NewWorld(), 80, 24)
 	session := &menuSession{sites: sites}
@@ -1095,7 +1096,7 @@ func shownPick(ctx *engine.GameContext) ([]string, string) {
 // holds in any case, typing filters it on, Down chooses and Enter takes the name
 // into the field; Escape puts the list down and leaves the field as it was.
 func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
-	ctx, r, session := requestForm(t, []link.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
+	ctx, r, session := requestForm(t, []siteapi.SiteScenario{{Name: "fighter"}, {Name: "cave", Description: "Tunnels"}, {Name: "arcade"}}, "A")
 	if !slices.Equal(session.asked, []string{"https://lixen.com"}) {
 		t.Fatalf("opening the request asked %q", session.asked)
 	}
@@ -1124,7 +1125,7 @@ func TestAListFieldPicksANameFromWhatItOffers(t *testing.T) {
 // holds in another case submits that name as the list spells it, and on one it
 // lacks puts the list up instead, filtered by it; with no list, what is typed goes.
 func TestAListFieldTakesItsNamesInAnyCase(t *testing.T) {
-	sites := []link.SiteScenario{{Name: "fighter"}, {Name: "td"}}
+	sites := []siteapi.SiteScenario{{Name: "fighter"}, {Name: "td"}}
 	ctx, r, session := requestForm(t, sites, "TD")
 	r.Handle(&input.Intent{Type: input.IntentTextConfirm})
 	if got := session.calls; !slices.Equal(got, []string{"request https://lixen.com 0 0 td"}) || ctx.IsOverlayActive() {

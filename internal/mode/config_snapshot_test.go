@@ -16,7 +16,7 @@ import (
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/parameter"
-	link "github.com/lixenwraith/vif/pkg/network"
+	"github.com/lixenwraith/vif/internal/siteapi"
 )
 
 // nativeMenu opens the menu on a run holding bots and other players, as a host
@@ -331,7 +331,7 @@ func TestTheSnapshotChangesOnlyWithTheMenu(t *testing.T) {
 // nor reason, a separator nothing but its kind, and a group its rows.
 func TestTheSnapshotCarriesEachKindWithWhatItsWidgetNeeds(t *testing.T) {
 	ctx, r, session := nativeMenu(t)
-	session.sites = []link.SiteScenario{{Name: "cave", Description: "Tunnels"}}
+	session.sites = []siteapi.SiteScenario{{Name: "cave", Description: "Tunnels"}}
 	s := snapshot(t, r)
 	for _, c := range []struct {
 		id   string

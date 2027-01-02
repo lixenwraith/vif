@@ -1,4 +1,4 @@
-package network
+package siteapi
 
 import (
 	"encoding/json"
@@ -64,7 +64,7 @@ func Register(site, name, password string, timeout time.Duration) error {
 // SignIn runs the site's two-step login as name and returns the sign-in token for
 // device; cookie asks the site to set it on this origin instead, for a page whose
 // browser keeps it, and returns none. The KDF runs once, at the cost the site names
-// within the site's pinned cost and twice it (dialCost).
+// within the site's pinned cost and twice it (auth.WithMinArgonCost).
 func SignIn(site, name, password, device string, cookie bool, timeout time.Duration) (string, error) {
 	if len(device) > accountDevice {
 		device = device[:accountDevice]
@@ -76,7 +76,7 @@ func SignIn(site, name, password, device string, cookie bool, timeout time.Durat
 	if err != nil {
 		return "", err
 	}
-	client := auth.NewScramClient(name, password, dialCost(parameter.SiteArgonTime, parameter.SiteArgonMemory)...)
+	client := auth.NewScramClient(name, password, auth.WithMinArgonCost(parameter.SiteArgonTime, parameter.SiteArgonMemory))
 	first, err := client.StartAuthentication()
 	if err != nil {
 		return "", err

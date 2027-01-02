@@ -240,13 +240,14 @@ sessions on an address and `vifs://` dialing it over TLS, or a `ws(s)://` route 
 the name. The host is an IP address, a name in any script or none (`namesHost`). Text
 that does not print is no address, nor is a WebSocket link with userinfo or a
 fragment, typed or answered by a site. An `http(s)://` URL names a site instead:
-`network.RequestSession` posts to its `/vif/api/sessions` and the returned link is
+`siteapi.RequestSession` posts to its `/vif/api/sessions` and the returned link is
 what `-join` or `:join` dials, pinned to the fingerprint that came with it
 (`network.DoorPin`), so a restart or rejoin follows that session, to that door, rather
 than creating another. A link
 naming a session whose route does not answer, a `vif://` link in a browser or one
 typed onto another route's port, is looked up by its name in `GET /vif/api/sessions`
-of the site that issued it (the link's own origin, then its host's `https`), and the
+of the site that issued it (the link's own origin, then its host's `https`:
+`siteapi.ListedLinks`, which a dial asks as its `Config.Listed`), and the
 routes listed for this build are dialed. A route's own refusal stands, and the
 failure of the route dialed stands beside the word of a site that answers but does
 not list the session, since a private routed game is on no list. The scheme picks the transport

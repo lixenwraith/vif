@@ -31,6 +31,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	"github.com/lixenwraith/vif/internal/status"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -493,7 +494,7 @@ func requestSiteSession(m *app.Membership, scenario string) error {
 		signIn = app.SignInFor(paths.PrivateFile{Path: paths.SignInsFile()}, site.Addr) // the run's start says a file not read
 	}
 	// The session's own bots are the menu's to ask for: -bot here seats this player's
-	target, pin, err := network.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
+	target, pin, err := siteapi.RequestSession(site.Addr, flagSession.players, 0, scenario, signIn)
 	if err != nil {
 		return fmt.Errorf("-join %s: %w", site.Addr, err)
 	}

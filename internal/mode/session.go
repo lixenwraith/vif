@@ -3,6 +3,7 @@ package mode
 import (
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/parameter"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -45,7 +46,7 @@ type joining interface {
 	// SiteScenarios is what site offers a requested session to play, as it last
 	// listed it, with what to say while there is no list: still asked, or why
 	// none came. AskSiteScenarios has it asked off the lock unless an answer stands.
-	SiteScenarios(site string) ([]link.SiteScenario, string)
+	SiteScenarios(site string) ([]siteapi.SiteScenario, string)
 	AskSiteScenarios(site string)
 	JoinError() error
 	// Leave takes the run out of its session into one of its own, the world as it

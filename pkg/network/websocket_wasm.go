@@ -58,9 +58,9 @@ type wsHandler struct {
 	fn    js.Func
 }
 
-// buildDialsTCP is whether this build has a socket to dial a host:port with; a page
+// DialsTCP is whether this build has a socket to dial a host:port with; a page
 // has none.
-const buildDialsTCP = false
+const DialsTCP = false
 
 // RouteAnswered is false: a page is not shown whether, or why, a route refused it.
 func RouteAnswered(error) bool { return false }

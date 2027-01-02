@@ -13,6 +13,7 @@ import (
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
@@ -76,6 +77,7 @@ func joinNetConfig(cfg config.Membership, wire Wiring, log *vlog.Log) (*network.
 	netCfg.OnError = logSessionError(log)
 	netCfg.Identity = buildIdentity()
 	netCfg.SessionName = cfg.SessionName
+	netCfg.Listed = siteapi.ListedLinks
 	netCfg.Dial = wire.Relay
 	netCfg.ConnectTimeout = parameter.NetworkJoinConnectTimeout
 	netCfg.Passphrase, netCfg.PhraseKeys, netCfg.PassphraseForJoin = cfg.Passphrase, cfg.PhraseKeys, cfg.PassphraseForJoin

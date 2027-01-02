@@ -491,7 +491,7 @@ func (h *heldAccounts) RoundTrip(r *http.Request) (*http.Response, error) {
 		Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(raw)), Request: r}, nil
 }
 
-// signInSite is a site's account service that knows alice, as network's account test
+// signInSite is a site's account service that knows alice, as siteapi's account test
 // has it: a login runs the library's exchange and answers a token; a logout is no
 // error.
 func signInSite(t *testing.T) string {

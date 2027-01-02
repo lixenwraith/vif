@@ -317,8 +317,8 @@ func VerifyProof(key, proof []byte, nonce string, binding []byte) bool {
 	return ValidPublicKey(key) && ed25519.Verify(ed25519.PublicKey(key), signable("proof", []byte(nonce), binding), proof)
 }
 
-// dialCost bounds the KDF a dial runs at the cost its peer names, a door or a site:
-// no lower than the profile and, auth's ceiling, no higher than twice it.
+// dialCost bounds the KDF a dial runs at the cost its door names: no lower than the
+// profile and, auth's ceiling, no higher than twice it.
 func dialCost(time, memory uint32) []auth.ScramClientOption {
 	return []auth.ScramClientOption{auth.WithMinArgonCost(time, memory)}
 }

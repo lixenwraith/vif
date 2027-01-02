@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
+	"github.com/lixenwraith/vif/internal/siteapi"
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
@@ -21,7 +21,7 @@ import (
 // asks for the cookie its browser keeps, and the router reads it on the upgrade.
 func (c Control) Register(site, name, password string) error {
 	return c.account(site, func(site string) (string, parameter.StatusKind) {
-		if err := network.Register(site, name, password, parameter.NetworkSessionRequestTimeout); err != nil {
+		if err := siteapi.Register(site, name, password, parameter.NetworkSessionRequestTimeout); err != nil {
 			return "Registration at " + siteHost(site) + " failed: " + err.Error(), parameter.StatusError
 		}
 		return "Registered " + name + " at " + siteHost(site) + "; :login signs in", parameter.StatusNotice
@@ -31,7 +31,7 @@ func (c Control) Register(site, name, password string) error {
 func (c Control) Login(site, name, password string) error {
 	cookie := !paths.ExternalFiles()
 	return c.account(site, func(site string) (string, parameter.StatusKind) {
-		token, err := network.SignIn(site, name, password, deviceName(), cookie, parameter.NetworkSessionRequestTimeout)
+		token, err := siteapi.SignIn(site, name, password, deviceName(), cookie, parameter.NetworkSessionRequestTimeout)
 		if err != nil {
 			return "Sign-in to " + siteHost(site) + " failed: " + err.Error(), parameter.StatusError
 		}
@@ -75,7 +75,7 @@ func (c Control) Logout(site string) error {
 // revoke has site end each of the sign-ins, and says why the first it kept was.
 func revoke(site string, tokens []string) (kept error) {
 	for _, token := range tokens {
-		if err := network.SignOut(site, token, parameter.NetworkSessionRequestTimeout); kept == nil {
+		if err := siteapi.SignOut(site, token, parameter.NetworkSessionRequestTimeout); kept == nil {
 			kept = err
 		}
 	}
@@ -144,7 +144,7 @@ func (c Control) RequestSession(site string, players, bots int, scenario string)
 	return c.m.joinSessionLocked(site, "", players, bots, scenario, nil)
 }
 
-func (c Control) SiteScenarios(site string) ([]link.SiteScenario, string) {
+func (c Control) SiteScenarios(site string) ([]siteapi.SiteScenario, string) {
 	return c.m.sites.list(site)
 }
 func (c Control) AskSiteScenarios(site string) { c.m.sites.ask(site) }
@@ -157,7 +157,7 @@ type siteLists struct {
 }
 
 type siteList struct {
-	names  []link.SiteScenario
+	names  []siteapi.SiteScenario
 	err    error
 	at     time.Time // the last answer's, zero before the first
 	asking bool
@@ -184,7 +184,7 @@ func (l *siteLists) ask(site string) {
 	}
 	s.asking = true
 	core.Go(func() {
-		names, err := network.SiteScenarios(site)
+		names, err := siteapi.SiteScenarios(site)
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		s.at, s.asking = time.Now(), false // [wall]
@@ -195,7 +195,7 @@ func (l *siteLists) ask(site string) {
 }
 
 // list is site's list as it last came, and what to say while there is none
-func (l *siteLists) list(site string) ([]link.SiteScenario, string) {
+func (l *siteLists) list(site string) ([]siteapi.SiteScenario, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch s := l.sites[site]; {

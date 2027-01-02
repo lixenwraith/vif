@@ -1,6 +1,8 @@
 package network
 
 import (
+	"time"
+
 	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -15,6 +17,11 @@ type Config struct {
 	// of every join so a front door can place the connection on an address that
 	// serves several sessions. Empty dials an address that serves one.
 	SessionName string
+
+	// Listed is what a dial whose route does not answer asks for the others to its
+	// session: the links to name, which whoever issued addr lists, within timeout, or
+	// its word that it lists none. Nil asks nobody.
+	Listed func(addr, name string, timeout time.Duration) ([]string, error)
 
 	// Keys are the participant keys a dial proves when the door asks: the first its
 	// own for a new place, the rest the places it may come back to, and one a Wraith
@@ -127,19 +134,4 @@ func NewLoopbackPair(a, b link.PeerID) (*link.MeshPort, *link.MeshPort) {
 	m := NewMesh()
 	m.Link(a, b)
 	return m.Node(a), m.Node(b)
-}
-
-// RequestSession asks site's router for a new session and returns the link this
-// build joins it by, with the pin of its front door where the site named one. players,
-// bots (the session's own) and scenario choose from what the site advertises, zero for
-// its defaults; signIn, the process's sign-in for the site, is shown over TLS alone; a
-// refusal, an unauthorized one included, is its message.
-func RequestSession(site string, players, bots int, scenario, signIn string) (target string, pin link.DoorPin, err error) {
-	return link.RequestSession(site, players, bots, scenario, signIn, parameter.NetworkSessionRequestTimeout)
-}
-
-// SiteScenarios is what site's router offers a requested session to play, its
-// default first
-func SiteScenarios(site string) ([]link.SiteScenario, error) {
-	return link.SiteScenarios(site, parameter.NetworkSiteListTimeout)
 }

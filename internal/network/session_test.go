@@ -797,10 +797,10 @@ func TestANamedSessionAdmitsOnlyTheDialerThatNamedIt(t *testing.T) {
 }
 
 // TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames: a link whose route never
-// answers is looked up by its session's name on the site that issued it: the vifs://
-// door it lists for the name, or for a name it lists not, a private game's, the front
-// door its limits name for any name, is dialed and kept under TLS, never in the clear;
-// with neither, the link fails as its own route did, the site's word beside it.
+// answers is looked up by its address and its session's name (Config.Listed): the vifs://
+// door named for it is dialed and kept under TLS, never in the clear; with none, the link
+// fails as its own route did, what was said of it beside, and with nobody to ask as its
+// own route did alone.
 func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 	offer := testOffer()
 	hostCfg := DebugConfig(link.RoleHost, "127.0.0.1:0")
@@ -819,36 +819,38 @@ func TestALinkAClientCannotTakeJoinsByTheRouteItsSiteNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	door := tlsListen(t, served, servedBy(host, hostCfg.AcceptSession))
-	listed := fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s/7f3c1a"}]}`, door)
-	private := fmt.Sprintf(`{"sessions":[],"limits":{"join_prefix":"vifs://%s/"}}`, door)
-	var reply atomic.Value
-	reply.Store(listed)
-	site := listingSite(t, &reply)
-	join := func(name string) (*PendingJoin, SessionOffer, error) {
+	dead := deadRoute(t) + "/vif/ws/7f3c1a"
+	join := func(listed func(addr, name string, timeout time.Duration) ([]string, error)) (*PendingJoin, SessionOffer, error) {
 		cfg := DebugConfig(link.RolePeer, "")
-		cfg.SessionName = name
-		return DialSession("ws://"+site+"/vif/ws/"+name, cfg)
+		cfg.SessionName, cfg.Listed = "7f3c1a", listed
+		return DialSession(dead, cfg)
 	}
 
-	for _, named := range []string{listed, private} {
-		reply.Store(named)
-		pending, got, err := join("7f3c1a")
-		if err != nil {
-			t.Fatalf("site %s: a route that never answered did not join by the one its site names: %v", named, err)
+	pending, got, err := join(func(addr, name string, timeout time.Duration) ([]string, error) {
+		if addr != dead || name != "7f3c1a" || timeout != DefaultConfig().ConnectTimeout {
+			t.Errorf("the dial asked for the links to %s at %s within %v", name, addr, timeout)
 		}
-		if got.Assigned != offer.Assigned || pending.TransportConfig().Address != "vifs://"+door {
-			t.Fatalf("site %s: offer assigned %d at %q, want %d at its door under TLS", named, got.Assigned,
-				pending.TransportConfig().Address, offer.Assigned)
-		}
-		pending.Close()
+		return []string{"vifs://" + door + "/7f3c1a"}, nil
+	})
+	if err != nil {
+		t.Fatalf("a route that never answered did not join by the one its site names: %v", err)
 	}
-	reply.Store(`{"sessions":[]}`)
-	_, _, err = join("1a3c7f")
+	defer pending.Close()
+	if got.Assigned != offer.Assigned || pending.TransportConfig().Address != "vifs://"+door {
+		t.Fatalf("offer assigned %d at %q, want %d at its door under TLS", got.Assigned, pending.TransportConfig().Address, offer.Assigned)
+	}
+	_, _, err = join(func(string, string, time.Duration) ([]string, error) {
+		return nil, errors.New("the site lists no session 7f3c1a")
+	})
 	if err == nil {
 		t.Fatal("a session the site names no route to was joined")
 	}
-	if own, _, said := strings.Cut(err.Error(), "; http://"+site+" lists no session 1a3c7f"); !said || own == "" {
+	own, _, said := strings.Cut(err.Error(), "; the site lists no session 7f3c1a")
+	if !said || own == "" {
 		t.Fatalf("joining a session the site names no route to: %v; want its route's failure, then the site's word", err)
+	}
+	if _, _, err := join(nil); err == nil || err.Error() != own {
+		t.Fatalf("joining with nobody to ask for another route: %v; want its route's failure, %q", err, own)
 	}
 }
 
@@ -871,17 +873,16 @@ func TestASignInStaysWithItsSitesHostWhenAListedLinkIsDialed(t *testing.T) {
 		defer conn.Close()
 		_, _ = ask(conn)
 	}))
-	var reply atomic.Value
-	_, sitePort, _ := net.SplitHostPort(listingSite(t, &reply))
+	_, deadPort, _ := net.SplitHostPort(strings.TrimPrefix(deadRoute(t), "ws://"))
 	for _, tt := range []struct{ named, listed, shown string }{
 		{"127.0.0.1", "127.0.0.1", "tok"},
 		{"localhost", "LOCALHOST", "tok"},
 		{"127.0.0.1", "localhost", ""},
 	} {
-		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"vifs://%s:%s/7f3c1a"}]}`, tt.listed, doorPort))
 		cfg := DebugConfig(link.RolePeer, "")
 		cfg.SessionName, cfg.SignIn, cfg.TLS = "7f3c1a", "tok", pin
-		if _, _, err := DialSession("ws://"+tt.named+":"+sitePort+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
+		cfg.Listed = lists("vifs://" + tt.listed + ":" + doorPort + "/7f3c1a")
+		if _, _, err := DialSession("ws://"+tt.named+":"+deadPort+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
 			t.Fatalf("a dial at %s did not reach the door its site lists at %s: %v", tt.named, tt.listed, err)
 		}
 		if got := <-shown; got != tt.shown {
@@ -890,21 +891,21 @@ func TestASignInStaysWithItsSitesHostWhenAListedLinkIsDialed(t *testing.T) {
 	}
 }
 
-// listingSite is a site that lists its sessions as reply holds them and whose routes
-// never answer, at the address returned.
-func listingSite(t *testing.T, reply *atomic.Value) string {
+// deadRoute is a ws:// origin whose every route ends with no answer.
+func deadRoute(t *testing.T) string {
 	t.Helper()
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/vif/api/sessions" {
-			_, _ = io.WriteString(w, reply.Load().(string))
-			return
-		}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
 			_ = conn.Close()
 		}
 	}))
 	t.Cleanup(site.Close)
-	return site.Listener.Addr().String()
+	return "ws://" + site.Listener.Addr().String()
+}
+
+// lists is a Config.Listed that names route for any session.
+func lists(route string) func(addr, name string, timeout time.Duration) ([]string, error) {
+	return func(string, string, time.Duration) ([]string, error) { return []string{route}, nil }
 }
 
 // TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor: where the door a session's pin
@@ -920,8 +921,7 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reply atomic.Value
-	site := listingSite(t, &reply)
+	dead := deadRoute(t) + "/vif/ws/7f3c1a"
 	for _, tt := range []struct {
 		name   string
 		served tls.Certificate
@@ -944,14 +944,12 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 		if tt.served.Certificate != nil {
 			route = "vifs://" + tlsListen(t, &tls.Config{Certificates: []tls.Certificate{tt.served}}, servedBy(clear, cfg.AcceptSession))
 		}
-		reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, route))
 		cfg = DebugConfig(link.RolePeer, "")
-		cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: "ws://" + site + "/vif/ws/7f3c1a", TLS: pin}
-		door := cfg.DoorPin.Addr
+		cfg.SessionName, cfg.DoorPin, cfg.Listed = "7f3c1a", link.DoorPin{Addr: dead, TLS: pin}, lists(route+"/7f3c1a")
 		if tt.ca {
 			cfg.TLS, cfg.DoorPin = pin, link.DoorPin{}
 		}
-		if _, _, err := DialSession(door, cfg); errors.Is(err, errAsked) != tt.joined {
+		if _, _, err := DialSession(dead, cfg); errors.Is(err, errAsked) != tt.joined {
 			t.Errorf("a route under %s, in a pinned door's place, ended the dial %v; want it taken %t", tt.name, err, tt.joined)
 		}
 	}
@@ -963,10 +961,9 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinned := "vifs://" + tlsListen(t, own, func(conn net.Conn) { _, _ = asksSignIn(shown)(conn); _ = conn.Close() })
-	reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, pinned))
 	cfg := DebugConfig(link.RolePeer, "")
-	cfg.SessionName, cfg.DoorPin = "7f3c1a", link.DoorPin{Addr: pinned, TLS: its}
-	if _, _, err := DialSession("ws://"+site+"/vif/ws/7f3c1a", cfg); !errors.Is(err, errAsked) {
+	cfg.SessionName, cfg.DoorPin, cfg.Listed = "7f3c1a", link.DoorPin{Addr: pinned, TLS: its}, lists(pinned+"/7f3c1a")
+	if _, _, err := DialSession(dead, cfg); !errors.Is(err, errAsked) {
 		t.Errorf("the door a session's pin names, listed for another address of it, ended the dial %v", err)
 	}
 
@@ -976,8 +973,7 @@ func TestARouteTakenForAPinnedDoorIsOneTheRootsVouchFor(t *testing.T) {
 	base := DebugConfig(link.RolePeer, "")
 	base.Address, base.DoorPin = front, link.DoorPin{Addr: front, TLS: pin}
 	_, failed := link.Dial(front, &base.Config)
-	base.Address, base.DoorPin.Addr, base.SessionName = "ws://"+site+"/vif/ws/7f3c1a", "ws://"+site+"/vif/ws/7f3c1a", "7f3c1a"
-	reply.Store(fmt.Sprintf(`{"sessions":[{"id":"7f3c1a","join_target":"%s/7f3c1a"}]}`, other))
+	base.Address, base.DoorPin.Addr, base.SessionName, base.Listed = dead, dead, "7f3c1a", lists(other+"/7f3c1a")
 	if _, err := dialListed(base, failed); err == nil || !strings.HasPrefix(err.Error(), failed.Error()+"; "+other) {
 		t.Errorf("with the route its site lists refused too, a pinned door's own failure, %q, is told as %q", failed, err)
 	}
@@ -2177,6 +2173,76 @@ func TestAnOrderIsItsSessionsOnceUnderTheRoutersKey(t *testing.T) {
 		"past its window": orderAt(router, gate.Session, now.Add(-stale)), "from the future": orderAt(router, gate.Session, now.Add(early))} {
 		if body, err := gate.Order(shown); err == nil {
 			t.Fatalf("an order %s was taken: %+v", why, body)
+		}
+	}
+}
+
+// TestAFarEndsWordsAreOnePrintableLine: a host's refusal of a join, whether this build
+// knows its kind or not, and what a mismatch quotes of the other build are each what
+// prints of them, within link.PlainLineMax, as is a refusal this end writes. One of which
+// nothing prints is a refusal still.
+func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
+	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
+	long := said + strings.Repeat("x", 2*link.PlainLineMax)
+	ours := PeerIdentity{Protocol: ProtocolVersion, Simulation: "ours", ScenarioDigest: "ours"}
+	other, elsewhere := ours, ours
+	other.Build, other.Simulation, elsewhere.ScenarioDigest = long, long, long
+	const nonce = "a-fixed-challenge"
+	watch := WatchAcceptor(Coordinator{
+		Nonce: func() (string, error) { return nonce, nil },
+		Watch: func(Admission) (SessionOffer, error) { return testOffer(), nil },
+		Feed:  func(net.Conn, Admission) error { return nil },
+	}, time.Second)
+	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}},
+		MsgJoinReply, sessionReply{refusalField: refusalField{Error: long}})
+	for what, err := range map[string]error{
+		"a watcher that leaves":        watch(&scripted{in: bytes.NewReader(watcher)}),
+		"a host's refusal":             refusalField{Code: RefusalFull, Error: long}.Refused(),
+		"one of a kind not known here": refusalField{Error: long}.Refused(),
+		"another build":                ours.VerifyBuild(other),
+		"another session":              ours.Verify(elsewhere),
+	} {
+		if err == nil {
+			t.Fatalf("%s is no error", what)
+		}
+		line, quotes := err.Error(), strings.Count(err.Error(), want)
+		if quotes == 0 || link.PlainLine(line, len(line)) != line || len(line) > (quotes+1)*link.PlainLineMax {
+			t.Errorf("%s reads %d bytes, %.200q; want what prints of it within %d", what, len(line), line, link.PlainLineMax)
+		}
+	}
+	number := []byte(`{"host":` + strings.Repeat("7", 2*link.PlainLineMax) + `}`)
+	dial := func(script []byte) (*PendingJoin, error) {
+		cfg := DefaultConfig()
+		cfg.Dial = func() (net.Conn, error) { return &scripted{in: bytes.NewReader(script)}, nil }
+		p, _, err := PreviewSession("holder:0", cfg)
+		return p, err
+	}
+	previewed := testOffer()
+	previewed.Assigned = 0
+	_, previews := dial(frames(MsgJoinPreview, number))
+	seated, err := dial(frames(MsgJoinPreview, previewed, MsgJoinOffer, number))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, offers := seated.Seat()
+	for what, err := range map[string]error{
+		"a host whose preview this build misreads": previews,
+		"a host whose offer this build misreads":   offers,
+	} {
+		if err == nil || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
+			t.Errorf("%s fails as %q", what, err)
+		}
+	}
+	for _, code := range []RefusalCode{0, RefusalFull} {
+		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {
+			t.Errorf("a refusal of kind %d of which nothing prints reads %v, want one with no reason given", code, err)
+		}
+	}
+	for cause, wrote := range map[error]string{errors.New(long): link.PlainLine(long, link.PlainLineMax),
+		&Refusal{Code: RefusalFull, Reason: long}: link.PlainLine(long, link.PlainLineMax), errors.New("\x1b"): "no reason given"} {
+		var f refusalField
+		if f.Refuse(cause); f.Error != wrote {
+			t.Errorf("a refusal is written as %d bytes, %.200q; want %.200q", len(f.Error), f.Error, wrote)
 		}
 	}
 }

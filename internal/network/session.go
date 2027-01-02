@@ -1556,7 +1556,7 @@ func dialConfig(addr string, cfg *Config) *Config {
 func openJoinStream(addr string, cfg *Config, kind link.MessageType) (*PendingJoin, error) {
 	base := dialConfig(addr, cfg)
 	conn, err := link.Dial(addr, &base.Config)
-	if err != nil && base.Dial == nil && base.SessionName != "" && !link.RouteAnswered(err) {
+	if err != nil && base.Listed != nil && base.Dial == nil && base.SessionName != "" && !link.RouteAnswered(err) {
 		conn, err = dialListed(base, err)
 	}
 	if err != nil {
@@ -1723,13 +1723,13 @@ func (p *PendingJoin) Watch() (net.Conn, error) {
 	return p.conn, nil
 }
 
-// dialListed dials base's session by another link its site lists, once nothing answered
-// at its own address: a player may hold the link another kind of client joins by. With no
-// site answering, that failure stands, as it does beside one that lists no such session.
+// dialListed dials base's session by another link Listed names, once nothing answered at
+// its own address: a player may hold the link another kind of client joins by. With none
+// named, that failure stands, as it does beside the word of a site that lists none.
 // A pin names its own door alone, so a route in that door's place is one the system's
 // roots vouch for; there, and under -ca, none in the clear is taken.
 func dialListed(base *Config, failed error) (net.Conn, error) {
-	links, err := link.ListedLinks(base.Address, base.SessionName, base.ConnectTimeout)
+	links, err := base.Listed(base.Address, base.SessionName, base.ConnectTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w; %v", failed, err)
 	}

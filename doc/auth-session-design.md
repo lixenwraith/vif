@@ -156,8 +156,8 @@ What each surface checks, and what it trusts:
   carries a sign-in, per account (`-account-creates`): a bearer a native run sends
   to an https site alone, or the page's cookie. `GET /vif/api/keys` is public, the
   key the router's tickets verify under. `/vif/api/auth/*` is the identity service's,
-  forwarded as sent, with the headers it reads and the player's address. `network.RequestSession` shows
-  a refusal's message.
+  forwarded as sent, with the headers it reads and the player's address.
+  `siteapi.RequestSession` shows a refusal's message.
 - **The browser route**, `wss://<site>/vif/ws/<session-id>` (`handleSessionSocket`):
   the method, the id's syntax, the upgrade and an `Origin` that `-web-origin`
   lists. TLS ends at the site's edge; the stream is then placed as the front door
@@ -650,7 +650,7 @@ read by auth's `bearer.Token`, a Bearer credential never passed over for the coo
 and neither taken twice, and the service is asked only about a token of the shape it
 issues (`token.Valid`), so a dial's arbitrary string costs it no question; nor does the
 game take a site's answer of another shape for a sign-in. The game registers, signs in
-and out (`network.Register`, `SignIn`, `SignOut`; `:register`, `:login`, `:logout`, run
+and out (`siteapi.Register`, `SignIn`, `SignOut`; `:register`, `:login`, `:logout`, run
 in goroutines that report on the status line, each taking an `https://` site or a
 session link whose host's https site is meant: an `http://` site is refused, so a page
 served over http has no account commands), keeps the sign-in per
@@ -876,8 +876,9 @@ admitted. What vif takes of the root package:
   restarts, so a probe cannot tell an account from none.
   `ScramClient` refuses a cost below 64 MiB and 3 passes unless `WithMinArgonCost`
   says otherwise: the client's floor, never the challenge's. It follows a challenge
-  up to twice its floor unless `WithMaxArgonCost` says otherwise, and vif's dials
-  keep that ceiling (`dialCost`), since a door or a site names what a phone runs. An
+  up to twice its floor unless `WithMaxArgonCost` says otherwise, and vif's dials and
+  sign-ins keep that ceiling (`dialCost`, `siteapi.SignIn`), since a door or a site
+  names what a phone runs. An
   account's credential is made at the site's pinned cost (`auth.WithCost`), not
   auth's default, so a later default cannot move it. `WithChannelBinding`
   (1–64 bytes at both ends) commits the proof to the TLS channel, and a bound and an
@@ -1030,8 +1031,6 @@ The session layer, `internal/network`:
   `Admission`, `HostAcceptor`, `readSessionName`, `askAdmission`, `answerAdmission`,
   `RefusalCode` and its table, `openJoinStream`, `RelayJoin` and its steps,
   `AdmissionLimiter`, `NewSiteLimiter` and their refusals.
-- `account.go`: `Register`, `SignIn`, `SignOut`, the client of the identity
-  service's routes.
 - `reach.go`: `PeerKeys`, `PeerGate`, `PeerAcceptor`, `PeerDialer`, `peerExchange`,
   `peerHello`, `peerWelcome`, `peerBind`, `peerVerdict`, `SuccessionChain` with its
   `Valid`, `ChainAddr` and `ChainDoor`, and `PeerListRecord` with its `Sign` and
@@ -1041,17 +1040,21 @@ The session layer, `internal/network`:
 - `identity.go`: `ProtocolVersion`, `PeerIdentity`.
 - `tunnel.go`: `PublishRequest`, `Published`, `TunnelHub`, `DoorTunnel`, the resume
   token.
-- `config.go`: `Config.Keys`, `Config.Identity`, `Config.SignIn`, `RequestSession`.
-- `fuzz_test.go`, `mux_test.go`, `admission_test.go` and `account_test.go`: the fuzz
-  targets over both ends of the handshake, the peer link, a control connection's
-  streams and the tokens, the account exchange against a stand-in.
+- `config.go`: `Config.Keys`, `Config.Identity`, `Config.SignIn`, `Config.Listed`.
+- `fuzz_test.go`, `mux_test.go` and `admission_test.go`: the fuzz targets over both
+  ends of the handshake, the peer link, a control connection's streams and the tokens.
+
+The site's client, `internal/siteapi`:
+
+- `account.go`: `Register`, `SignIn`, `SignOut`, the client of the identity
+  service's routes, whose exchange `account_test.go` runs against a stand-in.
+- `session.go`: `RequestSession`, `siteRequest`, `ListedLinks`, `linkSites`.
 
 The link, `pkg/network`:
 
 - `endpoint.go`: schemes (`vifs://` among them, `Dialable`), `LoadTLS`,
   `SelfSignedTLS`, `Fingerprint`, `dialTLS`, `TrustTLS`, `PinTLS`, `DoorPin`,
-  `Config.trust`, `Config.DoorVerified`, `RequestSession`, `siteRequest`,
-  `ListedLinks`, `linkSites`.
+  `PinDoor`, `Config.trust`, `Config.DoorVerified`.
 - `transport.go` and `config.go`: the accept loop, `MaxHandshakes`,
   `HandshakeShare`, `MaxPrepared`, `ConnectTimeout`.
 - `connection.go`: `PeerManager.AddConnectionAs`, `ErrLinkStands`.

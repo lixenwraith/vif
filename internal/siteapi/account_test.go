@@ -1,11 +1,8 @@
-package network
+package siteapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +11,6 @@ import (
 
 	"github.com/lixenwraith/auth"
 	"github.com/lixenwraith/auth/token"
-	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // accountSite stands in for a site's account service: registration keeps the
@@ -158,96 +154,6 @@ func TestATokenOfAnotherShapeIsNoSignIn(t *testing.T) {
 		got, err := SignIn(site.URL, "alice", "correct horse battery", "laptop", false, time.Second)
 		if got != "" || err == nil || err.Error() != "the site answered no sign-in" {
 			t.Errorf("a site issuing %q signed in with %q, %v; want no sign-in", shape, got, err)
-		}
-	}
-}
-
-// TestAFarEndsWordsAreOnePrintableLine: a site's refusal of an account, a host's of a
-// join, whether this build knows its kind or not, and what a mismatch quotes of the
-// other build are each what prints of them, within link.PlainLineMax, as is a refusal
-// this end writes. One of which nothing prints is a refusal still.
-func TestAFarEndsWordsAreOnePrintableLine(t *testing.T) {
-	const said, want = "No\x1b[2J room\r\n\u202e today", "No[2J room today"
-	long := said + strings.Repeat("x", 2*link.PlainLineMax)
-	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": long}})
-	}))
-	defer site.Close()
-	garbled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
-			_, _ = io.WriteString(conn, strings.Repeat("x", 2*link.PlainLineMax)+"\r\n\r\n")
-			_ = conn.Close()
-		}
-	}))
-	defer garbled.Close()
-	ours := PeerIdentity{Protocol: ProtocolVersion, Simulation: "ours", ScenarioDigest: "ours"}
-	other, elsewhere := ours, ours
-	other.Build, other.Simulation, elsewhere.ScenarioDigest = long, long, long
-	const nonce = "a-fixed-challenge"
-	watch := WatchAcceptor(Coordinator{
-		Nonce: func() (string, error) { return nonce, nil },
-		Watch: func(Admission) (SessionOffer, error) { return testOffer(), nil },
-		Feed:  func(net.Conn, Admission) error { return nil },
-	}, time.Second)
-	watcher := frames(MsgSessionWatch, []byte{}, MsgAuthRequest, AuthRequest{Keys: []Proof{NewKey().Prove(nonce, exchangeBinding("", nil))}},
-		MsgJoinReply, sessionReply{refusalField: refusalField{Error: long}})
-	for what, err := range map[string]error{
-		"a watcher that leaves":        watch(&scripted{in: bytes.NewReader(watcher)}),
-		"a site's refusal":             post(site.URL, nil, "", http.StatusOK, nil, time.Second),
-		"a host's refusal":             refusalField{Code: RefusalFull, Error: long}.Refused(),
-		"one of a kind not known here": refusalField{Error: long}.Refused(),
-		"another build":                ours.VerifyBuild(other),
-		"another session":              ours.Verify(elsewhere),
-	} {
-		if err == nil {
-			t.Fatalf("%s is no error", what)
-		}
-		line, quotes := err.Error(), strings.Count(err.Error(), want)
-		if quotes == 0 || link.PlainLine(line, len(line)) != line || len(line) > (quotes+1)*link.PlainLineMax {
-			t.Errorf("%s reads %d bytes, %.200q; want what prints of it within %d", what, len(line), line, link.PlainLineMax)
-		}
-	}
-	misread := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"rows": map[string]int{long: 1}})
-	}))
-	defer misread.Close()
-	var rows struct{ Rows map[string]string }
-	number := []byte(`{"host":` + strings.Repeat("7", 2*link.PlainLineMax) + `}`)
-	dial := func(script []byte) (*PendingJoin, error) {
-		cfg := DefaultConfig()
-		cfg.Dial = func() (net.Conn, error) { return &scripted{in: bytes.NewReader(script)}, nil }
-		p, _, err := PreviewSession("holder:0", cfg)
-		return p, err
-	}
-	previewed := testOffer()
-	previewed.Assigned = 0
-	_, previews := dial(frames(MsgJoinPreview, number))
-	seated, err := dial(frames(MsgJoinPreview, previewed, MsgJoinOffer, number))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, offers := seated.Seat()
-	for what, err := range map[string]error{
-		"a site that answers no HTTP":              post(garbled.URL, nil, "", http.StatusOK, nil, time.Second),
-		"a site whose answer this build misreads":  post(misread.URL, nil, "", http.StatusOK, &rows, time.Second),
-		"a host whose preview this build misreads": previews,
-		"a host whose offer this build misreads":   offers,
-	} {
-		if err == nil || link.PlainLine(err.Error(), link.PlainLineMax) != err.Error() {
-			t.Errorf("%s fails as %q", what, err)
-		}
-	}
-	for _, code := range []RefusalCode{0, RefusalFull} {
-		if err := (refusalField{Code: code, Error: "\x1b\x07"}).Refused(); err == nil || !strings.HasPrefix(err.Error(), "no reason given") {
-			t.Errorf("a refusal of kind %d of which nothing prints reads %v, want one with no reason given", code, err)
-		}
-	}
-	for cause, wrote := range map[error]string{errors.New(long): link.PlainLine(long, link.PlainLineMax),
-		&Refusal{Code: RefusalFull, Reason: long}: link.PlainLine(long, link.PlainLineMax), errors.New("\x1b"): "no reason given"} {
-		var f refusalField
-		if f.Refuse(cause); f.Error != wrote {
-			t.Errorf("a refusal is written as %d bytes, %.200q; want %.200q", len(f.Error), f.Error, wrote)
 		}
 	}
 }
