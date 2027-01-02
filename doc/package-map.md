@@ -39,7 +39,8 @@ a glance. A single term is looked up in `doc/term-index.md`.
 - **netcode**: one game shared over a network: what crosses the wire, how a guest
   is corrected, who holds authority and how it moves on. `doc/multi-player.md`
   first, `doc/netcode-design.md`, `doc/domain-design.md`,
-  `doc/services-and-networking.md`.
+  `doc/services-and-networking.md`, and `doc/netcode-package.md` for how it is to leave
+  the game.
 - **multiplayer**: online play as players meet it: host, join, relay, watch, leave,
   the lobby and games on the local network. `doc/multi-player.md` §5,
   `doc/services-and-networking.md`, `doc/auth-session-design.md`.

@@ -2072,20 +2072,16 @@ its late counts to a bound.
 
 ### Move the netcode out of the game
 
-- Priority: P3
-- Status: backlog
-- Affected files: `internal/system/network_<part>.go`, `pkg/network`, `internal/event`
-  (the wire batch)
+- Priority: P1
+- Status: ongoing
+- Affected files: `internal/network`, `internal/converge`, `internal/snapshot`,
+  `internal/system/network_<part>.go`, `internal/event` (the wire batch), `pkg/network`
+- Guide: [Netcode packages](netcode-package.md)
 
-The netcode is meant to plug into other projects, so each part of the network system that
-is not this game's moves to the package that should own it, `pkg/network` or one beside it:
-the sequence `window`, the barrier's schedule of artifacts by apply tick and source, the
-replay suffix, the relay tree, the flooding of departures, and the lead and the pacing.
-A `pkg/` package imports nothing under `internal/`, so what moves takes a frame type of
-its own or a type parameter where it holds `event.WireBatch`, and a small interface
-where it reads the world, the log or the status registry. What stays is the game's: a
-cursor's owner syncs (D-13), the actor a crossing may name (`actsAsOwn`), the status
-cells and the ECS hooks.
+The netcode is meant to plug into other projects, so what of it is not this game's moves
+under `pkg/network`, a package a layer, in the order and by the decisions of that
+document, and becomes a module of its own once a second program runs on it. Next: the
+session layer, `internal/network`.
 
 ## Session membership
 
