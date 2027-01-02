@@ -875,17 +875,6 @@ func (m *Membership) carriedOnLocked(leaf, behind link.PeerID) {
 	}
 }
 
-// relayedOnLocked counts the joins on their way in to a new place on one link; one that
-// takes its own back takes none. Caller holds sessionMu.
-func (m *roster) relayedOnLocked(on link.PeerID) (n int) {
-	for leaf, j := range m.relayed {
-		if _, back := m.returning[leaf]; j.on == on && !back {
-			n++
-		}
-	}
-	return n
-}
-
 // retireRelayedLocked abandons each relayed join out of time, or whose relay, or the
 // participant on the link it was asked on, has gone, as that relay would, which may never
 // say. Caller MUST hold updateMutex.

@@ -963,26 +963,6 @@ func seatKeys(keys []string, seat network.SeatChoice) []string {
 	return keys
 }
 
-// giveUpLocked hands the authority to dismiss each place a new one's seat drops, of those
-// the keys its dial proved name, but for the first, the new one's, and reports whether
-// one is on its way. Caller holds sessionMu.
-func (m *roster) giveUpLocked(keys, drop []string) (freed bool) {
-	for _, k := range drop {
-		i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k })
-		if i < 0 || slices.Index(keys, k) < 1 {
-			continue
-		}
-		p, away := m.awayLocked(m.sessionRoster[i].ID)
-		if !away || p.Holder != 0 {
-			continue
-		}
-		if freed = true; !slices.Contains(m.dropping, p.ID) {
-			m.dropping = append(m.dropping, p.ID)
-		}
-	}
-	return freed
-}
-
 // nextDismissal hands the authority's tick whose Wraith goes next: one whose player gave its
 // place up, else the one a full session gives a newcomer the place of, at each tick until it
 // has gone, since a bot whose holder is on its way back is passed over (expireWraiths). The
@@ -1008,12 +988,6 @@ func (m *Membership) departingLocked() (departing []uint32) {
 	}
 	m.onNetworkLocked(func(n networkSystem) { departing = n.Departing() })
 	return departing
-}
-
-// returnPlace is a place a dial took back with its key, until its arrival
-// crosses: the entry as it waited.
-type returnPlace struct {
-	entry network.RosterEntry
 }
 
 // staleLink refuses a dial whose key holds a place still linked: whoever proves the
@@ -1164,26 +1138,6 @@ func (m *Membership) notePassSeatLocked(shown *network.PassBody, key string) {
 	m.passSeats[network.EncodeKey(shown.Key)] = key
 }
 
-// keptOutLocked is the first key the session keeps out among those a dial proved,
-// empty for none. Caller holds sessionMu.
-func (m *roster) keptOutLocked(keys []string) string {
-	for _, k := range keys {
-		if k != "" && slices.Contains(m.keepOut, k) {
-			return k
-		}
-	}
-	return ""
-}
-
-// droppedRefusalLocked refuses a dial over a key the host dropped, naming the slot
-// it was dropped from where this run saw the drop. Caller holds sessionMu.
-func (m *roster) droppedRefusalLocked(key string) error {
-	if slot, ok := m.keptOutSlots[key]; ok {
-		return &network.Refusal{Code: network.RefusalDropped, Reason: fmt.Sprintf("this player was dropped from slot %X", slot)}
-	}
-	return &network.Refusal{Code: network.RefusalDropped, Reason: "this player was dropped from the session"}
-}
-
 // keepOutKey keeps one more key out, the host's drop as its departure applies here
 // (NetworkResource.OnDropped), and the account the roster holds for it, so a fresh
 // key under the same account is kept out too; past the bound the oldest gives way.
@@ -1210,28 +1164,6 @@ func accountOf(shown *network.PassBody, ticket *network.TicketBody) (account, na
 		return shown.Account, shown.Name
 	}
 	return "", ""
-}
-
-// adoptKeepOutLocked takes the list an offer or a record carries, keeping what this
-// run saw dropped that the list lacks. Caller holds sessionMu.
-func (m *roster) adoptKeepOutLocked(list []string) {
-	kept := slices.Clone(list)
-	for _, k := range m.keepOut {
-		kept = addKeepOut(kept, k)
-	}
-	m.keepOut = kept
-}
-
-// addKeepOut is list with key once, the oldest giving way past parameter.KeepOutKept.
-func addKeepOut(list []string, key string) []string {
-	if key == "" || slices.Contains(list, key) {
-		return list
-	}
-	list = append(list, key)
-	if n := len(list) - parameter.KeepOutKept; n > 0 {
-		list = slices.Delete(list, 0, n)
-	}
-	return list
 }
 
 // termKeysLocked is the authority key of each term since the first, as the session
@@ -1377,22 +1309,6 @@ func (m *Membership) oneSeat() string {
 	return "this session seats one player"
 }
 
-// holdsPlaceLocked reports whether one of the keys a dial proved holds a place in
-// this session, which its seat may take back. Caller holds sessionMu.
-func (m *roster) holdsPlaceLocked(keys []string) bool {
-	return slices.ContainsFunc(keys, func(k string) bool {
-		return k != "" && slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k })
-	})
-}
-
-// holdsPersonLocked is holdsPlaceLocked for a person's place, which a bot's is not:
-// what a fork's -relay door takes back (returnAcceptor). Caller holds sessionMu.
-func (m *roster) holdsPersonLocked(keys []string) bool {
-	return slices.ContainsFunc(keys, func(k string) bool {
-		return k != "" && slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Key == k && p.Holder == 0 })
-	})
-}
-
 // keyedLocked is the place one of the keys a dial proved takes back: an away entry
 // its Wraith keeps, or one of the departing, away from here on, held for the dial
 // until its arrival crosses. A bot comes back through its own holder, and never where
@@ -1426,20 +1342,6 @@ func (m *Membership) keyedLocked(keys []string, holder link.PeerID, departing []
 		}
 	}
 	return network.RosterEntry{}, refused
-}
-
-// takenLocked is why a dial is not given p's place, nor another beside it on p's pass:
-// p is coming back to it on another dial, or is linked, which settleStaleLink settles.
-// Nil for one away or departing. Caller holds sessionMu.
-func (m *roster) takenLocked(p network.RosterEntry, departing []uint32) error {
-	if _, back := m.returning[p.ID]; back {
-		return &network.Refusal{Code: network.RefusalReturning, Reason: "this player's place is being taken back by another join"}
-	}
-	if p.Away || slices.Contains(departing, uint32(p.ID)) {
-		return nil
-	}
-	return &staleLink{id: p.ID, Refusal: &network.Refusal{Code: network.RefusalReturning,
-		Reason: "this player's place is still linked to the run it left"}}
 }
 
 // giveBack returns a place a dial took back to its Wraith, for a join that did not
@@ -1583,20 +1485,6 @@ func (m *Membership) leaveRoster(id link.PeerID, final bool) (back bool) {
 	return back
 }
 
-// yieldLocked asks the authority to dismiss the participant away longest, for a dial
-// a full session cannot otherwise admit, and reports whether a place is on its way.
-// It asks for one until that dismissal applies; a bot whose holder is away, or is again,
-// waits for its holder's, and a place coming back is not away. Caller holds sessionMu.
-func (m *roster) yieldLocked() bool {
-	if p, ok := m.awayLocked(m.yielding); ok {
-		if _, waits := m.awayLocked(p.Holder); !waits {
-			return true
-		}
-	}
-	m.yielding = m.yieldableLocked()
-	return m.yielding != 0
-}
-
 // PlaceWaits reports whether a place waits for a participant away and not coming
 // back, which a full session's door still seats a dial on: its player's, as a
 // reloaded page dials back with, and past a session's one place a newcomer's. What
@@ -1643,36 +1531,6 @@ func (m *Membership) yieldsPlaces() bool { return m.playerCapacity() > 1 }
 // nothing (yieldsPlaces). Caller holds sessionMu.
 func (m *Membership) mayYieldLocked() bool {
 	return m.yieldsPlaces() && m.awayPlaceLocked()
-}
-
-// awayPlaceLocked reports whether a participant away and not coming back holds a
-// place, or one is on its way. Caller holds sessionMu.
-func (m *roster) awayPlaceLocked() bool {
-	_, ok := m.awayLocked(m.yielding)
-	return ok || m.yieldableLocked() != 0
-}
-
-// yieldableLocked is the participant away longest whose place a full session may ask
-// for: not one coming back, nor a bot whose holder is away too. Zero when nobody's
-// is. Caller holds sessionMu.
-func (m *roster) yieldableLocked() link.PeerID {
-	for _, id := range m.awayOrder {
-		p, ok := m.awayLocked(id)
-		if _, holderAway := m.awayLocked(p.Holder); ok && (p.Holder == 0 || !holderAway) {
-			return id
-		}
-	}
-	return 0
-}
-
-// awayLocked is id's roster entry while it is away and not coming back. Caller holds
-// sessionMu.
-func (m *roster) awayLocked(id link.PeerID) (network.RosterEntry, bool) {
-	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
-	if _, back := m.returning[id]; i < 0 || !m.sessionRoster[i].Away || back {
-		return network.RosterEntry{}, false
-	}
-	return m.sessionRoster[i], true
 }
 
 // crossPredecessorDeparture removes the authority that was lost from the roster. A
