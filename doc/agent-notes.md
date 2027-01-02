@@ -324,6 +324,9 @@ Tests · Locks · Docs · Git and branches.
   mutex is not: a request an `httptest` server holds for the test stalls it. A test
   that fails while a double holds something answers it first (`t.Errorf`, not
   `Fatalf`), or the bubble panics on the goroutines left.
+- Ports, doors and a whole `TunnelHub` run in such a bubble on a network in memory: an
+  overlay of `pkg/network` has its `net.Listen` calls and its one dial meet in a map of
+  listeners, each stream a `Pipe` whose ends name TCP addresses, and nothing else changes.
 - `internal/app`'s suite waits on sockets and clocks more than it computes: its binary
   built once (`go test -c`), its tests listed (`-test.list`) and dealt to six
   processes run from the package's directory (`-test.run`), an `XDG_STATE_HOME` each,
