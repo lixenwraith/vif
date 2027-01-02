@@ -1090,8 +1090,10 @@ Membership, `internal/app/internal/membership`:
   authority, which `issueRelayNonce` and `relayedKeys` check; the joins on their way in
   (`relayedJoin`, `assignRelayedLocked`, `retireRelayedLocked`) and `passAlone`.
 - `converge.go`: `redial`, `redialDoor`, where a pass is shown.
-- `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places,
-  `passphraseDoor`, `ticketHook`, `gated`, `Control.Register`, `Login`, `Logout`.
+- `credential.go`: what the run's doors ask of a dial: `passphraseDoor`, `ticketHook`,
+  `gated`, `joinBudget`.
+- `site.go`: a site's accounts, `Control.Register`, `Login` and `Logout`.
+- `host.go`, `join.go` and `seat.go`: hosting, dialing, a seat's places.
 - `internal/app/internal/config/membership.go`: `Membership`, its `DoorPin` among
   what it holds, `PlaceStore`, `SignInStore` and its `DocumentStore`, `Passphrase` and
   its `PhraseKeys`, `TicketKeys`.

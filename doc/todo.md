@@ -948,7 +948,7 @@ Unchecked without an emulator or a phone, so not built yet.
 
 - Priority: P2
 - Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`Login`),
+- Affected files: `internal/app/internal/membership/site.go` (`Login`),
   `internal/network/session.go` (a sign-in is shown to a door whose certificate
   verified, and a page's `wss://` socket shows none), `cmd/vif/browser.go` and `web/vif.js`
   (a kept document for the token, as `places`)
@@ -1800,8 +1800,8 @@ permission, but it finds mDNS services, which vif does not announce.
 
 - Priority: P2
 - Status: backlog
-- Affected files: `internal/app/internal/membership/watch.go`, `host.go`,
-  `internal/mode/commands.go` (`handleSpectateCommand`), `config_form.go`,
+- Affected files: `internal/app/internal/membership/watch.go`, `join.go`,
+  `control.go`, `internal/mode/commands.go` (`handleSpectateCommand`), `config_form.go`,
   `cmd/vif`, `tool/vif-router/audience.go`, `server.go`,
   `internal/app/internal/scribe/journal.go`, `internal/system/particle.go`,
   `glyph.go`, `internal/engine/player_frame.go`
@@ -2225,7 +2225,7 @@ which this lifts.
 - Status: backlog
 - Affected files: `tool/vif-router` (`announce.go`, `server.go`, `allocator.go`),
   `internal/network/admission.go` (`OrderBody`),
-  `internal/app/internal/membership/host.go` (`Order`, `dropPlayerLocked`),
+  `internal/app/internal/membership/control.go` (`Order`, `dropPlayerLocked`),
   `deploy/k3s/session.sh`, `deploy/update.sh`
 - Guide: [Auth and session design D16](auth-session-design.md#0-decisions),
   [§3.4](auth-session-design.md#34-session-passes),
@@ -2381,7 +2381,7 @@ nothing, where it waits for a guest as a fresh host does.
 
 - Priority: P3
 - Status: on hold, an option not taken
-- Affected files: `internal/app/internal/membership/host.go` (`LeaveSession`,
+- Affected files: `internal/app/internal/membership/leave.go` (`LeaveSession`,
   `leaveSessionLocked`), `internal/app/host_test.go`
   (`TestAPinnedForkKeepsNobodyItDidNotBring`)
 - Guide: [Multi-player §5.5](multi-player.md#55-leaving-a-session),
@@ -2761,7 +2761,7 @@ The options not taken, each with what would reopen it:
 
 - Priority: P2
 - Status: backlog
-- Affected files: `internal/app/internal/membership/host.go` (`Control.account`),
+- Affected files: `internal/app/internal/membership/site.go` (`Control.account`),
   `internal/app/loop.go` (`runScenario`)
 - An account command posts its line to the run it was typed in. One that ends
   meanwhile (`:join`, `:leave`, a scenario change, a rejoin) handed its console to

@@ -1215,7 +1215,7 @@ not indefinitely leave the terminal in raw mode.
 | Runtime modes and composition | `internal/app/internal/config`, `internal/app/config.go`, `app.go`, `headless.go` |
 | Build capability adapters | `internal/app/presentation_*`, `audio*`, `network_*` |
 | Interactive, playback, and script loops | `internal/app/loop.go`, `play.go`, `script.go` |
-| Session gates, mid-run hosting and restarts, dedicated host, probe, bot seats, a viewer's run | `internal/app/internal/membership/session.go`, `host.go`, `seat.go`, `watch.go`; `internal/app/serve.go`, `probe.go`, `membership.go` |
+| Session gates, mid-run hosting and restarts, dedicated host, probe, bot seats, a viewer's run | `internal/app/internal/membership/session.go`, `midrun.go`, `host.go`, `control.go`, `seat.go`, `watch.go`; `internal/app/serve.go`, `probe.go`, `membership.go` |
 | Allocated-session lifetime policy | `internal/lifecycle` |
 | Replay copies and checkpoints | `internal/app/clone.go`, `internal/app/internal/scribe/checkpoint.go` |
 | Recording, replay, fuzz, and authored script drivers | `internal/journal` |
