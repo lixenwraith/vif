@@ -3,11 +3,12 @@ package membership
 import (
 	"errors"
 	"fmt"
-	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"slices"
 
+	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
 	"github.com/lixenwraith/vif/internal/component"
+	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
@@ -439,4 +440,116 @@ func (m *Membership) LeavePlace() {
 	if p := m.place.Swap(nil); p != nil {
 		m.places.release(p)
 	}
+}
+
+// joinLocked dials target while this run plays on, showing its door phrase where one
+// is given, and replaces the run only once the host has admitted it: a refusal leaves
+// the game, and the run's own phrase, as they were. A run left alone by its session may
+// join another, and so may one whose session is its own bots', which the next run seats
+// in the new one. Caller MUST hold updateMutex.
+func (m *Membership) joinLocked(target, phrase string) error {
+	return m.joinSessionLocked(target, phrase, 0, 0, "", nil)
+}
+
+// spectateLocked is joinLocked for a session this run only watches, looking from
+// slot first: the run it replaces closes its own session, bots and journal with it.
+// Caller MUST hold updateMutex.
+func (m *Membership) spectateLocked(target string, slot uint8) error {
+	if e, err := link.ParseEndpoint(target); err == nil && e.Scheme == link.SchemeSite {
+		return errors.New("a site makes sessions to join; spectate one by its own link")
+	}
+	return m.joinSessionLocked(target, "", 0, 0, "", &slot)
+}
+
+func (m *Membership) joinErrorLocked() error {
+	if mode := m.run.Mode(); mode != config.ModePlay {
+		return fmt.Errorf("%s mode has no restart loop", mode)
+	}
+	if why := sessionRoles[m.sessionRoleLocked()].join; why != "" {
+		return errors.New(why)
+	}
+	if m.opening != nil {
+		return errOpening
+	}
+	if m.dialing.Load() {
+		return errors.New("a join is already being dialed")
+	}
+	return nil
+}
+
+// joinSessionLocked dials target off the lock, a site's new session where it names
+// one, and replaces this run with one in that session: playing in it, or only
+// watching it from the slot watch names. Caller MUST hold updateMutex.
+func (m *Membership) joinSessionLocked(target, phrase string, players, bots int, scenario string, watch *uint8) error {
+	if err := m.joinErrorLocked(); err != nil {
+		return err
+	}
+	entering := func(s config.Membership, target string) (config.Membership, error) {
+		s, err := Joining(s, target, phrase)
+		if err == nil && watch != nil {
+			s = Watching(s, *watch)
+		}
+		return s, err
+	}
+	doing, failed, ask := "Joining ", "Join failed: ", RestartAsk{Press: true, JoinPhrase: phrase}
+	if watch != nil {
+		doing, failed, ask = "Spectating ", "Spectate failed: ", RestartAsk{Watch: true, Follow: *watch}
+	}
+	// A site is asked for a session off the lock, since it answers once the pod is up.
+	site, err := link.ParseEndpoint(target)
+	next, wire, base := *m.cfg, *m.wiring, m.run.JoinBase()
+	switch {
+	case err != nil:
+	case site.Scheme != link.SchemeSite:
+		if next, err = entering(*m.cfg, target); err == nil {
+			err = base.ValidateWith(next)
+		}
+	case phrase != "":
+		err = errors.New("a session a site makes takes no passphrase; join with none")
+	}
+	if err != nil {
+		return err
+	}
+	if !m.dialing.CompareAndSwap(false, true) {
+		return errors.New("a join is already being dialed")
+	}
+	// Progress rather than a notice: a site answers once its session's pod is up.
+	if site.Scheme == link.SchemeSite {
+		m.ctx.SetStatusMessage("Requesting a session from "+site.Addr+"...", parameter.StatusProgress)
+	} else {
+		m.ctx.SetStatusMessage(doing+link.Shown(target)+"...", parameter.StatusProgress)
+	}
+	m.log.Info("session", "msg", "join requested", "target", target, "watch", watch != nil)
+	core.Go(func() {
+		defer m.dialing.Store(false)
+		door, err := target, error(nil)
+		if site.Scheme == link.SchemeSite {
+			var pin link.DoorPin
+			if door, pin, err = network.RequestSession(site.Addr, players, bots, scenario, m.wiring.SignIns.Token(site.Addr)); err == nil {
+				m.ctx.SetStatusMessage(doing+link.Shown(door)+"...", parameter.StatusProgress)
+				if next, err = entering(next, door); err == nil {
+					err = base.ValidateWith(next)
+				}
+			}
+			next.DoorPin = pin
+		}
+		var d *JoinDial
+		if err == nil {
+			d, err = DialJoin(next, wire, base, m.log)
+		}
+		ask.Join, ask.Dialed, ask.DoorPin, ask.JoinKeys = door, d, next.DoorPin, next.PhraseKeys
+		switch {
+		case err != nil:
+			m.log.Warn("session", "msg", "join failed; playing on", "target", target, "error", err.Error())
+			m.ctx.SetStatusMessage(failed+err.Error(), parameter.StatusAlert)
+		case !m.run.ReplaceWith(&ask):
+			d.Abandon(errors.New("the run that dialed is being replaced"))
+		default:
+			return
+		}
+		if phrase != "" {
+			next.ForgetKeys() // the join's own, which nobody takes up
+		}
+	})
+	return nil
 }

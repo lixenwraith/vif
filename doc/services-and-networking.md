@@ -1521,7 +1521,8 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
   `internal/app/membership.go`, `app.go`, `loop.go`, `network_socket.go`,
   `network_wasm.go`
 - Session commands, mid-run gate and a joiner's install:
-  `internal/app/internal/membership/host.go`, `join.go`
+  `internal/app/internal/membership/control.go`, `host.go`, `leave.go`, `midrun.go`,
+  `join.go`
 - An audience's feed, its hub and a viewer's port, the watch dial, a host's audience and
   a viewer's run, the router's: `pkg/network/feed.go`; `internal/network/session.go`
   (`WatchAcceptor`, `ServeWatch`); `internal/app/internal/membership/watch.go`;
