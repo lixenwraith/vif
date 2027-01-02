@@ -103,6 +103,15 @@ type SeatPlay struct {
 	Number uint64
 }
 
+// seatDesk is the bots this run holds. seatsMu is taken under the world lock and never takes
+// it.
+type seatDesk struct {
+	seatsMu    sync.Mutex
+	seats      []*seat
+	dropped    []uint32 // seats told to leave, until their links close
+	seatSerial uint64
+}
+
 func (s *seat) halt() { s.once.Do(func() { close(s.stop) }) }
 
 // halted reports whether the seat was told to leave
@@ -118,7 +127,7 @@ func (s *seat) halted() bool {
 // seatHalted reports whether participant id is a seat this run told to leave, so
 // its link closing is the drop that was asked for. A seat forgets itself before
 // its link closes, so the drop is remembered by identity until then.
-func (m *Membership) seatHalted(id uint32) bool {
+func (m *seatDesk) seatHalted(id uint32) bool {
 	m.seatsMu.Lock()
 	defer m.seatsMu.Unlock()
 	i := slices.Index(m.dropped, id)
@@ -178,11 +187,7 @@ func (m *Membership) addSeatLocked(spec string) error {
 		return err
 	}
 	s := &seat{spec: spec, graph: graph, stop: make(chan os.Signal), done: make(chan struct{})}
-	m.seatsMu.Lock()
-	m.seatSerial++
-	s.number = m.seatSerial
-	m.seats = append(m.seats, s)
-	m.seatsMu.Unlock()
+	m.holdSeat(s)
 	play.Log = vlog.NewLog("seat " + strconv.FormatUint(s.number, 10))
 	play.Mode = m.run.Mode() // the seat's goroutine reads nothing of its holder's config
 	play.Number = s.number
@@ -289,17 +294,42 @@ func (m *Membership) playSeat(s *seat, play SeatPlay) {
 	}
 }
 
-func (m *Membership) forgetSeat(s *seat) {
+// holdSeat numbers a seat and holds it, until its run ends (forgetSeat).
+func (m *seatDesk) holdSeat(s *seat) {
+	m.seatsMu.Lock()
+	defer m.seatsMu.Unlock()
+	m.seatSerial++
+	s.number = m.seatSerial
+	m.seats = append(m.seats, s)
+}
+
+func (m *seatDesk) forgetSeat(s *seat) {
 	m.seatsMu.Lock()
 	m.seats = slices.DeleteFunc(m.seats, func(o *seat) bool { return o == s })
 	m.seatsMu.Unlock()
+}
+
+// forgetDrops forgets the seats told to leave whose links are yet to close.
+func (m *seatDesk) forgetDrops() {
+	m.seatsMu.Lock()
+	defer m.seatsMu.Unlock()
+	m.dropped = nil
+}
+
+// allSeats reports whether every participant of ids is a seat this run holds.
+func (m *seatDesk) allSeats(ids []uint32) bool {
+	m.seatsMu.Lock()
+	defer m.seatsMu.Unlock()
+	return !slices.ContainsFunc(ids, func(id uint32) bool {
+		return !slices.ContainsFunc(m.seats, func(s *seat) bool { return s.id.Load() == id })
+	})
 }
 
 // HaltSeats halts every seat without waiting and returns them. Each link closing is
 // then the drop that was asked for, as it is for a seat dropped alone, unless the
 // seats keep their places: then it is a lost link, whose cursor the session keeps
 // as a Wraith.
-func (m *Membership) HaltSeats(keep bool) []*seat {
+func (m *seatDesk) HaltSeats(keep bool) []*seat {
 	m.seatsMu.Lock()
 	defer m.seatsMu.Unlock()
 	seats := slices.Clone(m.seats)
@@ -335,7 +365,7 @@ func (m *Membership) removeSeat(id uint64) error {
 	return fmt.Errorf("this bot has already left")
 }
 
-func (m *Membership) stopSeat(match func(*seat) bool) bool {
+func (m *seatDesk) stopSeat(match func(*seat) bool) bool {
 	m.seatsMu.Lock()
 	defer m.seatsMu.Unlock()
 	for _, s := range m.seats {
@@ -352,7 +382,7 @@ func (m *Membership) stopSeat(match func(*seat) bool) bool {
 
 // SeatGraphs are the graphs of the seats this run holds, in the order they came; a
 // seat told to leave is not held, even while it is still leaving.
-func (m *Membership) SeatGraphs() []string {
+func (m *seatDesk) SeatGraphs() []string {
 	m.seatsMu.Lock()
 	defer m.seatsMu.Unlock()
 	specs := make([]string, 0, len(m.seats))
@@ -364,7 +394,7 @@ func (m *Membership) SeatGraphs() []string {
 	return specs
 }
 
-func (m *Membership) botSeats() []parameter.BotSeat {
+func (m *seatDesk) botSeats() []parameter.BotSeat {
 	m.seatsMu.Lock()
 	defer m.seatsMu.Unlock()
 	bots := make([]parameter.BotSeat, 0, len(m.seats))
@@ -406,10 +436,5 @@ func (m *Membership) seatsOnly() bool {
 	if !ok {
 		return false
 	}
-	peers := port.Peers()
-	m.seatsMu.Lock()
-	defer m.seatsMu.Unlock()
-	return !slices.ContainsFunc(peers, func(p uint32) bool {
-		return !slices.ContainsFunc(m.seats, func(s *seat) bool { return s.id.Load() == p })
-	})
+	return m.allSeats(port.Peers())
 }

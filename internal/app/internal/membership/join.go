@@ -415,14 +415,9 @@ func (m *Membership) releaseHold(said string) {
 // wraithKept reports whether a participant's Wraith is on its way back: a dial took
 // its place back, or its arrival crossed and has yet to apply.
 func (m *Membership) wraithKept(participant uint32) bool {
-	id := link.PeerID(participant)
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	if _, back := m.returning[id]; back {
-		return true
-	}
-	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
-	return i >= 0 && !m.sessionRoster[i].Away
+	return m.hereLocked(link.PeerID(participant))
 }
 
 // restartWaitsLocked has the authority start every Wraith's wait over once a door
@@ -430,7 +425,7 @@ func (m *Membership) wraithKept(participant uint32) bool {
 // Caller MUST hold updateMutex.
 func (m *Membership) restartWaitsLocked() {
 	m.sessionMu.Lock()
-	away := slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.Away })
+	away := m.anyAwayLocked()
 	m.sessionMu.Unlock()
 	if !away {
 		return

@@ -6,7 +6,6 @@
 package membership
 
 import (
-	"context"
 	"net"
 	"net/netip"
 	"sync"
@@ -37,6 +36,12 @@ import (
 // wiring (wiring), and reads the rest of the run through Run alone.
 type Membership struct {
 	run Run
+
+	// The parts, each with the state it owns: the roster and the bot seats, which their
+	// methods alone reach, and the doors.
+	roster
+	seatDesk
+	doorDesk
 
 	world      *engine.World
 	ctx        *engine.GameContext
@@ -72,28 +77,9 @@ type Membership struct {
 	sessionOffer              network.SessionOffer
 	joinCame                  string // where the dial's scenario came from (JoinScenario.Came)
 
-	// sessionRoster is the lobby the coordinator has admitted so far. It grows one
-	// entry per accepted connection and closes into the offer the start gate sends.
-	sessionRoster []network.RosterEntry
-
 	// botGraphs is what Control.BotGraphs last read, at botGraphsAt, under the world lock
 	botGraphs   []parameter.BotGraph
 	botGraphsAt time.Time
-
-	// awayOrder is who of the roster is away, in the order they left: a full session
-	// of more than one place gives a newcomer the place of the first (yieldsPlaces).
-	// yielding is that one until its dismissal has applied, which each tick of the
-	// authority's is asked for (nextDismissal).
-	awayOrder []link.PeerID
-	yielding  link.PeerID
-	// dropping is each place its player gave up to come in as a new one
-	// (network.SeatChoice.Drop), handed to the authority's ticks one at a time.
-	dropping []link.PeerID
-
-	// returning is each place a dial took back with its key until its arrival
-	// crosses, the entry as it waited, for a join that fails to give back; no wait
-	// runs out on its Wraith meanwhile.
-	returning map[link.PeerID]returnPlace
 
 	// places is what this process comes back to its sessions with, and place the one
 	// this run is in its session under: nil before it is in one, and once it has left.
@@ -106,22 +92,8 @@ type Membership struct {
 	placeGone atomic.Uint32
 
 	// relayNonces are the challenges this coordinator issued to its relays' doors,
-	// each good for one dial's proofs, and relayed the joins it gave a place to and
-	// whose arrival is still to cross, by participant; both guarded by sessionMu.
+	// each good for one dial's proofs. sessionMu guards it.
 	relayNonces map[string]relayNonce
-	relayed     map[link.PeerID]*relayedJoin
-
-	// passSeats is the key the last new place a pass gave went under, by the key that
-	// pass names, for the places the roster still holds; guarded by sessionMu. It is this
-	// run's alone: a successor knows a pass's holder by the place its own key holds.
-	passSeats map[string]string
-
-	// keepOut is the keys and accounts the session keeps out, oldest first and
-	// parameter.KeepOutKept at most: the offer's or the record's, then each drop of
-	// the host's as its departure applies here, so every door holds the same list.
-	// keptOutSlots is the slot each key this run saw dropped held, for the refusal.
-	keepOut      []string
-	keptOutSlots map[string]uint8
 
 	// door is the credential this run's doors take a passphrase against: its session's
 	// verifier's, or its own phrase's, derived before a :host's first door opens (openGated)
@@ -185,13 +157,6 @@ type Membership struct {
 		err  error
 	}
 
-	// firstPerson is the geometry the first person to join reported, and personJoined
-	// whether one has, both guarded by sessionMu. A dedicated host with no -size takes
-	// its map from that report, the only real terminal the session ever sees: a seat
-	// and a bot's own run report a holder's screen or a bot's default, and size nothing.
-	firstPerson  network.JoinerReport
-	personJoined bool
-
 	// admissions bounds how often one dialing host may be admitted. It is built
 	// with the run (Open) rather than with the session because a run can open one
 	// later with :host, and a budget that started when hosting did would be a
@@ -200,25 +165,7 @@ type Membership struct {
 
 	hostResumed bool // a held guest's drain admitted the host's resume; world lock
 
-	// seats are the bots this run holds. seatsMu is taken under the world lock and
-	// never takes it.
-	seatsMu    sync.Mutex
-	seats      []*seat
-	dropped    []uint32 // seats told to leave, until their links close
-	seatSerial uint64
-
 	relay relayDesk
-	// tunnelMu guards the -relay door and the routed game's, and nests with sessionMu in
-	// neither order.
-	tunnelMu   sync.Mutex
-	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
-	relayBound string              // where the run bound one itself (serveRelay)
-	returnDoor *leftSession        // the session a fork left, whose people its -relay door alone takes back (keptLocked)
-	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
-	gameStop   context.CancelFunc
-	doorKept   string         // the name of game's document (keepDoor)
-	doors      sync.WaitGroup // the tunnels of either door still running (AwaitDoors)
-
 	// joinedThrough is the relay this run joined the session through, whose door it
 	// redials: zero on a dial to the authority, and once that relay left for good.
 	joinedThrough link.PeerID

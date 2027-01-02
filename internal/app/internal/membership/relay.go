@@ -19,6 +19,20 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
+// doorDesk is the doors this run serves beside its port's own: its -relay door, bound or
+// published through a router, and the routed game's. tunnelMu guards it, and nests with
+// sessionMu in neither order.
+type doorDesk struct {
+	tunnelMu   sync.Mutex
+	tunnelStop context.CancelFunc  // ends a -relay door published through a router (publishDoor)
+	relayBound string              // where the run bound one itself (serveRelay)
+	returnDoor *leftSession        // the session a fork left, whose people its -relay door alone takes back (keptLocked)
+	game       *network.DoorTunnel // the host's own routed door (publishGameLocked), which gameStop ends
+	gameStop   context.CancelFunc
+	doorKept   string         // the name of game's document (keepDoor)
+	doors      sync.WaitGroup // the tunnels of either door still running (AwaitDoors)
+}
+
 // relayDesk is a guest's half of admitting participants through its own link: its
 // bots, which share its fate, and people who cannot reach the host, who borrow its
 // uplink. The guest serves a world it proved the authority's; the coordinator still
@@ -150,7 +164,7 @@ func (m *Membership) closeGame(reopened bool) {
 // AwaitDoors waits until each door this run published through a router is over, one
 // that went with a session it left among them, NetworkTunnelEndWait at most: the process
 // may end next, and what a door still had to say with it. Caller holds no lock.
-func (m *Membership) AwaitDoors() {
+func (m *doorDesk) AwaitDoors() {
 	over := make(chan struct{})
 	go func() { m.doors.Wait(); close(over) }()
 	select {
@@ -258,7 +272,7 @@ func (m *Membership) relaySeatingLocked() seating {
 
 // newcomerDoors is every door port answers at that lets a newcomer in, which a fork's
 // -relay door never does (keptLocked): those :host names and the LAN beacon offers.
-func (m *Membership) newcomerDoors(port *link.SocketPort) []net.Addr {
+func (m *doorDesk) newcomerDoors(port *link.SocketPort) []net.Addr {
 	doors := port.Doors()
 	m.tunnelMu.Lock()
 	defer m.tunnelMu.Unlock()
@@ -838,12 +852,7 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 	}
 	if offer.Assigned != 0 {
 		m.sessionMu.Lock()
-		if m.relayed == nil {
-			m.relayed = make(map[link.PeerID]*relayedJoin)
-		}
-		_, back := m.returning[offer.Assigned]
-		join.vouched = join.vouched || back
-		m.relayed[offer.Assigned] = &join
+		m.relayLocked(offer.Assigned, &join)
 		m.sessionMu.Unlock()
 		m.carriedOnLocked(offer.Assigned, relay)
 	}
@@ -861,32 +870,12 @@ func (m *Membership) carriedOnLocked(leaf, behind link.PeerID) {
 	}
 }
 
-// relayedOnLocked counts the joins on their way in to a new place on one link; one that
-// takes its own back takes none. Caller holds sessionMu.
-func (m *Membership) relayedOnLocked(on link.PeerID) (n int) {
-	for leaf, j := range m.relayed {
-		if _, back := m.returning[leaf]; j.on == on && !back {
-			n++
-		}
-	}
-	return n
-}
-
 // retireRelayedLocked abandons each relayed join out of time, or whose relay, or the
 // participant on the link it was asked on, has gone, as that relay would, which may never
 // say. Caller MUST hold updateMutex.
 func (m *Membership) retireRelayedLocked() {
-	late := make(map[link.PeerID]link.PeerID)
 	m.sessionMu.Lock()
-	gone := func(id link.PeerID) bool {
-		_, away := m.awayLocked(id)
-		return away || !slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
-	}
-	for leaf, j := range m.relayed {
-		if gone(j.on) || gone(j.relay) || time.Since(j.given) > relayedLife { // [wall]
-			late[leaf] = j.relay
-		}
-	}
+	late := m.lateRelayedLocked()
 	m.sessionMu.Unlock()
 	for leaf, relay := range late {
 		m.log.Warn("session", "msg", "relayed join out of time", "peer", leaf, "relay", relay)
@@ -894,22 +883,11 @@ func (m *Membership) retireRelayedLocked() {
 	}
 }
 
-// relayedSlot is the slot of a participant relay brought in or is bringing, if it is
-// one, and its join while its arrival is still to cross. That join says whose it is,
-// since a place taken back keeps the holder it left with; a bot in is its holder's, and
-// one away is its Wraith's.
+// relayedSlot is relayedSlotLocked for a caller that holds no lock of the session's.
 func (m *Membership) relayedSlot(relay, leaf link.PeerID) (slot uint8, join *relayedJoin, ok bool) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == leaf })
-	if i < 0 {
-		return 0, nil, false
-	}
-	p := m.sessionRoster[i]
-	if join = m.relayed[leaf]; join != nil {
-		return p.Slot, join, join.relay == relay
-	}
-	return p.Slot, nil, p.Holder == relay && !p.Away
+	return m.relayedSlotLocked(relay, leaf)
 }
 
 // errUnvouched refuses a person a relay brings in past a gate its door does not ask, whose

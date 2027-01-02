@@ -149,7 +149,7 @@ func TestASessionsOnePlaceWaitsForItsOwnPlayer(t *testing.T) {
 				err, m.yielding)
 		}
 	}
-	if p, err := m.keyedLocked([]string{key}, 0, nil, false); err != nil || p.ID != 2 {
+	if p, err := m.keyedLocked([]string{key}, 0, m.authorityID(), nil, false); err != nil || p.ID != 2 {
 		t.Fatalf("the player's own key took back place %d (%v); want its own, 2", p.ID, err)
 	}
 }

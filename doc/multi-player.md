@@ -1314,7 +1314,7 @@ instance with no link (§5.2), and the authority's own two, which it crosses onc
   (Coming back). The wait is the same in every session, one with no door (§5.0)
   included, where no person comes back before `:host` opens one.
 - **Yield.** A dial a full session cannot otherwise admit has the participant away
-  longest dismissed for it (`Membership.yieldLocked`) and is refused `RefusalYielding`,
+  longest dismissed for it (`roster.yieldLocked`) and is refused `RefusalYielding`,
   which seats and first joins retry in a moment; the retry takes the freed place.
   A held session yields nothing, the pause being its host's: it takes no tick to
   cross the dismissal at, and the dial is refused until the hold ends.
@@ -1465,7 +1465,7 @@ key of the term it names, which the offer and the handoff record carry for every
 authority again. At an open door it buys nothing: it is what a gate, a passphrase or
 the site's ticket, lets a returning player skip. In a gated session it seats its holder
 once at a time, giving a new place only while the place its key holds and the last new
-one it gave are away or gone (`passSeatedLocked`). `:player drop` keeps the dropped
+one it gave are away or gone (`passTakenLocked`). `:player drop` keeps the dropped
 participant's key out (`KeepOut`, carried by the offer and the record and fed by the
 departure crossing on every instance, `KeepOutKept` at most), so its redial is
 refused `RefusalDropped` at the authority's door, a successor's and a relay's; the
@@ -1786,7 +1786,7 @@ stream end with what its holder still sends, and says so (`MsgTunnelEnd`): the r
 gives the name up and closes the connection, which the run waits for, reading on, since
 a close over unread bytes would reset it (`DoorTunnel.release`), `NetworkTunnelEndWait`
 at most. A run that quits waits so for each of its doors, one `:leave` ended in the
-background among them (`Membership.AwaitDoors`). One lost with no word keeps its name
+background among them (`doorDesk.AwaitDoors`). One lost with no word keeps its name
 for the resume window. So a door behind a NAT is reached at the site's address, with
 the budget, the ceiling and the refusals the pods have, its run charging no budget of
 its own (`doorHandshake`), the router never dialing an address a caller named, and the
@@ -1802,7 +1802,7 @@ a process started again meanwhile proves its own (`leftSession`), with no passph
 and no pass read, its key being the proof, and no newcomer (`returnAcceptor`, refused
 with `RefusalUnknown`). `:host` opens a door that takes newcomers; the `-relay` door
 stays the people's, and is not among the doors `:host` names or the local network
-beacon offers (`Membership.newcomerDoors`).
+beacon offers (`doorDesk.newcomerDoors`).
 
 **A host's own door is a routed game.** A player's session reached through the
 site, the router neither allocating nor authoring: `-host vif://<site>:7777`

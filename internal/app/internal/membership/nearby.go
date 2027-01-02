@@ -69,12 +69,7 @@ func (m *Membership) announcedLocked() *link.Beacon {
 	// Who is at the game now: a place a Wraith keeps is one a newcomer may be given,
 	// where the session yields places (yieldsPlaces).
 	m.sessionMu.Lock()
-	players, yields := 0, m.yieldsPlaces()
-	for _, p := range m.sessionRoster {
-		if (!p.Away || !yields) && p.Slot != parameter.NoPlayerSlot {
-			players++
-		}
-	}
+	players := m.playersLocked(!m.yieldsPlaces())
 	m.sessionMu.Unlock()
 	if players == 0 && !m.run.Mode().Serves() {
 		players = 1 // a lobby nobody reached yet holds its host

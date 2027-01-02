@@ -1494,7 +1494,7 @@ syncs one it applied on keeps. What is left (read, not run):
 
 - Priority: P3
 - Status: backlog
-- Affected files: `internal/app/internal/membership/session.go` (`takenLocked`),
+- Affected files: `internal/app/internal/membership/roster.go` (`takenLocked`),
   `internal/system/network_roster.go` (`keepLost`), `internal/system/cursor.go` (`wraith`),
   `pkg/network/transport.go` (`handshake`)
 - Guide: [Multi-player §5.4](multi-player.md#54-wraiths)
@@ -1632,7 +1632,7 @@ The walk's fuzz pauses nobody and stops no loop, so it meets none of these.
 - Status: backlog
 - Affected files: `internal/converge/authority.go` (`driveSilence`,
   `cutRedialOpenLocked`), `internal/system/network_roster.go` (`retire`),
-  `internal/app/internal/membership/session.go` (`keyedLocked`)
+  `internal/app/internal/membership/roster.go` (`keyedLocked`)
 - Guide: [Multi-player §3.6](multi-player.md#36-holding-a-session),
   [§5](multi-player.md#5-membership-topology-and-authority-continuity),
   [§5.4](multi-player.md#54-wraiths)

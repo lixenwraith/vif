@@ -768,18 +768,17 @@ immediate, unguarded `ClassLocal` `EmitEvent` in `on_enter`/`on_exit` may be
 replayed by a live FSM import. Persistent holds are modeled on a common parent with
 paired marked acquisition/release actions.
 
-Three lints are ordinary `internal/system` tests: `TestNoOrderDependentMapRange`
-reports map iteration whose order can reach simulation state,
-`TestSystemDomainProfiles` checks every declared domain profile against the RNG
-streams, entity domains and component stores its system touches, and
-`TestANetworkPartIsReachedByItsMethodsAlone` reports any other code that names a field
-of a part of the network system. Each allowlist entry carries a reason. The first two
-read files and names, not behavior: the profile lint reads a system's file, not its
-guards, so a Shared system touching a store only a player holds (`Boost`, `Energy`)
-fails it even behind `ResolveOwnedCursor`, and the map lint matches a ranged identifier
-by name against every map-typed name in its directories (`lintDirs`), so a local slice
-named as a map field is reported, and keys its allowlist by function name, so renaming
-an allowlisted function fails it.
+Three lints are ordinary `internal/system` tests: `TestNoOrderDependentMapRange` reports
+map iteration whose order can reach simulation state, `TestSystemDomainProfiles` checks
+every declared domain profile against the RNG streams, entity domains and component
+stores its system touches, and `TestAPartIsReachedByItsMethodsAlone` reports any other
+code that names a field of a part of the network system or the membership. Each
+allowlist entry carries a reason. The first two read files and names, not behavior: the
+profile lint reads a system's file, not its guards, so a Shared system touching a store
+only a player holds (`Boost`, `Energy`) fails it even behind `ResolveOwnedCursor`, and
+the map lint matches a ranged identifier by name against every map-typed name in its
+directories (`lintDirs`), so a local slice named as a map field is reported, and keys
+its allowlist by function name, so renaming an allowlisted function fails it.
 
 A node helper (`deploy/update.sh` and what it runs) is exercised without a node in
 a private mount namespace (`unshare --mount --propagation private`) whose `/etc`

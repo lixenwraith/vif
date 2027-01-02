@@ -451,7 +451,7 @@ time all the same (§3.5).
   (`RelayJoin.Pass`).
 - **Placed** by its key: back in the place the key holds, or, in a gated session, in
   a new one only while its holder is linked in none, neither in the place its key
-  holds nor in the last new one it gave (`passSeatedLocked`), so a pass seats its
+  holds nor in the last new one it gave (`passTakenLocked`), so a pass seats its
   holder once at a time; one linked there refuses the dial as its own key's would
   (`settleStaleLink`), before the seat gives any place up. The last new one is the
   host's own note, so a successor goes by the place the pass's key holds alone. A
@@ -1082,9 +1082,10 @@ Membership, `internal/app/internal/membership`:
 - `signin.go`: `SignInKeeper`, the sign-ins by site.
 - `identity.go`: `buildIdentity`, `joinerReport`.
 - `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
-  `keepOutKey`, `issuePassLocked`, `checkPass`, `keyedLocked`, `ownKey`, `LocalKey`,
-  `settleStaleLink`, `yieldLocked`, `redialSeat`, `wayHolder`, `passSeatedLocked`,
-  `takenLocked`, `PlacesElsewhere`.
+  `issuePassLocked`, `checkPass`, `ownKey`, `LocalKey`, `settleStaleLink`, `redialSeat`,
+  `wayHolder`, `PlacesElsewhere`.
+- `roster.go`: who holds a place, by which key, and whom the session keeps out:
+  `keyedLocked`, `takenLocked`, `passTakenLocked`, `yieldLocked`, `dropLocked`.
 - `relay.go`: a relay's acceptor, `relayNonce`, and the proofs it carries to the
   authority, which `issueRelayNonce` and `relayedKeys` check; the joins on their way in
   (`relayedJoin`, `assignRelayedLocked`, `retireRelayedLocked`) and `passAlone`.
