@@ -10,7 +10,7 @@ does is in [Netcode design](netcode-design.md) and [Multiplayer](multi-player.md
 
 | Package | Answers | Comes from | Lines | State |
 |---|---|---|---:|---|
-| `pkg/network` | how bytes travel: streams, frames, doors, discovery, probes, the feed | | 7,300 | there |
+| `pkg/network` | how bytes travel: streams, frames, doors, discovery, probes, the feed | | 7,600 | there |
 | `pkg/network/session` | who is in: identity, offers, admission, passes, tickets, tunnels, terms, the succession chain | `internal/network` | 5,900 | tried |
 | `pkg/network/world` | what stands: a world as sections of keyed rows, its index, the question a world apart asks and the pages that answer | `internal/snapshot`: manifest, shards, sections, codec | 1,400 | tried |
 | `pkg/network/epoch` | what happened: the epoch and its envelope, the schedule with its windows and fences, the replay suffix, the lead, the pacing, the relay tree | `internal/system` `network_barrier.go`, `_relay`, `_pace`, `_run`; `internal/event`'s wire batch | 3,200 | tried |
@@ -97,7 +97,8 @@ together, and it was played over real links.
 - `internal/system`'s suites credit a file to its system by name: one that leaves is read
   no more. The package then holds what `TestAPartIsReachedByItsMethodsAlone` does, and
   what the file crossed is declared where the system calls it.
-- `internal/converge`'s fixtures build the ECS's captures, and the network system's tests
-  drive a whole `World`: those stay, as tests of the binding.
+- `internal/converge`'s fixtures build the ECS's captures, which the example's world
+  replaces. The network system's tests drive a whole `World`: they stay, as tests of the
+  binding, and the epoch layer needs its own.
 - `tool/vif-router` stands on the link and the session layer: it is built and deployed
   with the first step.
