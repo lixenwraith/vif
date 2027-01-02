@@ -1,7 +1,6 @@
 package membership
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,9 +53,7 @@ func (m *Membership) serveRelay() {
 		m.ctx.SetStatusMessage("Relay: "+err.Error(), parameter.StatusAlert)
 		return
 	}
-	m.tunnelMu.Lock()
-	m.relayBound = bound
-	m.tunnelMu.Unlock()
+	m.bindRelay(bound)
 	m.log.Info("session", "msg", "relaying joins", "address", bound)
 	m.ctx.SetStatusMessage("Relaying joins at "+bound, parameter.StatusNotice)
 	// The chain names the door, so a run with no path to its authority finds it.
@@ -69,22 +66,13 @@ func (m *Membership) serveRelay() {
 // the router names is the door the chain carries.
 func (m *Membership) publishDoor(router string) {
 	t := &network.DoorTunnel{Router: router, Session: m.cfg.SessionName, Trust: m.cfg.Trust, DoorPin: m.cfg.DoorPin}
-	ctx, cancel := context.WithCancel(context.Background())
-	m.tunnelMu.Lock()
-	if m.tunnelStop != nil {
-		m.tunnelStop()
-	}
-	// For good whatever ends it: a run built in this one's place publishes its own.
-	m.tunnelStop = func() { t.End(); cancel() }
-	m.tunnelMu.Unlock()
+	ctx := m.holdRelay(t)
 	published, lost := m.routerDoor("Relaying", router, func(door string) {
 		m.log.Info("session", "msg", "relaying joins through a router", "router", router, "door", door)
 		m.ctx.SetStatusMessage("Relaying joins at "+door, parameter.StatusNotice)
 		m.tellAuthority(network.RelayJoin{Step: network.RelayDoor, Door: door})
 	})
-	m.doors.Add(1)
-	core.Go(func() {
-		defer m.doors.Done()
+	m.runDoor(func() {
 		t.Run(ctx, published, func(conn net.Conn) {
 			port, accept := m.doorHandshake()
 			if port == nil || port.ServeConn(conn, accept, nil, m.releaseRelayedJoiner) != nil {
@@ -114,37 +102,8 @@ func (m *Membership) routerDoor(doing, router string, published func(door string
 // for good, but a routed game's reopened by the run rebuilt in its place, and in the
 // background, which AwaitDoors waits for.
 func (m *Membership) CloseDoor(reopened bool) {
-	m.tunnelMu.Lock()
-	if m.tunnelStop != nil {
-		m.tunnelStop()
-		m.tunnelStop = nil
-	}
-	m.relayBound, m.returnDoor = "", nil
-	m.tunnelMu.Unlock()
-	m.closeGame(reopened)
-}
-
-// closeGame ends the door of the routed game this run hosts, if any: for good, the
-// router forgetting its name and listing it no longer and its kept document removed,
-// unless reopened, the run rebuilt in its place resuming the name.
-func (m *Membership) closeGame(reopened bool) {
-	m.tunnelMu.Lock()
-	game, stop, kept := m.game, m.gameStop, m.doorKept
-	m.game, m.gameStop = nil, nil
-	if !reopened {
-		m.doorKept = ""
-	}
-	m.tunnelMu.Unlock()
-	if game == nil {
-		return
-	}
-	if !reopened {
-		game.End()
-		if kept != "" {
-			_ = m.cfg.DoorStore.Remove(kept)
-		}
-	}
-	stop()
+	m.closeRelay()
+	m.endGame(nil, m.cfg.DoorStore, reopened)
 }
 
 // doorHandshake is the port a connection at the -relay door a router publishes
@@ -156,10 +115,7 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 	if port == nil {
 		return nil, nil
 	}
-	m.tunnelMu.Lock()
-	left := m.returnDoor
-	m.tunnelMu.Unlock()
-	if left != nil {
+	if left := m.relayKeptFor(); left != nil {
 		return port, m.returnAcceptor(*left, nil)
 	}
 	return port, m.relayAcceptor(nil, true)
@@ -170,11 +126,8 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 // stood on closes, which drops their links, so it is open at their first dial; one a
 // router publishes stays published, and takes them on whichever port the run holds.
 func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
-	m.tunnelMu.Lock()
-	bound, left, tunnel := m.relayBound, m.returnDoor, m.tunnelStop != nil
-	m.relayBound = ""
-	m.tunnelMu.Unlock()
-	if tunnel || bound == "" || left == nil {
+	bound, left := m.relayAt(), m.relayKeptFor()
+	if bound == "" || left == nil {
 		return nil
 	}
 	if p, ok := old.(interface{ CloseSession(string) bool }); ok {
@@ -189,9 +142,7 @@ func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
 		m.CloseDoor(false) // nobody comes back through it, so the session keeps it for nobody
 		return err
 	}
-	m.tunnelMu.Lock()
-	m.relayBound = bound
-	m.tunnelMu.Unlock()
+	m.bindRelay(bound)
 	m.log.Info("session", "msg", "relay door kept for the players this run relayed", "address", bound)
 	return nil
 }
@@ -232,9 +183,7 @@ var errNotReturning = &network.Refusal{Code: network.RefusalUnknown,
 // shows itself to: anyone, but in a fork's a kept place alone until its player's :host
 // (keptLocked). Caller MUST hold updateMutex.
 func (m *Membership) relaySeatingLocked() seating {
-	m.tunnelMu.Lock()
-	defer m.tunnelMu.Unlock()
-	if m.returnDoor == nil || m.cfg.HostAddress != "" {
+	if m.relayKeptFor() == nil || m.cfg.HostAddress != "" {
 		return seatAnyone
 	}
 	return seatKept

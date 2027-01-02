@@ -37,8 +37,7 @@ import (
 type Membership struct {
 	run Run
 
-	// The parts, each with the state it owns: the roster and the bot seats, which their
-	// methods alone reach, and the doors.
+	// The parts, each with the state it owns, which its methods alone reach.
 	roster
 	seatDesk
 	doorDesk

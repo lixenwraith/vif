@@ -503,8 +503,8 @@ func TestAPartIsReachedByItsMethodsAlone(t *testing.T) {
 		dir, whole string
 		but        []string
 	}{
-		{".", "NetworkSystem", []string{"toggle", "station"}},              // its switch, and what each part stands on
-		{"../app/internal/membership", "Membership", []string{"doorDesk"}}, // its doors, which its other methods reach into
+		{".", "NetworkSystem", []string{"toggle", "station"}}, // its switch, and what each part stands on
+		{"../app/internal/membership", "Membership", nil},
 	} {
 		fset := token.NewFileSet()
 		var files []*ast.File
