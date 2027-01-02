@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lixenwraith/vif/internal/component"
@@ -563,14 +564,18 @@ func TestASteadyRunWritesNoRecordATickAtInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { vlog.Shutdown(time.Second); vlog.Configure(vlog.Config{}) })
-	a, err := newDriven(runConfig{Config: Config{Mode: ModeHeadless, Seed: 42, Width: 160, Height: 50,
-		Resources: resource.Options{Embedded: true}}, wiring: wiring{log: vlog.NewLog("steady")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close()
 	const periods = 20
-	a.Tick(periods * parameter.StatSnapshotTicks)
+	// In a bubble, whose clock stands while the run computes: by a busy machine's own a lock is
+	// held too long, and the flight recorder writes the window around it, over a hundred records.
+	synctest.Test(t, func(t *testing.T) {
+		a, err := newDriven(runConfig{Config: Config{Mode: ModeHeadless, Seed: 42, Width: 160, Height: 50,
+			Resources: resource.Options{Embedded: true}}, wiring: wiring{log: vlog.NewLog("steady")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.Close()
+		a.Tick(periods * parameter.StatSnapshotTicks)
+	})
 	vlog.Shutdown(time.Second)
 
 	text, err := os.ReadFile(path)

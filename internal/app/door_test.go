@@ -251,7 +251,7 @@ const standInWeb = "wss://site.example/vif/ws/"
 // routedLink is the link the router named for the game a routes there.
 func routedLink(t *testing.T, a *App) (door string) {
 	t.Helper()
-	waitUntil(t, func() bool { door = a.membership.GameDoor(); return door != "" }, "the router naming the game's link")
+	waitUntil(t, func() bool { door, _ = a.membership.GameDoor(); return door != "" }, "the router naming the game's link")
 	return door
 }
 

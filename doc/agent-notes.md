@@ -324,6 +324,9 @@ Tests · Locks · Docs · Git and branches.
   mutex is not: a request an `httptest` server holds for the test stalls it. A test
   that fails while a double holds something answers it first (`t.Errorf`, not
   `Fatalf`), or the bubble panics on the goroutines left.
+- Ports, doors and a whole `TunnelHub` run in such a bubble on a network in memory: an
+  overlay of `pkg/network` has its `net.Listen` calls and its one dial meet in a map of
+  listeners, each stream a `Pipe` whose ends name TCP addresses, and nothing else changes.
 - `internal/app`'s suite waits on sockets and clocks more than it computes: its binary
   built once (`go test -c`), its tests listed (`-test.list`) and dealt to six
   processes run from the package's directory (`-test.run`), an `XDG_STATE_HOME` each,
@@ -343,7 +346,9 @@ Tests · Locks · Docs · Git and branches.
 - A test that holds one run's count of stepped time (`rewind`) to another's fails when
   the machine is slow under one of them alone: run it in a `testing/synctest` bubble. A
   delay in every step moves both counts and hides it; one under a random half of the runs
-  shows it, by `syscall.Nanosleep`, as the bubble's `time.Sleep` takes no real time.
+  shows it, by `syscall.Nanosleep`, as the bubble's `time.Sleep` takes no real time. A
+  test that counts a run's log records needs one too, its sink started outside it: a lock
+  a busy machine holds past `LockHoldWarn` has the flight recorder write over a hundred.
 - A fuzz target's seeds pass whether or not they reach what they were written for, as
   a script that leaves out an opening frame ends at the first read: print how each
   one's run ends before trusting a corpus. A `-fuzz` run that shows `0/sec` past its
