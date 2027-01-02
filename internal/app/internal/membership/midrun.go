@@ -109,7 +109,8 @@ func (m *Membership) gateJoiner(port *link.SocketPort, offer network.SessionOffe
 	deadline := time.Now().Add(parameter.NetworkJoinReadyTimeout) // [wall] a link bound
 	var body []byte
 	var pending [][]byte
-	run := offer.Anchor.Anchor.Run
+	an, _ := event.ReadJoinAnchor(offer.Anchor)
+	run := an.Anchor.Run
 	for {
 		at := m.run.Position()
 		minTick := at.Tick + parameter.NetworkBarrierDelayTicks

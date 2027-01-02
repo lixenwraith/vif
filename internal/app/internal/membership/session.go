@@ -172,7 +172,7 @@ func (m *Membership) offerLocked(anchor event.JoinAnchor, assigned link.PeerID) 
 		m.offered[assigned] = m.door
 	}
 	return network.SessionOffer{
-		Anchor:   anchor,
+		Anchor:   anchor.Encode(),
 		Host:     m.authorityID(),
 		Assigned: assigned,
 		Term:     term,

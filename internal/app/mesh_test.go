@@ -84,7 +84,7 @@ func meshRostered(t *testing.T, cfg Config, n int, links [][2]int, admitted func
 	// Every instance adopts the same anchor and the same closed roster, so shared
 	// entity identity and creation order are identical from tick zero (D-11).
 	mesh, through := meshOf(links)
-	anchor := apps[0].JoinAnchor()
+	anchor := apps[0].JoinAnchor().Encode()
 	for i, a := range apps {
 		local := offer
 

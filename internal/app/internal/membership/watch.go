@@ -501,7 +501,8 @@ func (m *Membership) awaitHead(port *link.FeedPort, signals <-chan os.Signal) ([
 // watches. What the host had committed past that world is in hand before a tick runs.
 func (m *Membership) watchSessionAt(port *link.FeedPort, head network.WatchHead, cap snapshot.SharedCapture) error {
 	o := head.Offer
-	if err := m.JoinAt(o.Anchor); err != nil {
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	if err := m.JoinAt(an); err != nil {
 		return err
 	}
 	m.openAuthority(o, 0)

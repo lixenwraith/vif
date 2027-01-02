@@ -488,7 +488,7 @@ func (r *tcpRouter) open(a *audience) error {
 		return fail("watch", err)
 	}
 	var scenario []byte
-	digest := shown.Anchor.Anchor.ScenarioDigest
+	digest := shown.Identity.ScenarioDigest
 	if digest != "" {
 		if scenario, err = pending.RequestScenario(digest); err != nil {
 			return fail("scenario", err)

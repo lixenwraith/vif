@@ -448,7 +448,7 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	// downstream reads authorship from here rather than from the identity the
 	// handshake assigns, which is what lets a later handoff move it.
 	m.openAuthorityLocked(network.SessionOffer{
-		Anchor: m.joinAnchorLocked(), Host: self.ID, Assigned: self.ID,
+		Anchor: m.joinAnchorLocked().Encode(), Host: self.ID, Assigned: self.ID,
 		Term: m.authorityTerm() + 1, Roster: roster, FixedAuthority: !m.cfg.Migrate,
 	}, self.ID)
 

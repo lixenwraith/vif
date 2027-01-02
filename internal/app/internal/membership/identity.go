@@ -33,7 +33,8 @@ func (m *Membership) sessionIdentity() network.PeerIdentity {
 // IdentityFromAnchor is the same for an anchor already in hand — the offer a
 // coordinator sent, which is what it later compares a joiner's report against.
 func IdentityFromAnchor(j event.JoinAnchor) network.PeerIdentity {
-	return buildIdentity().SessionFrom(j.Anchor)
+	an := j.Anchor
+	return buildIdentity().SessionFrom(an.TickInterval, an.Seed, an.Session, an.ScenarioDigest)
 }
 
 // joinerReport is what this instance tells a coordinator about itself when it

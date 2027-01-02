@@ -9,7 +9,6 @@ import (
 
 	link "github.com/lixenwraith/vif/pkg/network"
 
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -78,9 +77,9 @@ type HandoffRecord struct {
 	// The membership, moved whole. Roster and slot assignments are the closed
 	// roster (D-11); apart from the lost predecessor, the bots and who is away they
 	// must agree across the handoff. The anchor is what a joiner admitted by the
-	// successor adopts.
-	Roster []RosterEntry    `json:"roster"`
-	Anchor event.JoinAnchor `json:"anchor"`
+	// successor adopts, carried unread as an offer's is (SessionOffer.Anchor).
+	Roster []RosterEntry   `json:"roster"`
+	Anchor json.RawMessage `json:"anchor"`
 
 	// Chain is the candidate list the successor is taking over with, moved whole
 	// for the same reason the roster is.
@@ -104,26 +103,35 @@ type HandoffRecord struct {
 	Sig []byte `json:"sig,omitempty"`
 }
 
-// Sign makes h its successor's, under key.
+// Sign makes h its successor's, under key; one that does not encode stays unsigned.
 func (h HandoffRecord) Sign(key Key) HandoffRecord {
 	h.Sig = nil
-	if key.Valid() {
-		h.Sig = ed25519.Sign(key.private, h.signable())
+	if !key.Valid() {
+		return h
+	}
+	if body, err := h.signable(); err == nil {
+		h.Sig = ed25519.Sign(key.private, body)
 	}
 	return h
 }
 
-// Verify reports that h's signature is Authority's, whose roster key is given.
+// Verify reports that h's signature is Authority's, whose roster key is given; one that
+// does not encode is nobody's.
 func (h HandoffRecord) Verify(key string) bool {
 	pub := DecodeKey(key)
 	sig := h.Sig
 	h.Sig = nil
-	return pub != nil && ed25519.Verify(ed25519.PublicKey(pub), h.signable(), sig)
+	if pub == nil {
+		return false
+	}
+	body, err := h.signable()
+	return err == nil && ed25519.Verify(ed25519.PublicKey(pub), body, sig)
 }
 
-func (h HandoffRecord) signable() []byte {
-	body, _ := json.Marshal(h) // plain data cannot fail to encode
-	return signable("handoff", body)
+// signable fails where Anchor is no JSON, which its program alone can have written.
+func (h HandoffRecord) signable() ([]byte, error) {
+	body, err := json.Marshal(h)
+	return signable("handoff", body), err
 }
 
 // Validate refuses a handoff record the succession rule could not have produced from

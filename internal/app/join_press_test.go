@@ -697,8 +697,9 @@ func TestARelayRefusesAGateItsSessionsNewGameOutran(t *testing.T) {
 	waitForCursors(t, host, 3)
 	waitListening(t, relayAddr)
 	pending, offered := dialSession(t, relayAddr)
+	was := anchorOf(t, offered).Anchor.Session
 	host.World().RunSafe(func() { host.router.Execute("n") })
-	waitUntil(t, func() bool { return relay.JoinAnchor().Anchor.Session != offered.Anchor.Anchor.Session }, "the relay's next game")
+	waitUntil(t, func() bool { return relay.JoinAnchor().Anchor.Session != was }, "the relay's next game")
 	if err := pending.Complete(nil, network.JoinerReport{Width: 120, Height: 40, Identity: offered.Identity}); err != nil {
 		t.Fatalf("the joiner's reply: %v", err)
 	}

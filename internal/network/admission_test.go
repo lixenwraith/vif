@@ -604,7 +604,7 @@ func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
 			return DecodeAuthorityReport(body)
 		},
 		func(r *AuthorityReport) { r.Host = 2 }, func(r *AuthorityReport) *[]byte { return &r.Sig })
-	signedAs(t, "handoff", HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Roster: []RosterEntry{{ID: 2, Slot: 1}}},
+	signedAs(t, "handoff", HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Roster: []RosterEntry{{ID: 2, Slot: 1}}, Anchor: testOffer().Anchor},
 		func(r HandoffRecord) (HandoffRecord, error) {
 			body, _ := EncodeHandoff(r)
 			return DecodeHandoff(body)
@@ -616,6 +616,19 @@ func TestASuccessionMessageIsItsAuthorsAlone(t *testing.T) {
 			return DecodePeerList(body)
 		},
 		func(r *PeerListRecord) { r.Chain = nil }, func(r *PeerListRecord) *[]byte { return &r.Sig })
+}
+
+// TestARecordThatDoesNotEncodeIsNobodys: a handoff record whose anchor is no JSON goes
+// unsigned, and a signature over nothing in its place is its author's no more.
+func TestARecordThatDoesNotEncodeIsNobodys(t *testing.T) {
+	author := NewKey()
+	rec := HandoffRecord{Term: FirstTerm + 1, Authority: 2, Predecessor: 1, Anchor: json.RawMessage(`{"seed":`)}
+	if signed := rec.Sign(author); signed.Sig != nil {
+		t.Errorf("a record that does not encode was signed: %x", signed.Sig)
+	}
+	if rec.Sig = ed25519.Sign(author.private, signable("handoff", nil)); rec.Verify(author.ID()) {
+		t.Error("a record that does not encode verifies")
+	}
 }
 
 // signedAs holds one kind of succession message to its author's signature in its domain.

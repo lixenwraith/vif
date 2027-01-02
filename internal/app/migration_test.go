@@ -957,7 +957,7 @@ func TestMembershipIsByteIdenticalAcrossAHandoff(t *testing.T) {
 	}
 	read := func(a *App) membership {
 		held := a.authority.State()
-		m := membership{roster: held.Roster, anchor: held.Anchor.Anchor.ScenarioID}
+		m := membership{roster: held.Roster, anchor: string(held.Anchor)}
 		a.World().RunSafe(func() {
 			for slot := range len(apps) {
 				m.cursors = append(m.cursors, uint64(a.World().Resources.Player.Slot(uint8(slot))))
@@ -1150,7 +1150,7 @@ func TestAJoinerDialingMidHandoffIsRefused(t *testing.T) {
 	}
 	handoff := &network.Refusal{Code: network.RefusalHandoff}
 	follow(host, network.SessionOffer{
-		Anchor: host.JoinAnchor(), Host: 2, Assigned: engine.CoordinatorParticipant,
+		Anchor: host.JoinAnchor().Encode(), Host: 2, Assigned: engine.CoordinatorParticipant,
 		Term:   network.FirstTerm,
 		Roster: []network.RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1}},
 		Chain:  network.SuccessionChain{{ID: engine.CoordinatorParticipant, Addr: addr}},
@@ -1175,7 +1175,7 @@ func TestAJoinerDialingMidHandoffIsRefused(t *testing.T) {
 	}
 	waitUntil(t, joined, "the guest to join")
 	follow(guest, network.SessionOffer{
-		Anchor: guest.JoinAnchor(), Host: 9, Assigned: link.PeerID(guest.membership.LocalParticipant()), Relay: 8,
+		Anchor: guest.JoinAnchor().Encode(), Host: 9, Assigned: link.PeerID(guest.membership.LocalParticipant()), Relay: 8,
 		Term:  network.FirstTerm,
 		Chain: network.SuccessionChain{{ID: engine.CoordinatorParticipant, Addr: other.HostAddr()}},
 	})

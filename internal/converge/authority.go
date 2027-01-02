@@ -2,6 +2,7 @@ package converge
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -63,7 +64,7 @@ type Authority struct {
 	holder link.PeerID
 	local  link.PeerID
 	roster []network.RosterEntry
-	anchor event.JoinAnchor
+	anchor json.RawMessage
 
 	// chain is the succession candidate list: every participant that declared a
 	// port, in join order, adopted whole from an offer, a handoff or MsgPeerList.

@@ -17,7 +17,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
@@ -48,7 +47,7 @@ type feedingPod struct {
 // game is a session as a watching dial is shown it, told from another by its counter.
 func game(session uint64) network.SessionOffer {
 	return network.SessionOffer{Host: 1, Term: network.FirstTerm,
-		Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{ScenarioDigest: "d1", Session: session}}}
+		Identity: network.PeerIdentity{ScenarioDigest: "d1", Session: session}}
 }
 
 func startFeedingPod(t *testing.T, router network.Key) *feedingPod {
@@ -238,8 +237,8 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 	var ports []*link.FeedPort
 	for _, dial := range []func() (net.Conn, error){nil, nil, socket} {
 		pending, shown, err := spectate(addr, routedID, dial)
-		if err == nil && shown.Anchor.Anchor.Session != 1 {
-			t.Fatalf("a dial was shown session %d, want the pod's", shown.Anchor.Anchor.Session)
+		if err == nil && shown.Identity.Session != 1 {
+			t.Fatalf("a dial was shown session %d, want the pod's", shown.Identity.Session)
 		}
 		if dial == nil && len(ports) == 1 {
 			if body, err := pending.RequestScenario("d1"); err != nil || string(body) != "scenario d1" {
@@ -269,8 +268,8 @@ func TestEverySpectatorIsFedFromOneSubscription(t *testing.T) {
 	second := pod.start(t, game(2), 1)
 	eventually(t, "the new game's starting point", func() bool { return string(ports[0].TakeHead()) == string(second) })
 	pending, shown, err := spectate(addr, routedID, nil)
-	if err != nil || shown.Anchor.Anchor.Session != 2 {
-		t.Fatalf("a dial after a new game was shown session %d, %v; want the game its feed begins from", shown.Anchor.Anchor.Session, err)
+	if err != nil || shown.Identity.Session != 2 {
+		t.Fatalf("a dial after a new game was shown session %d, %v; want the game its feed begins from", shown.Identity.Session, err)
 	}
 	if _, head := fed(t, pending, err); string(head) != string(second) {
 		t.Fatal("a dial after a new game began from another starting point than the newest")

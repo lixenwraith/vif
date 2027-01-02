@@ -11,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/converge"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/engine"
+	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/paths"
@@ -130,7 +131,11 @@ type wiring struct {
 // configForJoin applies the host-authored simulation identity to local operator
 // options, and the session's -players and -no-cheats to the run's wiring.
 func configForJoin(local runConfig, o network.SessionOffer) (runConfig, error) {
-	fromAnchor, err := ConfigFromAnchor(o.Anchor.Anchor)
+	an, err := event.ReadJoinAnchor(o.Anchor)
+	if err != nil {
+		return runConfig{}, err
+	}
+	fromAnchor, err := ConfigFromAnchor(an.Anchor)
 	if err != nil {
 		return runConfig{}, err
 	}
@@ -157,7 +162,7 @@ func configForJoin(local runConfig, o network.SessionOffer) (runConfig, error) {
 	// The session's rate is its host's, a script's or bot's pace included; a
 	// harness's manual clock is driven by Tick and takes none.
 	if !local.Mode.Driven() || local.wiring.scriptedSession {
-		local.TimeScaleSpec = o.Anchor.Anchor.Speed
+		local.TimeScaleSpec = an.Anchor.Speed
 	}
 	return local, local.Validate()
 }

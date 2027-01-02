@@ -8,8 +8,6 @@ import (
 	"time"
 
 	link "github.com/lixenwraith/vif/pkg/network"
-
-	"github.com/lixenwraith/vif/internal/event"
 )
 
 func sampleIdentity() PeerIdentity {
@@ -172,15 +170,9 @@ func TestSessionFromKeepsTheBuildLocal(t *testing.T) {
 	build := PeerIdentity{
 		Protocol: ProtocolVersion, Simulation: "abc123", CaptureSchema: 4, JournalSchema: 11,
 	}
-	got := build.SessionFrom(event.JournalAnchor{
-		Schema: 999, TickInterval: 25_000_000, Seed: 0x5EED, Session: 3,
-		ScenarioID: "embedded", ScenarioDigest: "sha256:2604b13fd259",
-	})
+	got := build.SessionFrom(25_000_000, 0x5EED, 3, "sha256:2604b13fd259")
 
-	if got.JournalSchema != 11 {
-		t.Fatalf("the anchor overwrote a build field: %+v", got)
-	}
-	if got.Simulation != "abc123" || got.CaptureSchema != 4 || got.Protocol != ProtocolVersion {
+	if got.Simulation != "abc123" || got.CaptureSchema != 4 || got.JournalSchema != 11 || got.Protocol != ProtocolVersion {
 		t.Fatalf("a build field was lost: %+v", got)
 	}
 	if got.TickIntervalNS != 25_000_000 || got.Seed != 0x5EED || got.Session != 3 ||

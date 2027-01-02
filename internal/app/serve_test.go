@@ -28,7 +28,7 @@ import (
 // and one cursor-owning guest per slot from zero.
 func cursorlessOffer(an event.JoinAnchor, guests int) network.SessionOffer {
 	o := network.SessionOffer{
-		Anchor: an, Host: engine.CoordinatorParticipant, Assigned: 2,
+		Anchor: an.Encode(), Host: engine.CoordinatorParticipant, Assigned: 2,
 		Term: network.FirstTerm,
 		Roster: []network.RosterEntry{
 			{ID: engine.CoordinatorParticipant, Slot: parameter.NoPlayerSlot},

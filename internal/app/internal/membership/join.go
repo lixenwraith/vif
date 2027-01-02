@@ -80,7 +80,8 @@ func (m *Membership) JoinSession(o network.SessionOffer) error {
 	if err := m.validateSessionOffer(o, o.Assigned); err != nil {
 		return err
 	}
-	if err := m.Join(o.Anchor); err != nil {
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	if err := m.Join(an); err != nil {
 		return err
 	}
 	m.openAuthority(o, o.Assigned)
@@ -96,7 +97,8 @@ func (m *Membership) JoinSessionAt(o network.SessionOffer, cap snapshot.SharedCa
 	if err := m.validateSessionOffer(o, o.Assigned); err != nil {
 		return err
 	}
-	if err := m.JoinAt(o.Anchor); err != nil {
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	if err := m.JoinAt(an); err != nil {
 		return err
 	}
 	m.openAuthority(o, o.Assigned)
@@ -135,7 +137,8 @@ func (m *Membership) HostSession(o network.SessionOffer) error {
 	if err := m.validateSessionOffer(o, o.Host); err != nil {
 		return err
 	}
-	m.adoptMapLatch(o.Anchor.Anchor)
+	an, _ := event.ReadJoinAnchor(o.Anchor)
+	m.adoptMapLatch(an.Anchor)
 	m.openAuthority(o, o.Host)
 	m.authority.PublishChain()
 	return m.configureSessionRoster(o, o.Host)

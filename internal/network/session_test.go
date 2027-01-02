@@ -32,13 +32,12 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 
 	"github.com/lixenwraith/auth"
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
 func testOffer() SessionOffer {
 	return SessionOffer{
-		Anchor: event.JoinAnchor{Anchor: event.JournalAnchor{Schema: event.JournalSchema, Seed: 7}},
+		Anchor: json.RawMessage(`{"seed":7,"at":{"run":1}}`),
 		Host:   1, Assigned: 2, Term: FirstTerm,
 		Roster: []RosterEntry{{ID: 1, Slot: 0}, {ID: 2, Slot: 1}},
 	}
@@ -379,8 +378,8 @@ func TestSocketSessionHandshakeAndDisconnect(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 	defer pending.Close()
-	if gotOffer.Assigned != 2 || gotOffer.Host != 1 {
-		t.Fatalf("offer assignment = host %d guest %d", gotOffer.Host, gotOffer.Assigned)
+	if gotOffer.Assigned != 2 || gotOffer.Host != 1 || !bytes.Equal(gotOffer.Anchor, offer.Anchor) {
+		t.Fatalf("offer assignment = host %d guest %d, anchor %s", gotOffer.Host, gotOffer.Assigned, gotOffer.Anchor)
 	}
 	guestCfg := pending.TransportConfig() // before the stream opens, as the app takes it
 	if err := pending.Complete(nil, JoinerReport{}); err != nil {

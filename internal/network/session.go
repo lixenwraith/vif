@@ -16,7 +16,6 @@ import (
 	"github.com/lixenwraith/auth"
 	link "github.com/lixenwraith/vif/pkg/network"
 
-	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/parameter"
 )
 
@@ -38,11 +37,13 @@ type RosterEntry struct {
 	Name    string `json:"name,omitempty"`
 }
 
-// SessionOffer carries the replay identity and the coordinator-owned roster.
+// SessionOffer carries the replay identity and the coordinator-owned roster. Anchor is
+// that identity, what a joiner reproduces the session by, as the coordinator's program
+// wrote it and the joiner's reads it: this package carries the bytes.
 type SessionOffer struct {
-	Anchor   event.JoinAnchor `json:"anchor"`
-	Host     link.PeerID      `json:"host"`
-	Assigned link.PeerID      `json:"assigned"`
+	Anchor   json.RawMessage `json:"anchor"`
+	Host     link.PeerID     `json:"host"`
+	Assigned link.PeerID     `json:"assigned"`
 
 	// Term is the authority generation this offer was written under, and Host the
 	// participant authoring it. A joiner adopts both: an admission is an

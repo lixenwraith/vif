@@ -1822,9 +1822,9 @@ func TestAGuestAGameAheadRedialsIntoItsHostsGame(t *testing.T) {
 		t.Fatalf("a guest a game ahead of its host, at %+v beside %+v, was not dialed back in: %+v", guest.Position(), host.Position(), req)
 	}
 	defer req.Dialed.Abandon(errors.New("the test is over"))
-	if o := req.Dialed.Offer(); uint32(o.Assigned) != id || o.Anchor.Anchor.Run != host.Position().Run {
+	if o := req.Dialed.Offer(); uint32(o.Assigned) != id || anchorOf(t, o).Anchor.Run != host.Position().Run {
 		t.Fatalf("the guest was dialed into game %d as participant %d, want its host's %d as %d",
-			o.Anchor.Anchor.Run, o.Assigned, host.Position().Run, id)
+			anchorOf(t, o).Anchor.Run, o.Assigned, host.Position().Run, id)
 	}
 }
 

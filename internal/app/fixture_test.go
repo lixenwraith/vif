@@ -11,6 +11,7 @@ import (
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
 	"github.com/lixenwraith/vif/internal/event"
+	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/paths"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
@@ -105,6 +106,16 @@ func mustJoiner(t *testing.T, seed uint64, w, h int, an event.JoinAnchor) *App {
 		t.Fatalf("headless joiner: %v", err)
 	}
 	return a
+}
+
+// anchorOf reads the anchor o carries.
+func anchorOf(t *testing.T, o network.SessionOffer) event.JoinAnchor {
+	t.Helper()
+	an, err := event.ReadJoinAnchor(o.Anchor)
+	if err != nil {
+		t.Fatalf("an offer's anchor: %v", err)
+	}
+	return an
 }
 
 // tickUntilCursor advances until the FSM has spawned the first cursor
