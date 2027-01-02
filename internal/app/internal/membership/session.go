@@ -208,15 +208,15 @@ func (m *Membership) fixedAuthority() bool {
 // SessionTransport returns the attached endpoint, nil when this run has none. The
 // question is whether a transport exists, not whether a peer is on it: a host
 // waiting alone is in a session and a second :host would open a second one.
-func (m *Membership) SessionTransport() engine.NetworkPort {
-	var port engine.NetworkPort
+func (m *Membership) SessionTransport() link.Port {
+	var port link.Port
 	m.world.RunSafe(func() { port = m.sessionTransportLocked() })
 	return port
 }
 
 // sessionTransportLocked is the same read for a caller that holds the world lock.
 // Caller MUST hold updateMutex.
-func (m *Membership) sessionTransportLocked() engine.NetworkPort {
+func (m *Membership) sessionTransportLocked() link.Port {
 	if r := m.world.Resources.Network; r != nil {
 		return r.Port
 	}

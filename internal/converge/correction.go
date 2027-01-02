@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -404,7 +403,7 @@ func (c *Corrections) publishRound(force bool) error {
 	force = force || held && !(c.heldRound && c.heldTick == tick)
 	c.heldRound, c.heldTick = held, tick
 
-	meter, _ := port.(engine.LinkMeasuringPort)
+	meter, _ := port.(link.LinkMeasuringPort)
 	ids := c.peerIDs(meter)
 	if meter == nil {
 		// A transport that cannot name its links cannot be scheduled per peer, so
@@ -536,7 +535,7 @@ func (c *Corrections) publishRound(force bool) error {
 // publishBroadcast is the unmeasured path: one correction to everyone on the
 // nominal schedule, so a transport without link measurement keeps a working
 // authority rather than a silent one. Caller MUST hold publishMu.
-func (c *Corrections) publishBroadcast(port engine.NetworkPort, tick uint64, force bool) error {
+func (c *Corrections) publishBroadcast(port link.Port, tick uint64, force bool) error {
 	keyframe := !c.haveKey || tick >= c.lastKeyTick+c.keyPeriod
 	if !force && !keyframe && tick < c.nextBroadcast {
 		return nil
@@ -611,8 +610,8 @@ func (c *Corrections) recordPublicationLocked(
 // bulkHeld reports whether id's link holds more undelivered bytes than it drains
 // within SnapshotBulkQueue past its least round trip and a probe interval, floored
 // by SnapshotBulkQueueBytes. Bulk queued behind them delays every epoch after it.
-func bulkHeld(port engine.NetworkPort, id uint32) bool {
-	meter, ok := port.(engine.LinkMeasuringPort)
+func bulkHeld(port link.Port, id uint32) bool {
+	meter, ok := port.(link.LinkMeasuringPort)
 	if !ok {
 		return false
 	}
@@ -627,13 +626,13 @@ func bulkHeld(port engine.NetworkPort, id uint32) bool {
 
 // busyLocked reports whether id's link is still delivering a transfer or a backlog.
 // Caller MUST hold publishMu.
-func (c *Corrections) busyLocked(port engine.NetworkPort, id uint32) bool {
+func (c *Corrections) busyLocked(port link.Port, id uint32) bool {
 	p := c.peers[id]
 	return p != nil && len(p.flight.frames) > 0 || bulkHeld(port, id)
 }
 
 // sendOwed queues s for one peer and sends what that peer's link takes now.
-func (c *Corrections) sendOwed(port engine.NetworkPort, id uint32, s owedSend) {
+func (c *Corrections) sendOwed(port link.Port, id uint32, s owedSend) {
 	c.publishMu.Lock()
 	defer c.publishMu.Unlock()
 	if p := c.peerLocked(id); p != nil && port != nil {
@@ -658,7 +657,7 @@ func (c *Corrections) release() {
 // a frame at a time while no backlog stands. A refused frame ends that transfer
 // rather than continuing into a body that can only reassemble truncated; what is
 // owed behind it still goes. Caller MUST hold publishMu.
-func (c *Corrections) releaseLocked(port engine.NetworkPort) {
+func (c *Corrections) releaseLocked(port link.Port) {
 	for id, p := range c.peers {
 		for !bulkHeld(port, id) {
 			if len(p.flight.frames) == 0 {
@@ -685,7 +684,7 @@ func (c *Corrections) releaseLocked(port engine.NetworkPort) {
 		// What the link did not take waits on it, and a link past the bound would hold
 		// the next frame: the session's other frames share it and can keep it there
 		// while nothing is owed. The meter reads how long.
-		if meter, ok := port.(engine.LinkMeasuringPort); ok {
+		if meter, ok := port.(link.LinkMeasuringPort); ok {
 			meter.ObserveHold(id, len(p.flight.frames) > 0 || p.owed != nil || bulkHeld(port, id))
 		}
 	}
@@ -693,7 +692,7 @@ func (c *Corrections) releaseLocked(port engine.NetworkPort) {
 
 // peerIDs is the participants this instance sends corrections to directly, and
 // retires the publishers of the ones that have gone.
-func (c *Corrections) peerIDs(meter engine.LinkMeasuringPort) []uint32 {
+func (c *Corrections) peerIDs(meter link.LinkMeasuringPort) []uint32 {
 	if meter == nil {
 		return nil
 	}
@@ -711,7 +710,7 @@ func (c *Corrections) peerIDs(meter engine.LinkMeasuringPort) []uint32 {
 
 // decideLocked takes one decision per peer and composes them into the session's
 // timeline. Caller MUST hold publishMu.
-func (c *Corrections) decideLocked(ids []uint32, meter engine.LinkMeasuringPort, tick uint64) {
+func (c *Corrections) decideLocked(ids []uint32, meter link.LinkMeasuringPort, tick uint64) {
 	sizes := c.sizesLocked()
 	base, keyPeriod, breached := uint64(0), uint64(0), false
 
@@ -854,7 +853,7 @@ func (c *Corrections) sayAgain(id uint32) (due bool) {
 
 // sayNewest sends each of ids, behind this relay, the newest index of its authority's: where
 // it can serve what one asks of it, or for its word of a hold, which stands or is over.
-func (c *Corrections) sayNewest(port engine.NetworkPort, over bool, ids ...uint32) {
+func (c *Corrections) sayNewest(port link.Port, over bool, ids ...uint32) {
 	c.selectiveMu.Lock()
 	newest := c.selective.newest
 	c.selectiveMu.Unlock()
@@ -872,7 +871,7 @@ func (c *Corrections) sayNewest(port engine.NetworkPort, over bool, ids ...uint3
 // of the epoch that has its guests play on: should that tick never close, each leaves it as
 // one whose ticks stopped (Authority.standing). It is called under the world lock, by a run
 // that may not let go of it again, so it is the index said before and reads no world.
-func (c *Corrections) HoldEnded(port engine.NetworkPort) {
+func (c *Corrections) HoldEnded(port link.Port) {
 	c.selectiveMu.Lock()
 	index := c.selective.heldIndex
 	c.selective.heldIndex = nil

@@ -69,7 +69,7 @@ func TestABotSeatRefusalIsTheRunsOwnFailure(t *testing.T) {
 // wire is one run's end of a session in memory: another run takes what it is sent at
 // once, on the sender's goroutine, as its network system would at its next drain.
 type wire struct {
-	engine.NetworkPort
+	link.Port
 	id   uint32
 	runs map[uint32]*Membership
 }

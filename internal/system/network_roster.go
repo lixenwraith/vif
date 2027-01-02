@@ -206,7 +206,7 @@ func (s *NetworkSystem) retire(p *event.ParticipantDepartedPayload, at uint64) {
 		back = r.OnDeparture(p.Participant, p.Dismissed || !held)
 	}
 	s.noteDeparted(p.Participant, back)
-	if port, ok := s.port().(engine.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
+	if port, ok := s.port().(link.PeerDroppingPort); ok && !back && port.Disconnect(p.Participant) &&
 		int(p.Participant) >= 0 && int(p.Participant) < len(s.closed) {
 		s.closed[p.Participant] = true // the loss it reports is this departure's, and no other
 	}
@@ -352,7 +352,7 @@ func (s *NetworkSystem) releaseUnplaced() {
 // its participant, a live one, or any for a dismissal. The authority crosses again
 // what the barrier held, as it was; a link lost while its cursor was cleared is
 // announced by whoever saw it go.
-func (s *NetworkSystem) announceLost(p engine.NetworkPort) {
+func (s *NetworkSystem) announceLost(p link.Port) {
 	if s.lost == ([participantSlots]lostChange{}) {
 		return // nearly every tick, which so makes no copy: it escapes to the heap
 	}

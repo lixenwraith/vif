@@ -25,7 +25,6 @@ import (
 	"github.com/lixenwraith/vif/internal/bot"
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/input"
 	"github.com/lixenwraith/vif/internal/journal"
@@ -2184,7 +2183,7 @@ func TestAPersonBehindARelayReachesTheHostThatTookOver(t *testing.T) {
 	}
 	waitUntil(t, func() bool { return person.membership.SessionTransport().PeerCount() == 1 }, "the person on its relay's link alone")
 	// What that link brought is read while the next host's own stands, off which it heeds none
-	waitUntil(t, func() bool { return !next.membership.SessionTransport().(engine.PeerDialingPort).Connected(id) }, "the next host seeing that link close")
+	waitUntil(t, func() bool { return !next.membership.SessionTransport().(link.PeerDialingPort).Connected(id) }, "the next host seeing that link close")
 	read := next.Position().Tick + 2
 	waitUntil(t, func() bool { return next.Position().Tick >= read }, "the next host past what that link brought")
 

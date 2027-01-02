@@ -1,12 +1,10 @@
 package converge
 
 import (
-	"github.com/lixenwraith/vif/internal/component"
-	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/pkg/linkpace"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // relevanceLocked scores, per peer, how many of the shared entities this correction
@@ -15,76 +13,21 @@ import (
 // where a tick can see it. A keyframe moves the whole world, so what is scored there
 // is the shared population near each participant. Caller MUST hold publishMu.
 func (c *Corrections) relevanceLocked(
-	cap snapshot.SharedCapture, keyframe bool, link engine.LinkMeasuringPort, ids []uint32,
+	cap snapshot.SharedCapture, keyframe bool, link link.LinkMeasuringPort, ids []uint32,
 ) map[uint32]int {
-	out := make(map[uint32]int, len(ids))
 	if link == nil {
-		return out
-	}
-	interests := make(map[uint32]linkpace.Cell, len(ids))
-	any := false
-	for _, id := range ids {
-		if cell := link.LinkMetric(id).Interest; cell.Valid {
-			interests[id], any = cell, true
-		}
-	}
-	if !any {
-		return out
-	}
-
-	moved := movedEntities(c.baseline, cap, keyframe)
-	radius := parameter.SnapshotRelevanceRadius
-	for _, entry := range cap.World.Positions {
-		if _, ok := moved[entry.Entity]; !ok && !keyframe {
-			continue
-		}
-		for id, cell := range interests {
-			if near(entry.Value, cell, radius) {
-				out[id]++
-			}
-		}
-	}
-	return out
-}
-
-// near is a square neighborhood rather than a circle, deliberately: the map is a
-// grid of character cells, the radius is a scheduling threshold rather than a
-// distance, and a square costs two comparisons where a circle costs a multiply
-// per entity per peer on the publication path.
-func near(p component.PositionComponent, c linkpace.Cell, radius int) bool {
-	dx := p.X - int(c.X)
-	dy := p.Y - int(c.Y)
-	return dx >= -radius && dx <= radius && dy >= -radius && dy <= radius
-}
-
-// movedEntities is the set of shared entities a delta against the current baseline
-// would touch; nil for a keyframe, which carries the world whole. Only placement and
-// motion are consulted: they are what a participant near an entity perceives. Two
-// stores compared, not a whole-world delta through reflect.DeepEqual: at the storm
-// high water that costs 837us and 2,368 allocations, these two 35us and six.
-func movedEntities(base, next snapshot.SharedCapture, keyframe bool) map[core.Entity]struct{} {
-	if keyframe {
 		return nil
 	}
-	out := make(map[core.Entity]struct{}, len(next.World.Positions))
-	markChanged(out, base.World.Positions, next.World.Positions)
-	markChanged(out, base.World.Kinetic, next.World.Kinetic)
-	return out
-}
-
-// markChanged adds every entity whose row is new or no longer what the baseline
-// held. A removed row is not one: an entity the next world does not carry is not
-// standing anywhere for a participant to be near.
-func markChanged[T comparable](out map[core.Entity]struct{}, base, next []engine.StoreEntry[T]) {
-	was := make(map[core.Entity]T, len(base))
-	for _, e := range base {
-		was[e.Entity] = e.Value
-	}
-	for _, e := range next {
-		if v, ok := was[e.Entity]; !ok || v != e.Value {
-			out[e.Entity] = struct{}{}
+	interests := make(map[uint32]linkpace.Cell, len(ids))
+	for _, id := range ids {
+		if cell := link.LinkMetric(id).Interest; cell.Valid {
+			interests[id] = cell
 		}
 	}
+	if len(interests) == 0 {
+		return nil
+	}
+	return snapshot.MovedNear(c.baseline, cap, keyframe, interests, parameter.SnapshotRelevanceRadius)
 }
 
 // scoreRelevanceLocked turns each participant's raw near-count into the comparative

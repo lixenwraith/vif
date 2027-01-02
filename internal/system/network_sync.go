@@ -8,10 +8,10 @@ import (
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	link "github.com/lixenwraith/vif/pkg/network"
 )
 
 // ownerSync is the owner-authored state of the cursors (D-13): what this instance says of its
@@ -86,7 +86,7 @@ func (s *ownerSync) PendingStates(tick uint64) []event.WireBatch {
 // sendCursorState broadcasts the owner-authored state of every cursor this
 // instance simulates (D-13). One message per cursor keeps a late arrival from
 // holding up the others.
-func (s *ownerSync) sendCursorState(p engine.NetworkPort) {
+func (s *ownerSync) sendCursorState(p link.Port) {
 	s.syncSeq++
 	for i := range parameter.MaxPlayers {
 		cursor := s.world.Resources.Player.Slot(uint8(i))

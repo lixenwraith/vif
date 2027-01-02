@@ -155,7 +155,7 @@ flowchart LR
 
 This direction prevents the I/O layer from directly mutating component stores.
 Files expose a categorized `Open` capability; content exposes `NextBlock`; audio
-exposes the audio engine; networking exposes a `NetworkPort` that drains
+exposes the audio engine; networking exposes a `network.Port` that drains
 notifications and sends opaque framed messages.
 
 ## 6. Operator session surface

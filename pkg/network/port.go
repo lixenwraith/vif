@@ -13,6 +13,137 @@ import (
 	"github.com/lixenwraith/vif/pkg/linkpace"
 )
 
+// Port is one end of a session's links as a simulation drives it: a send goes out at
+// once, and what arrived waits for a Drain a tick, so that no goroutine of the network's
+// enters the simulation. SocketPort is one over sockets, MeshPort one in memory and
+// FeedPort the receiving end of a feed.
+type Port interface {
+	Send(peerID uint32, msgType uint8, payload []byte) bool
+	Broadcast(msgType uint8, payload []byte)
+	// BroadcastExcept sends to every connected participant but one. It is how a
+	// relayed artifact reaches the rest of a mesh without going back down the link
+	// it arrived on, where the sender already holds it.
+	BroadcastExcept(exclude uint32, msgType uint8, payload []byte)
+	PeerCount() int
+	IsRunning() bool
+	// Drain fills dst with pending inbound notifications, returns count
+	Drain(dst []Inbound) int
+}
+
+// A port is asked for each ability below as a run needs it, and one that lacks it is
+// taken to go without: what these are written to have, they are held to here.
+var (
+	_ interface {
+		Port
+		SessionPort
+		BundlingPort
+		PeerDialingPort
+		PeerDroppingPort
+		LinkMeasuringPort
+	} = (*SocketPort)(nil)
+	_ interface {
+		Port
+		SessionPort
+		OffTickDrainPort
+		PeerDroppingPort
+		LinkMeasuringPort
+	} = (*MeshPort)(nil)
+	_ interface {
+		Port
+		FollowingPort
+	} = (*FeedPort)(nil)
+	_ FeedSink = (*FeedWriter)(nil)
+)
+
+// OffTickDrainPort is a transport that can be polled between two ticks without the
+// poll counting as one: a virtual link's clock, shaping credit and probe interval
+// are denominated in Drains, and a correction exchange must read what arrived
+// without moving them. A socket need not implement it; the caller falls back to
+// Drain, which for it is the same operation.
+type OffTickDrainPort interface {
+	DrainOffTick(dst []Inbound) int
+}
+
+// BundlingPort holds what a link is sent of the kinds that travel bundled
+// (MessageType.Bundles) until Release sends it as one frame, or a frame of another
+// kind follows it on that link and sends it first: a link reads its frames in the
+// order they were sent. A port without it sends a frame per artifact.
+type BundlingPort interface {
+	Release()
+}
+
+// PeerDialingPort is a transport a participant may open its own links on, which is
+// what makes a session more than a star around its host; one on a transport that
+// cannot dial is simply that star. A dial names whom it expects at addr, and links
+// nobody else that answers there.
+type PeerDialingPort interface {
+	Connected(peerID uint32) bool
+	DialPeer(peerID uint32, addr string) error
+}
+
+// PeerDroppingPort is a transport the session may close one link on, rather than
+// waiting for the peer to close it, and reads when that link last carried a frame.
+type PeerDroppingPort interface {
+	Disconnect(peerID uint32) bool
+	Heard(peerID uint32) (time.Time, bool)
+}
+
+// SessionPort exposes the identity negotiated before simulation starts.
+type SessionPort interface {
+	ParticipantID() uint32
+}
+
+// FollowingPort is a viewer's transport: it delivers the ticks its session's host
+// closed, whole. Ready reports that all the host committed by tick has arrived,
+// and releases it to Drain: what lets that tick run with nothing late. Backlog is
+// how many closed ticks wait behind the one last released.
+type FollowingPort interface {
+	Ready(tick uint64) bool
+	Backlog() int
+}
+
+// FeedSink takes what the authority commits, in the order it commits it, and the
+// close of each tick's intake, for an audience that follows the session without a
+// link of its own (FeedWriter). No two calls of it overlap.
+type FeedSink interface {
+	Frame(kind MessageType, payload []byte)
+	Mark(tick uint64)
+}
+
+// LinkMeasuringPort is a transport that measures its own links. SetLinkReport is the
+// one hint a simulation gives it and LinkMetric the one reading it gives back, for the
+// pace of what is sent alone: a round trip, a rate or a jitter that decided an outcome
+// would decide another on every instance.
+type LinkMeasuringPort interface {
+	// Peers lists the directly connected participants in a stable order.
+	Peers() []uint32
+
+	// SetLinkReport publishes what this instance tells a probing peer about its
+	// own picture: the tick it stands on, how far behind it believes it is, how
+	// much the last correction had to move, and where its cursor is.
+	SetLinkReport(LinkReport)
+
+	// LinkMetric returns one link's estimate. The zero value is an unmeasured
+	// link, which a controller must read as "no evidence" rather than as a slow
+	// one.
+	LinkMetric(peer uint32) linkpace.Metrics
+
+	// ObserveTransfer folds a completed bulk transfer into a link's estimate —
+	// the join's own capture, which is the only throughput measurement available
+	// before a probe has completed a round trip.
+	ObserveTransfer(peer uint32, bytes int64, elapsed time.Duration)
+
+	// Ingress is the frame bytes one link has delivered, counted as they are decoded
+	// and zero with no such link: what the authority budgets a link by.
+	Ingress(peer uint32) uint64
+
+	// ObserveHold records whether this instance's frames for a peer are waiting on
+	// its link now, or would: the link stands past the bound the sender paces to.
+	// A paced sender never shows a backlog near the meter's own threshold; frames
+	// that wait are its evidence that the link is the limit.
+	ObserveHold(peer uint32, held bool)
+}
+
 // SocketPort owns stream goroutines and exposes only a tick-drained inbound queue.
 type SocketPort struct {
 	config    Config

@@ -5,7 +5,6 @@ import (
 
 	"github.com/lixenwraith/vif/internal/component"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -94,7 +93,7 @@ func (r *search) on(epoch uint64) uint32 {
 
 // feed is where this instance copies what it commits, the authority's alone and
 // only while an audience watches.
-func (s *relayTree) feed() engine.FeedSink {
+func (s *relayTree) feed() link.FeedSink {
 	if r := s.world.Resources.Network; r != nil && r.Feed != nil && s.barrier.isCoordinator() {
 		return r.Feed
 	}
@@ -104,7 +103,7 @@ func (s *relayTree) feed() engine.FeedSink {
 // publishFeed exposes the feed this run serves its audience, its records counted once
 // beside every copy its subscribers were written, and the feed a viewer follows. A
 // feed nobody watches is detached: its viewers are none and its bytes stand.
-func (s *relayTree) publishFeed(p engine.NetworkPort) {
+func (s *relayTree) publishFeed(p link.Port) {
 	if w, ok := s.feed().(interface{ Hub() *link.FeedHub }); ok {
 		h := w.Hub()
 		t := h.Totals()
@@ -348,7 +347,7 @@ func (s *relayTree) mayReturn(from uint32, epoch uint64) bool {
 // lowest identity first. That one joined first, so of two relays in one line it is mostly
 // the nearer, which then hears those behind this instance on its link too.
 func (s *relayTree) offered(tick uint64) uint32 {
-	meter, ok := s.port().(engine.LinkMeasuringPort)
+	meter, ok := s.port().(link.LinkMeasuringPort)
 	if !ok {
 		return 0
 	}
@@ -363,7 +362,7 @@ func (s *relayTree) offered(tick uint64) uint32 {
 // Downstream lists the linked participants behind this instance: every link at
 // the authority, else the ones it serves or that send it raw artifacts.
 func (s *relayTree) Downstream() []uint32 {
-	meter, ok := s.port().(engine.LinkMeasuringPort)
+	meter, ok := s.port().(link.LinkMeasuringPort)
 	if !ok {
 		return nil
 	}
@@ -394,7 +393,7 @@ func (s *relayTree) relayRaw(kind link.MessageType, batch event.WireBatch) {
 }
 
 // sendEpoch sends this instance's own epoch, and notes the link it was offered on.
-func (s *relayTree) sendEpoch(p engine.NetworkPort, body []byte, epoch uint64) {
+func (s *relayTree) sendEpoch(p link.Port, body []byte, epoch uint64) {
 	s.search.offers[epoch%uint64(len(s.search.offers))] = offer{epoch: epoch, on: s.sendOwn(p, network.MsgEvent, body, epoch)}
 }
 
@@ -423,7 +422,7 @@ func (s *relayTree) sendDown(except uint32, kind link.MessageType, body []byte, 
 	if p == nil || !p.IsRunning() || p.PeerCount() == 0 {
 		return false
 	}
-	meter, ok := p.(engine.LinkMeasuringPort)
+	meter, ok := p.(link.LinkMeasuringPort)
 	if !ok {
 		p.BroadcastExcept(except, uint8(kind), body)
 		return true
@@ -446,7 +445,7 @@ func (s *relayTree) sendDown(except uint32, kind link.MessageType, body []byte, 
 
 // sendOwn sends one of this instance's own artifacts of a tick: the authority's are
 // committed as sent and go down every link, a guest's go up raw, or where sendUp tries.
-func (s *relayTree) sendOwn(p engine.NetworkPort, kind link.MessageType, body []byte, tick uint64) (tried uint32) {
+func (s *relayTree) sendOwn(p link.Port, kind link.MessageType, body []byte, tick uint64) (tried uint32) {
 	if s.barrier.isCoordinator() {
 		p.Broadcast(uint8(kind), body)
 		if f := s.feed(); f != nil {

@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/snapshot"
@@ -15,7 +14,7 @@ import (
 
 // links is the transport and the participants behind this instance, read together
 // because both take the world lock and every decision below needs both.
-func (c *Corrections) links() (engine.NetworkPort, []uint32) {
+func (c *Corrections) links() (link.Port, []uint32) {
 	return c.inst.Transport(), c.inst.Downstream()
 }
 
@@ -150,7 +149,7 @@ func (c *Corrections) canAnswerEveryParticipantLocked(ids []uint32) bool {
 // world it authored. The answer carries the authority's header, root and section
 // summaries, which is what the receiver validates against; Served names this
 // instance, so the bytes are priced against the edge that carried them.
-func (c *Corrections) serveRelayed(port engine.NetworkPort, pending received, req snapshot.CorrectionRequest) bool {
+func (c *Corrections) serveRelayed(port link.Port, pending received, req snapshot.CorrectionRequest) bool {
 	c.publishMu.Lock()
 	held, ok := c.retainedAtLocked(req.Tick)
 	c.publishMu.Unlock()
@@ -198,7 +197,7 @@ func (c *Corrections) serveRelayed(port engine.NetworkPort, pending received, re
 // message rather than a silence, which would cost it a whole cadence; not a body,
 // because one from a different baseline is what the supersession rules make
 // unreachable. The receiver degrades to the next whole authoritative world.
-func (c *Corrections) sendUnserved(port engine.NetworkPort, to uint32, req snapshot.CorrectionRequest, why string) {
+func (c *Corrections) sendUnserved(port link.Port, to uint32, req snapshot.CorrectionRequest, why string) {
 	c.tel.RelayUnserved.Add(1)
 	if port == nil {
 		return

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
 	"github.com/lixenwraith/vif/internal/network"
@@ -286,9 +285,9 @@ var errPlaceInUse = &network.Refusal{Code: network.RefusalInUse, Reason: "this p
 // closed so its departure crosses and the retry takes the place back; one that answers
 // refuses the dial as in use; a place held through a relay waits for that relay, while it
 // stands, to see its link go (leftBehindLocked).
-func (m *Membership) settleStaleLink(err error, port engine.NetworkPort) error {
+func (m *Membership) settleStaleLink(err error, port link.Port) error {
 	var s *staleLink
-	p, ok := port.(engine.PeerDroppingPort)
+	p, ok := port.(link.PeerDroppingPort)
 	if !ok || !errors.As(err, &s) {
 		return err
 	}

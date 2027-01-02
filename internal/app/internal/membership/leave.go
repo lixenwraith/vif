@@ -67,7 +67,7 @@ func (m *Membership) LeaveSession() {
 	bots := m.SeatGraphs()
 	m.CloseSeats(true)
 	m.closeAudience("The host left the session", false, nil)
-	var old engine.NetworkPort
+	var old link.Port
 	var doorErr error
 	behind := false
 	err := m.corrections.Leave(func() error {
@@ -154,7 +154,7 @@ func leftNotice(err error, loss string, held, bots, relayed bool) (string, param
 // it was in gave it up, and forgets that one, whose transport it returns for the caller to
 // close off the lock, and whether a person behind this run goes on with it (keptLocked).
 // Caller MUST hold updateMutex.
-func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, error) {
+func (m *Membership) leaveSessionLocked(lost bool) (link.Port, bool, error) {
 	// A run being replaced is not left: what replaces it decides where it goes.
 	if m.dismissed.Load() || m.run.Replacing() {
 		return nil, false, scribe.ErrRunReplaced

@@ -29,6 +29,7 @@ reader can start with the application shape and then descend into a subsystem.
 | [Multi-instance domain model](domain-design.md) | Medium/detail | How are entities, events, RNG streams and systems split between shared and player domains, who holds authority over what, and what is still missing? |
 | [Multiplayer](multi-player.md) | Medium/detail | What a session guarantees, how a correction is ordered and contained, how authorship moves, how a session test is written, what is still missing, and why this protocol rather than another. **Start here for multiplayer.** |
 | [Netcode design](netcode-design.md) | Medium/detail | What the wire carries and how, how a correction is indexed, repaired and installed, what a session costs on the mesh and on sockets, and which approaches could cost less, in what order. |
+| [Netcode packages](netcode-package.md) | Future design | How does the netcode move out of the game into packages other programs can build on: the layers, what a program gives each, the order, the decisions and the traps? |
 | [Gameplay systems](gameplay.md) | Domain detail | What are the player mechanics, world mechanics, species, encounters, and system responsibilities? |
 | [Combat and weapons](combat.md) | Domain detail | How are weapon kinds defined, fired by cursors and by mounts on Shared hosts, resolved against species and cursors, which statuses a hit leaves, and what crosses? |
 | [Input and modes](input-and-modes.md) | Domain detail | How do terminal events become vi commands, gameplay intents, macros, mouse actions, and commands? |

@@ -11,7 +11,6 @@ import (
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
 	"github.com/lixenwraith/vif/internal/core"
-	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
@@ -125,7 +124,7 @@ func (m *Membership) doorHandshake() (*link.SocketPort, func(net.Conn) (link.Pee
 // behind it to take their places back at (returnAcceptor). It runs before the port it
 // stood on closes, which drops their links, so it is open at their first dial; one a
 // router publishes stays published, and takes them on whichever port the run holds.
-func (m *Membership) reopenRelayDoor(old engine.NetworkPort) error {
+func (m *Membership) reopenRelayDoor(old link.Port) error {
 	bound, left := m.relayAt(), m.relayKeptFor()
 	if bound == "" || left == nil {
 		return nil

@@ -145,7 +145,7 @@ func (s *netCells) reset() {
 // port returns the live endpoint, nil when no transport is attached. Read per tick
 // rather than cached at construction: an embedder or a harness may attach one after
 // the system set is sealed.
-func (s *station) port() engine.NetworkPort {
+func (s *station) port() link.Port {
 	if s.world.Resources.Network == nil {
 		return nil
 	}
