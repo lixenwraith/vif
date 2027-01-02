@@ -1081,9 +1081,10 @@ Membership, `internal/app/internal/membership`:
   `take`, `spend`).
 - `signin.go`: `SignInKeeper`, the sign-ins by site.
 - `identity.go`: `buildIdentity`, `joinerReport`.
-- `session.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
-  `issuePassLocked`, `checkPass`, `ownKey`, `LocalKey`, `settleStaleLink`, `redialSeat`,
-  `wayHolder`, `PlacesElsewhere`.
+- `admission.go`: the coordinator's `HostAcceptor` wiring, `assignFor`, `accountOf`,
+  `issuePassLocked`, `checkPass`, `settleStaleLink`, `wayHolder`.
+- `dial.go`: what a dial proves and the seat it takes: `redialSeat`, `PlacesElsewhere`.
+- `session.go`: the run's own key and the session's, `ownKey`, `LocalKey`, `firstTermKey`.
 - `roster.go`: who holds a place, by which key, and whom the session keeps out:
   `keyedLocked`, `takenLocked`, `passTakenLocked`, `yieldLocked`, `dropLocked`.
 - `relay.go`: a relay's acceptor, `relayNonce`, and the proofs it carries to the

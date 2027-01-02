@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -295,6 +296,25 @@ func (m *Membership) publishGameLocked(router string) {
 	})
 }
 
+// routedGame is the game this run hosts as its routed door reports it, its session
+// of capacity guest seats: the lifetime's phase over the guests it holds, bots among
+// them, whether a dial would be given a seat now (Admits), its scenario, map and tick,
+// and the spectators its router may show it to.
+func (m *Membership) routedGame(capacity int) network.GameState {
+	guests, bots := m.RosterGuests()
+	life := m.life.Observe(guests, time.Now())
+	game := network.GameState{Phase: life.Phase.String(), Guests: guests, Bots: bots, Capacity: capacity,
+		Tick: m.run.Position().Tick, Admits: m.Admits(life, guests, capacity), Spectators: m.routedAudience()}
+	if name := m.scenario.Shown(); len(name) <= network.MaxGameScenario {
+		game.Scenario = name
+	}
+	ints := m.world.Resources.Status.Ints
+	if w, h := ints.Get("context.map_w").Load(), ints.Get("context.map_h").Load(); w > 0 && h > 0 {
+		game.Map = strconv.FormatInt(w, 10) + "x" + strconv.FormatInt(h, 10)
+	}
+	return game
+}
+
 // gameLinks names a routed game's links as its host is shown them: the front door's,
 // which a terminal joins by, and the one a page does, where the router names one.
 func gameLinks(door, web string) string {
@@ -350,6 +370,22 @@ func (m *Membership) hostTakenSessionLocked(addr string) error {
 	m.ctx.SetStatusMessage(m.hostingNotice(bound), parameter.StatusNotice)
 	m.announce()
 	return nil
+}
+
+// HostNetworkConfig captures this run before the service starts its accept loop.
+func (m *Membership) HostNetworkConfig() *link.Config {
+	netCfg := hostNetwork(*m.cfg, m.cfg.HostAddress)
+	netCfg.ParticipantID = engine.CoordinatorParticipant
+	netCfg.MaxPeers = m.SessionCapacity()
+	netCfg.OnError = logSessionError(m.log)
+	netCfg.AcceptSession = m.sessionAcceptor(m.joinBudget(), true)
+	netCfg.AcceptWatch = m.watchAcceptor(m.joinBudget(), false)
+	// Every host outlives its guests, so every host admits a dial after its lobby
+	// closed: a dropped participant comes back through the one gate a reconnect has
+	// ever had. The hook answers nothing until the run arms it, because until then
+	// the gate is the startup lobby's own.
+	netCfg.OnAdmit = m.admitLateJoiner
+	return netCfg
 }
 
 // openSessionLocked opens a session this run coordinates, with no door: its bots'

@@ -14,6 +14,35 @@ import (
 	link "github.com/lixenwraith/vif/pkg/network"
 )
 
+// admitLateJoiner gates a dial that arrives after the startup lobby closed.
+func (m *Membership) admitLateJoiner(id link.PeerID) {
+	if !m.lateJoins.Load() {
+		return
+	}
+	// Before the gate, not after it: the gate waits for a capture a playout lead
+	// ahead of the current tick, so a session parked for having nobody in it would
+	// time out every dial that came to end that. A pause its own bots allowed ends
+	// the same way, since the arrival is somebody the pause does not hold; a hold
+	// does hold it, and its gate needs no lead.
+	m.run.ResumeVacant()
+	if m.ctx.TimeCtl.OwnPause() {
+		m.ctx.SetPaused(false)
+		m.scheduler.DispatchEventsImmediately()
+	}
+	m.releaseMidRunJoiner(id)
+}
+
+// OpenMidRunJoins ends the lobby's closing window and arms the mid-run gate, in that
+// order: a dial refused a moment ago retries into a gate that now exists. Every run
+// that owns a frame loop calls it once its clock is running — the gate reads a
+// capture a playout lead ahead, so arming it over a stopped clock times every dial
+// out instead of admitting it.
+func (m *Membership) OpenMidRunJoins() {
+	m.lateJoins.Store(true)
+	m.lobbyClosing.Store(false)
+	m.announce()
+}
+
 // releaseMidRunJoiner completes the gate for a participant the accept loop just
 // admitted. It runs on the accept goroutine, so it must not assume the world lock is
 // free and must not hold it longer than one capture. A tick-zero lobby releases
