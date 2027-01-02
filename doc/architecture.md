@@ -73,7 +73,7 @@ The main architectural planes are:
   `internal/parameter/visual`): snapshot frame context, layer cells, apply
   masks/effects, and flush to the presentation's surface.
 - **I/O boundaries** (`internal/service`, `internal/content`, `internal/siteapi`,
-  `internal/network` over `pkg/network`, external modules): categorized file access,
+  `pkg/network/session` over `pkg/network`, external modules): categorized file access,
   terminal polling, corpus loading, audio device/process management, and framed TCP,
   TLS or WebSocket sessions with their admission: a participant's key proven at every
   door, the pass that brings it back, the router's ticket, a passphrase door's

@@ -18,8 +18,8 @@ import (
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/fsm"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 	"github.com/lixenwraith/vmath"
 )
 

@@ -6,8 +6,8 @@ import (
 	"net"
 
 	"github.com/lixenwraith/auth"
-	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // SetPassphrase sets what this run's doors take, which its dials show a door that

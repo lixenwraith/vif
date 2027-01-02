@@ -11,10 +11,10 @@ import (
 
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/lifecycle"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/vlog"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // errSessionHandoff refuses a join that arrived while the session was electing a

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // TestAGameOfAnotherProtocolIsRefusedByItsBuild: a game found that speaks this build's

@@ -127,8 +127,6 @@ and §9 give each one's responsibility and boundaries in full.
   guards to the game; and what `-schema` prints.
 - `internal/mode` (input, ui): carries out the player's commands: motions,
   operators, search, macros, undo, the command line, the console and the menu.
-- `internal/network` (netcode, multiplayer, auth): the session protocol: handshakes,
-  admission, rosters and the messages a session sends.
 - `internal/parameter` (gameplay, species, audio): the game's tuning numbers.
 - `internal/parameter/visual` (rendering): the characters, colors and shapes the
   renderers draw with.
@@ -162,6 +160,8 @@ and §9 give each one's responsibility and boundaries in full.
   line of sight and searches for free space.
 - `pkg/network` (netcode, multiplayer): messages over TCP or WebSocket, connections,
   the spectators' feed and finding games on the local network.
+- `pkg/network/session` (netcode, multiplayer, auth): the session protocol: handshakes,
+  admission, rosters and the messages a session sends.
 - `pkg/fetch` (platforms, fleet): one request to a website, through the page's own
   `fetch` in a browser and Go's HTTP client elsewhere.
 - `pkg/linkpace` (netcode): measures each link, and sets how often its guest is
@@ -302,7 +302,6 @@ render abstraction, while the orchestrator owns the presentation's surface.
 | `internal/lifecycle` | The allocated session's lifetime policy: a pure state machine over an injected clock turning roster observations into a phase (unstarted, waiting, occupied, vacant, draining, expired), a deadline, and whether a dial may still be admitted. It opens nothing, reads no roster, and terminates nothing — the run supplies the observations and acts on the phase. |
 | `internal/manifest` | Authoritative component/system/renderer lists, the simulation fingerprint two participants must share, capability-split generated builders, the declared system dependency graph, game binding for the generic FSM, and the JSON schema `-schema` prints for authoring tools. |
 | `internal/mode` | Mode ownership, intent execution, motions/operators/search, mouse handling, macros, command mode, the console and the configuration menu, undo/history. It reaches the run's session through `mode.Session` alone, which `internal/app` implements and hands its `Router`. |
-| `internal/network` | The session layer over `pkg/network`: the join and peer-link handshakes with their previews, offers, rosters, proofs and refusals, the relayed join a guest serves, the watch dial a spectator makes and the starting point its feed begins from, the kinds a session exchanges and the table a link reads them by, the authority term, succession rule and chain, the build identity, the per-address admission budget, the constants a session counts and waits by, and the configuration filled from them: the link's defaults, timing and kinds, and the mesh it tests on. |
 | `internal/parameter` | Gameplay tunables, timing, priorities, effect/audio tuning, and navigation/genetics settings; the words commands and flags share, as `:bot` and `-bot` do. |
 | `internal/parameter/visual` | Renderer-facing characters, masks, palettes, gradients, shapes, the bodies truecolor renders species as, and post-process settings. |
 | `internal/paths` | Platform config-root and user-state discovery, categorized resource names, and the `vif.toml` settings, the one file it reads. |
@@ -328,7 +327,9 @@ flowchart TD
     Game --> Position["pkg/position"]
     Game --> Link["pkg/linkpace"]
     Game --> Machine["pkg/machine"]
+    Game --> Session["pkg/network/session"]
     Game --> Network["pkg/network"]
+    Session --> Network
     Game --> Socket["pkg/websocket"]
     Game --> Fetch["pkg/fetch"]
 ```
@@ -337,6 +338,7 @@ flowchart TD
 |---|---|---|
 | `pkg/position` | A map's spatial index and the geometry over it: the dense grid of cells, two classes to a cell, the blocks (cells an occupant blocks for a mask, a plane of bits a mask) and the surfaces (a height a column with a solid side) a query answers from, the log of the cells whose answer changed, and the free-area, line-of-sight and ray searches ([Position package](position-package.md)). | `lixenwraith/vmath` only; the entity is a type parameter, and the cell aspect and which occupant is a block come from the caller (`engine.Position`, whose walls and rock they are). |
 | `pkg/network` | Framed messages over TCP or WebSocket (the browser's own socket on `js/wasm`), deflated per link once a handshake opens the stream; the accept and dial transport with its handshake budget and the hooks a session's handshakes plug into; the port a simulation drives and what else one may do (`Port` and the interfaces beside it); its tick-drained inbound queue, bundled sends and the link probe it answers itself; an in-process mesh with shaped links; chunked bodies; crossing fences; session addresses and TLS; the feed, one stream of records written once, with the hub that copies it to every subscriber from its newest starting point, the repeat of a feed read from elsewhere and the port a viewer drains it through; the local network's `Discovery`, the beacon a host announces its session with and the probe that finds one; and `Limiter`, the keyed table a budget is counted in. | Standard library, `pkg/linkpace` and `pkg/websocket`, and `golang.org/x/sys` for Windows' error codes. It knows no kinds and no game: `Kinds` is the session layer's table over the kind byte, and the handshakes, the timing and the kinds come from its caller's `Config`. |
+| `pkg/network/session` | The session layer over `pkg/network`: the join and peer-link handshakes with their previews, offers, rosters, proofs and refusals, the relayed join a guest serves, the watch dial a spectator makes and the starting point its feed begins from, the kinds a session exchanges and the table a link reads them by, the authority term, succession rule and chain, the build identity, the per-address admission budget, the constants a session counts and waits by, and the configuration filled from them: the link's defaults, timing and kinds, and the mesh it tests on. | Standard library, `pkg/network` and `lixenwraith/auth`. An offer carries its program's anchor as bytes, a dial asks its caller for a session's other routes (`Config.Listed`), and the five constants a program counts by too are held equal where it compiles; vif imports it as `network`, as it imports `pkg/network` as `link`. |
 | `pkg/linkpace` | Per-peer link estimation (round trip, jitter, delivery rate, saturation) and the bounded controller that turns it into a correction cadence and keyframe interval inside a convergence floor. | Standard library only, deliberately: the package cannot see a world, an event or a component, which is what makes "network timing may not enter the simulation" (D-24) structural rather than remembered. |
 | `pkg/machine` | Per-entity state machines: an `Instance` a component carries (a state, its elapsed time, its entry's duration), and an immutable `Graph` built and validated once from typed hooks and stepped in fixed phases. | Standard library only: hooks reach the world through their host, by the context it passes or as its methods, and the host writes the state's flags to its components; `SwarmSystem`, `QuasarSystem`, `StormSystem` and `BehaviorSystem` are its hosts ([Behavior machines §2](machine-design.md#2-runtime)). |
 | `pkg/maze` | Recursive-backtracker maze generation, rooms, braiding, and solution data. | Standard library only, with its own `Point` and a default seed restating `vmath.Golden64`; surfaced through wall/maze events. |

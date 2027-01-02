@@ -1315,7 +1315,7 @@ input immediately after the lobby gate.
 published and is not a state a session is stuck in;
 `TestTheComparedSurfaceDropsWhatOneInstanceAloneMoves` keeps per-instance counts
 out of the compared surface. Framing has focused tests in `pkg/network`, timeout and
-mismatch in `internal/network`, and encoding budgets in `internal/event`.
+mismatch in `pkg/network/session`, and encoding budgets in `internal/event`.
 `TestCoordinatorLossRaisesLocalStatus` pins the guest's own warning once its host
 link is gone and no correction can arrive.
 
@@ -1325,7 +1325,7 @@ clock the caller carries: the estimator's three claims, the controller's
 degradation order and hysteresis, and — swept and then fuzzed — that no plan
 leaves its declared bounds or the convergence floor. `pkg/network` covers the
 round trip itself, including that a probe and its echo are answered inside the
-transport and never reach a game-side drain, and `internal/network` that probes keep
+transport and never reach a game-side drain, and `pkg/network/session` that probes keep
 a quiet link alive. `internal/app` covers the
 composition over a deterministically shaped in-process link:
 `TestAHealthyLinkKeepsTheNominalPointAndHidesItsTiming` (no link measurement
@@ -1510,7 +1510,7 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
 - Finding sessions on the local network: `pkg/network/discovery.go`;
   `internal/app/internal/membership/nearby.go`
 - Session layer (handshakes, kinds, authority term and chain, identity, admission, its
-  constants): `internal/network`
+  constants): `pkg/network/session`
 - A site's client (a session requested, a link's other routes, accounts):
   `internal/siteapi`; `internal/app/internal/membership/site.go`
 - WebSocket transport: `pkg/websocket`, `pkg/network/websocket_other.go`,
@@ -1530,7 +1530,7 @@ log stream a metric stream ([Logging](logging-and-diagnostics.md) §6). See [Run
   `internal/app/internal/membership/control.go`, `host.go`, `leave.go`, `midrun.go`,
   `join.go`
 - An audience's feed, its hub and a viewer's port, the watch dial, a host's audience and
-  a viewer's run, the router's: `pkg/network/feed.go`; `internal/network/session.go`
+  a viewer's run, the router's: `pkg/network/feed.go`; `pkg/network/session/session.go`
   (`WatchAcceptor`, `ServeWatch`); `internal/app/internal/membership/watch.go`;
   `tool/vif-router/audience.go`
 - Supervised run's endpoint: `internal/probe`, `internal/app/probe.go`

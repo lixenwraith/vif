@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/lixenwraith/vif/internal/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // endLeads are how long ahead of the end its Job's deadline sets a session is told

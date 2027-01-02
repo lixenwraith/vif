@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // roster is who holds a place in this run's session: each entry, who of them is away, whose

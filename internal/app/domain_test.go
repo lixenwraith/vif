@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lixenwraith/vif/internal/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 
 	"github.com/lixenwraith/vif/internal/content"
 

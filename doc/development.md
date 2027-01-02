@@ -1026,7 +1026,7 @@ no system calls another's helpers, apart from the unattributed files pinned in
 `helperFiles` (`internal/system/domain_test.go`) and the timer slot's `armTimer`
 and `timerRunning`. Math constants live in `lixenwraith/vmath`, tunables in
 `internal/parameter` and `internal/parameter/visual` and the session layer's constants
-in the layer (`internal/network/constants.go`), never inline. Host service
+in the layer (`pkg/network/session/constants.go`), never inline. Host service
 implementations stay behind their package boundaries. Anything iterating a map
 before a write, an RNG draw or an event push has to sort first; determinism
 across instances is the invariant the domain model rests on.
@@ -1803,7 +1803,7 @@ A change made for performance reports its reading before and after
 | Browser host | `cmd/vif/browser.go`, `web/index.html`, `web/vif.js`, `web/terminal.css`, `web/fonts/`; the terminal module's `page_js.go`, `web/page.js`, `web/worker.js` |
 | Desktop window and the build's own speakers | `cmd/vif/gui.go`, `gui_windows.go`, `speakers.go`, `pulse.go`, `alsa.go`, `wasapi.go`; the terminal module's `window` |
 | Android host | `android/game`, `android/app/src/main/java/com/lixen/vif`, `android/toolchain.sh` |
-| Session admission: keys, passes, tickets, passphrase doors and accounts | `internal/network/admission.go`, `session.go`, `internal/siteapi/account.go`, `internal/app/internal/membership/place.go`, `signin.go`, `credential.go`, `site.go`, `admission.go`; [Auth and session design](auth-session-design.md) |
+| Session admission: keys, passes, tickets, passphrase doors and accounts | `pkg/network/session/admission.go`, `session.go`, `internal/siteapi/account.go`, `internal/app/internal/membership/place.go`, `signin.go`, `credential.go`, `site.go`, `admission.go`; [Auth and session design](auth-session-design.md) |
 | Doors, the `vifs://` TLS front door and its trust | `pkg/network/endpoint.go`, `pkg/websocket`, `internal/app/internal/config/membership.go` |
 | Fleet router and the identity service's forward | `tool/vif-router`, `deploy/guest`, `deploy/k3s`, `deploy/website/vif.nginx.example`; the service itself is `lixenwraith/identity` |
 | Logging | `internal/vlog/*.go` |

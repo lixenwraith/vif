@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/lixenwraith/vif/internal/app/internal/config"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // PlaceKeeper is what one process comes back to its sessions with: the key each of

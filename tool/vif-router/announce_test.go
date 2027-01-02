@@ -18,7 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // heard is an announcer over pods, whose orders a session's gate would take, kept as

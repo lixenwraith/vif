@@ -1,4 +1,4 @@
-package network
+package session
 
 import link "github.com/lixenwraith/vif/pkg/network"
 

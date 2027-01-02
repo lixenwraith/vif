@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lixenwraith/vif/internal/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // standInKube is the client the router runs with, over an API server answering with

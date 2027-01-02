@@ -949,7 +949,7 @@ Unchecked without an emulator or a phone, so not built yet.
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/app/internal/membership/site.go` (`Login`),
-  `internal/network/session.go` (a sign-in is shown to a door whose certificate
+  `pkg/network/session/session.go` (a sign-in is shown to a door whose certificate
   verified, and a page's `wss://` socket shows none), `cmd/vif/browser.go` and `web/vif.js`
   (a kept document for the token, as `places`)
 
@@ -1282,7 +1282,7 @@ allow, for a toolchain no Go release carries yet.
 
 - Priority: P3
 - Status: on hold
-- Affected files: `Makefile` (`wasm`), `internal/network`, `internal/paths` and
+- Affected files: `Makefile` (`wasm`), `pkg/network/session`, `internal/paths` and
   `internal/resource` (stubs), the terminal module's `web/worker.js`
 - Prerequisite: a TinyGo release that compiles vif's Go version unpatched
 
@@ -1548,7 +1548,7 @@ world passes the return that answers one.
 - Priority: P3
 - Status: open to contribution
 - Affected files: `internal/converge/authority.go` (`RestoreReachable`, `ForgetReachable`),
-  `internal/converge/reach.go` (`NoteDeclared`), `internal/network/session.go`
+  `internal/converge/reach.go` (`NoteDeclared`), `pkg/network/session/session.go`
   (`PendingJoin.hold`)
 - Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate)
 
@@ -1691,7 +1691,7 @@ Two rules were weighed against the window and not taken:
 
 - Priority: P3
 - Status: backlog
-- Affected files: `tool/vif-router`, `internal/network` (`tunnel.go`),
+- Affected files: `tool/vif-router`, `pkg/network/session` (`tunnel.go`),
   `internal/app/internal/membership` (`publishDoor`, `publishGameLocked`)
 - Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6,
   [Auth and session design §3.6](auth-session-design.md#36-admission-tickets-and-accounts)
@@ -1713,7 +1713,7 @@ through a published door. A page hosts after
 - Priority: P3
 - Status: backlog
 - Affected files: `tool/vif-router` (`ws_proxy.go`, `allocator.go`),
-  `internal/network` (`DoorTunnel`), `internal/app/internal/config`
+  `pkg/network/session` (`DoorTunnel`), `internal/app/internal/config`
   (`ErrBrowserHosting`), `internal/app/internal/membership/host.go`
   (`hostErrorLocked`), `web/vif.js`
 - Guide: [Multiplayer](multi-player.md#56-relay-doors-and-the-router) §5.6
@@ -1963,7 +1963,7 @@ which the site has; the repository cannot say.
 
 - Priority: P3
 - Status: on hold, to evaluate if a spectator must stand on its host's tick
-- Affected files: `internal/network/session.go` (`RosterEntry`, `SessionOffer`),
+- Affected files: `pkg/network/session/session.go` (`RosterEntry`, `SessionOffer`),
   `internal/app/internal/membership/join.go`, `internal/converge`,
   `internal/engine/world.go`
 - Guide: [Multiplayer §5.8](multi-player.md#58-watching-a-session),
@@ -2074,15 +2074,15 @@ its late counts to a bound.
 
 - Priority: P1
 - Status: ongoing
-- Affected files: `internal/network`, `internal/converge`, `internal/snapshot`,
+- Affected files: `internal/converge`, `internal/snapshot`,
   `internal/system/network_<part>.go`, `internal/event` (the wire batch), `pkg/network`
 - Guide: [Netcode packages](netcode-package.md)
 
 The netcode is meant to plug into other projects, so what of it is not this game's moves
 under `pkg/network`, a package a layer, in the order and by the decisions of that
-document, and becomes a module of its own once a second program runs on it. Next is its
-first push, played and deployed step by step: the session layer, `internal/network`, then
-the corrections and succession, `internal/converge`.
+document, and becomes a module of its own once a second program runs on it. Of its first
+push the session layer is there, `pkg/network/session`, to be played and deployed; then
+come the corrections and succession, `internal/converge`.
 
 ## Session membership
 
@@ -2114,8 +2114,8 @@ usable on a page, where a password on the command line is not.
 
 - Priority: P2
 - Status: needs decision
-- Affected files: `internal/network/admission.go` (`DoorVerifier`, `OpenDoor`),
-  `internal/network/session.go` (`SessionOffer.Door`), `internal/app/internal/membership`
+- Affected files: `pkg/network/session/admission.go` (`DoorVerifier`, `OpenDoor`),
+  `pkg/network/session/session.go` (`SessionOffer.Door`), `internal/app/internal/membership`
 - Guide: [Auth and session design §3.5](auth-session-design.md#35-passphrase-doors),
   [Multiplayer §5](multi-player.md#5-membership-topology-and-authority-continuity)
 
@@ -2161,7 +2161,7 @@ One a door turns away for good waits out the rest of a succession window all the
 - Priority: P3
 - Status: backlog
 - Affected files: `internal/app/internal/membership/converge.go` (`TakesOver`),
-  `join.go`, `internal/converge/reach.go`, `internal/network` (`ChainEntry`),
+  `join.go`, `internal/converge/reach.go`, `pkg/network/session` (`ChainEntry`),
   `internal/mode` (`handleJoinCommand`, the join form)
 - Guide: [Multi-player §5.0](multi-player.md#50-who-listens-who-authors-who-can-be-reached),
   [§5.3](multi-player.md#53-reachability-under--authority-migrate)
@@ -2196,7 +2196,7 @@ turned Take over as host on: a saved switch, off by default, read as the run joi
 - Priority: P2
 - Status: backlog
 - Affected files: `internal/converge`, `internal/app/internal/membership`
-  (`converge.go`, `host.go`), `internal/network` (`ChainEntry`), `tool/vif-router`,
+  (`converge.go`, `host.go`), `pkg/network/session` (`ChainEntry`), `tool/vif-router`,
   `cmd/vif` (`-authority`), `internal/mode` (the Authority field)
 - Guide: [Multi-player §5.3](multi-player.md#53-reachability-under--authority-migrate),
   [§5.6](multi-player.md#56-relay-doors-and-the-router)
@@ -2221,7 +2221,7 @@ which this lifts.
 - Priority: P3
 - Status: backlog
 - Affected files: `tool/vif-router` (`announce.go`, `server.go`, `allocator.go`),
-  `internal/network/admission.go` (`OrderBody`),
+  `pkg/network/session/admission.go` (`OrderBody`),
   `internal/app/internal/membership/control.go` (`Order`, `dropPlayerLocked`),
   `deploy/k3s/session.sh`, `deploy/update.sh`
 - Guide: [Auth and session design D16](auth-session-design.md#0-decisions),
@@ -2247,7 +2247,7 @@ request's address and the absence of the edge's header.
 - Priority: P3
 - Status: backlog
 - Affected files: `tool/vif-router/server.go`, `tcp_proxy.go`,
-  `internal/network/admission.go` (`AdmitCreate`), `internal/app/internal/membership`
+  `pkg/network/session/admission.go` (`AdmitCreate`), `internal/app/internal/membership`
 - Guide: [Auth and session design D12, D16](auth-session-design.md#0-decisions),
   [§3.6](auth-session-design.md#36-admission-tickets-and-accounts)
 

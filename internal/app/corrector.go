@@ -4,10 +4,10 @@ import (
 	"github.com/lixenwraith/vif/internal/app/internal/corrector"
 	"github.com/lixenwraith/vif/internal/engine"
 	"github.com/lixenwraith/vif/internal/event"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/resource"
 	"github.com/lixenwraith/vif/internal/snapshot"
 	"github.com/lixenwraith/vif/internal/vlog"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // correctionRun is the run as its correction glue reads it: the corrector.Run seam,

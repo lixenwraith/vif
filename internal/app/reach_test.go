@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lixenwraith/vif/internal/network"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // TestSuccessionSkipsALeaf is what the chain buys the election: a survivor that

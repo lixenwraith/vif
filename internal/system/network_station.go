@@ -5,9 +5,9 @@ import (
 	"sync/atomic"
 
 	"github.com/lixenwraith/vif/internal/engine"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/status"
 	link "github.com/lixenwraith/vif/pkg/network"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // station is where this run stands in its session, read off the world: its tick, run and

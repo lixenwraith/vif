@@ -239,7 +239,7 @@ sign-in never crosses there (D5).
 
 ### 3.1 Primitives
 
-`internal/network/admission.go` holds them: `Key`, an Ed25519 key pair kept as its
+`pkg/network/session/admission.go` holds them: `Key`, an Ed25519 key pair kept as its
 32-byte seed in JSON, with `Prove`/`VerifyProof` over a door's nonce and what binds
 the dial to its channel, `VerifyProofs` over a dial's list and
 `EncodeKey`/`DecodeKey`, the roster form; `ChannelBinding`, the SHA-256 of a leaf
@@ -1018,7 +1018,7 @@ code here. The identity service's own open items are in its repository's todo.
 
 Where each mechanism lives, by area. Paths are from each repository's root.
 
-The session layer, `internal/network`:
+The session layer, `pkg/network/session`:
 
 - `admission.go`: the keys, proofs, tokens, frames, kinds and spent set (§3.1),
   `TicketGate`, `SubjectOf`, and the passphrase door: `PassphraseDoor`,

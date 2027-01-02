@@ -4,8 +4,8 @@ import (
 	"github.com/lixenwraith/vif/internal/asset"
 	"github.com/lixenwraith/vif/internal/event"
 	"github.com/lixenwraith/vif/internal/manifest"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/snapshot"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 // buildIdentity is what this binary is, with no world required: four compile-time

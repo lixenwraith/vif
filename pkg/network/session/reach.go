@@ -1,4 +1,4 @@
-package network
+package session
 
 import (
 	"crypto/ed25519"

@@ -17,9 +17,9 @@ import (
 
 	"github.com/lixenwraith/config"
 	"github.com/lixenwraith/config/flags"
-	"github.com/lixenwraith/vif/internal/network"
 	"github.com/lixenwraith/vif/internal/parameter"
 	"github.com/lixenwraith/vif/internal/paths"
+	network "github.com/lixenwraith/vif/pkg/network/session"
 )
 
 var (

@@ -126,7 +126,7 @@ What bounds a stranger:
   place its own key holds, and the relays on one link hold four new places at most on
   their way in, twenty seconds each;
 - fuzz targets on what a stranger's bytes reach, the join, the peer link and a
-  published door's streams (`internal/network`, framed by `pkg/network`): whatever a
+  published door's streams (`pkg/network/session`, framed by `pkg/network`): whatever a
   dialer sends, malformed, oversized, replayed or cut short, is answered with an offer
   or a reason, and holds an identity or a link only once admitted, and whatever a door
   answers, the dial ends or holds a seat it checked; and on what the router reads ahead of

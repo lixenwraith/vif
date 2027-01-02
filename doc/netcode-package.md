@@ -11,8 +11,8 @@ lands. What the netcode does is in [Netcode design](netcode-design.md) and
 
 | Package | Answers | Comes from | Lines | When |
 |---|---|---|---:|---|
-| `pkg/network` | how bytes travel: streams, frames, doors, discovery, probes, the feed | there, less the site's calls | 7,400 | there |
-| `pkg/network/session` | who is in: identity, offers, admission, passes, tickets, tunnels, terms, the succession chain | `internal/network`, less the site's accounts | 5,800 | first push |
+| `pkg/network` | how bytes travel: streams, frames, doors, discovery, probes, the feed | there | 7,400 | there |
+| `pkg/network/session` | who is in: identity, offers, admission, passes, tickets, tunnels, terms, the succession chain | there | 5,900 | there |
 | `pkg/network/authority` | who is right: corrections, cadence, a relay's answers, succession, the links a survivor dials | `internal/converge` | 7,000 | first push |
 | `pkg/network/epoch` | what happened: the epoch and its envelope, the schedule with its windows and fences, the replay suffix, the lead, the pacing, the relay tree | `internal/system` `network_barrier.go`, `_relay`, `_pace`, `_run`; `internal/event`'s wire batch | 3,200 | after it |
 | `pkg/network/room` | who may come back: places, keys, doors | membership's `roster`, `PlaceKeeper`, `doorDesk` | 1,300 | if a program asks |
@@ -30,14 +30,17 @@ to this layer.
 
 What else stays: which actor a crossing may name (`crossingRules`), a cursor's owner syncs
 (D-13), what an arrival or a departure does to the world, the held defeat; the corrector's
-staging and projection; the site's HTTP API; and the rest of membership: commands, what a
-player is told, seats, the lobby, how a run joins, leaves and watches.
+staging and projection; the site's HTTP API (`internal/siteapi`); and the rest of
+membership: commands, what a player is told, seats, the lobby, how a run joins, leaves
+and watches.
 
 ## 2. What a program gives
 
 - `session`: the anchor a joiner reproduces the session by, bytes the layer carries and
-  never reads; the build and the four session values an identity is held to; and, if it
-  has one, whom a dial asks for a session's other routes (`Config.Listed`).
+  never reads; the build and the four session values an identity is held to; if it has
+  one, whom a dial asks for a session's other routes (`Config.Listed`); and, as it
+  compiles, its own count wherever it counts by what the layer does (`MaxPlayers`,
+  `NoSlot`, `AwayWindow`, `ScheduledMax`, `FeedRecordTicks`).
 - `authority`: `converge.Instance`, 44 calls on the run. One of them is its worlds, thirteen
   calls more: a body written whole or as a delta, read, sealed, proved and applied, what moved
   near a cell, an index made, and an offer, a question and an answer written or read. And
@@ -53,19 +56,7 @@ player is told, seats, the lobby, how a run joins, leaves and watches.
 
 ### Step 1: the session protocol
 
-Its commits:
-
-1. The site's client leaves the netcode for `internal/siteapi`: `account.go` of
-   `internal/network`, and `RequestSession`, `SiteScenarios` and `ListedLinks` of
-   `pkg/network`, which then no longer imports `pkg/fetch`. A dial whose route does not
-   answer asks for others through `Config.Listed`.
-2. An offer's and a handoff record's anchor is bytes, which vif writes and reads. The
-   same bytes go on the wire.
-3. Of the 47 constants it reads, 42 leave `internal/parameter` for it: 24 nobody else
-   reads, unexported, and 18 that vif reads from it. Of what the game counts by too it has
-   its own, held equal as vif compiles: `MaxPlayers`, `NoPlayerSlot`, `SessionAwayWindow`,
-   `NetworkScheduledMax` and `FeedRecordTicks`.
-4. The move.
+Done: `pkg/network/session`. Its row below is still to be played and deployed.
 
 ### Step 2: corrections and succession
 
@@ -75,7 +66,9 @@ Its commits:
    stands; vif's side of them in `internal/snapshot`.
 2. What is left of the game in it becomes small types of the layer's: the position, the
    rate, the kind of a notice, the log, the cells, how a goroutine starts.
-3. Its constants, by step 1's three rules.
+3. Its constants, by three rules: one nobody else reads goes with it, unexported; one vif
+   reads too goes with it and vif reads it there; one the game counts by is the layer's
+   own, held equal where vif compiles (the `var` block of `membership.go`).
 4. Its suite, which drives a stub run already, over a small world of its own. What it
    asserts of pages and rows is the index's, and goes to `internal/snapshot`.
 5. The move.
@@ -109,7 +102,10 @@ deploy in any order, and go back by deploying the revision before.
 
 A step is its cuts, then a move, each a commit. A cut frees the package of the game where
 it stands and is judged as any change. The move changes import paths and package clauses
-alone, which comparing the machine code of both sides shows. A step is done when:
+alone, which comparing the machine code of both sides shows: `go build -trimpath
+-gcflags=-S` in both trees, a function at a time, the old path written as the new, with
+line numbers, a closure's hash and static temporaries' numbers left out. A step is done
+when:
 
 - `go list -deps -test ./pkg/network/...` names nothing under `internal/`;
 - every function of the moved package, and of those that use it, compiles to the same code
@@ -137,8 +133,16 @@ alone, which comparing the machine code of both sides shows. A step is done when
 
 ## 7. Traps
 
-- `signable` drops the encoder's error, since plain data cannot fail to encode. A record
-  with a raw field can: it is then neither signed nor verified.
+- A raw field can fail to encode, where plain data cannot: what signs or digests one says
+  so (`HandoffRecord.signable`). One left nil is `null` on the wire, where the struct it
+  took the place of wrote its zeros.
+- Bytes that read in part are read as none (`event.ReadJoinAnchor`): the decoder fills
+  what it can before it fails, and a caller that drops the error compares that.
+- A constant the layer reads may be defined by one that stays, as the tunnel's resume
+  window is by the away window: the layer holds that one too.
+- Nobody reads a handoff record's anchor: a receiver keeps it and passes it on, and a
+  successor's offers carry its own run's. It can leave the record with the next change of
+  format.
 - A capture is a struct copied as it is passed, and `ApplyShardSet` writes into the copy.
   Behind an opaque body the copy shares it: a repair returns another, or a world kept for a
   later answer is edited.
