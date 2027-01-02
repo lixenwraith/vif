@@ -1221,15 +1221,6 @@ func (m *doorDesk) GameDoor() string {
 	return m.game.Door()
 }
 
-// openAwayLocked starts who is away from a session this run opens: whom it kept a
-// place for, longest first. Who was on the way back to the session it left, or in
-// through a relay, stays with that session, as does a place it asked a Wraith there to
-// give up: an identity it hands out again is somebody new. Caller holds sessionMu and
-// MUST hold updateMutex.
-func (m *Membership) openAwayLocked(kept []network.RosterEntry) {
-	m.awayOrder, m.yielding, m.returning, m.relayed, m.dropping = m.awayOrderLocked(kept), 0, nil, nil, nil
-}
-
 // doorsText names every door a port answers at, as a status line reads them.
 func doorsText(doors []net.Addr) string {
 	names := make([]string, len(doors))
@@ -1314,7 +1305,7 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	m.sessionMu.Lock()
 	m.midRunPort = port
 	self.Key = m.ownKey()
-	m.sessionRoster = append([]network.RosterEntry{self}, kept...)
+	m.openLocked(append([]network.RosterEntry{self}, kept...), m.awayOrderLocked(kept))
 	// The door is this session's own, not one this run left: its phrase's, or what
 	// gated the door a scenario change rebuilt this run to reopen.
 	m.sessionOffer = network.SessionOffer{Door: m.wiring.Door, Gated: m.wiring.Door != nil}
@@ -1322,9 +1313,7 @@ func (m *Membership) openSessionLocked(kept []network.RosterEntry) error {
 	m.wiring.Door, m.wiring.KeepsGate = nil, false
 	m.door.Close()
 	m.door, m.offered = nil, nil
-	m.keepOut = nil
-	m.openAwayLocked(kept)
-	roster := slices.Clone(m.sessionRoster)
+	roster := m.entriesLocked()
 	m.sessionMu.Unlock()
 
 	// The session's world is written between two ticks, so the run takes up settle
@@ -1572,9 +1561,7 @@ func (m *Membership) leaveSessionLocked(lost bool) (engine.NetworkPort, bool, er
 		m.CloseDoor(false)
 	}
 	// Every link the drops were for closes unread with the port.
-	m.seatsMu.Lock()
-	m.dropped = nil
-	m.seatsMu.Unlock()
+	m.forgetDrops()
 	// Gone from this world, or waiting in it, before an identity is handed out again:
 	// one of theirs given to a bot would be the participant a departure still
 	// pending removes.
@@ -2054,19 +2041,13 @@ func (m *Membership) crossParticipantArrival(id link.PeerID, slot uint8) {
 // before it did (NetworkSystem.RelayReturned). Caller MUST hold updateMutex.
 func (m *Membership) crossArrivalLocked(id link.PeerID, slot uint8) {
 	m.sessionMu.Lock()
-	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
-	if i < 0 {
-		m.sessionMu.Unlock()
+	e, back, in := m.arriveLocked(id)
+	m.sessionMu.Unlock()
+	if !in {
 		return
 	}
-	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(m.sessionRoster[i].Holder),
-		Bot: m.sessionRoster[i].Bot, Key: m.sessionRoster[i].Key, Name: m.sessionRoster[i].Name, Record: m.world.CursorRecord(uint32(id), slot)}
-	_, back := m.returning[id]
-	delete(m.returning, id)
-	delete(m.relayed, id)
-	m.sessionRoster[i].Away = false
-	m.awayOrder = slices.DeleteFunc(m.awayOrder, func(away link.PeerID) bool { return away == id })
-	m.sessionMu.Unlock()
+	p := &event.ParticipantJoinedPayload{Participant: uint32(id), Slot: slot, Holder: uint32(e.Holder),
+		Bot: e.Bot, Key: e.Key, Name: e.Name, Record: m.world.CursorRecord(uint32(id), slot)}
 	if m.authority != nil {
 		m.authority.NoteJoined(id)
 	}

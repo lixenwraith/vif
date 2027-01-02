@@ -187,11 +187,7 @@ func (m *Membership) addSeatLocked(spec string) error {
 		return err
 	}
 	s := &seat{spec: spec, graph: graph, stop: make(chan os.Signal), done: make(chan struct{})}
-	m.seatsMu.Lock()
-	m.seatSerial++
-	s.number = m.seatSerial
-	m.seats = append(m.seats, s)
-	m.seatsMu.Unlock()
+	m.holdSeat(s)
 	play.Log = vlog.NewLog("seat " + strconv.FormatUint(s.number, 10))
 	play.Mode = m.run.Mode() // the seat's goroutine reads nothing of its holder's config
 	play.Number = s.number
@@ -298,10 +294,35 @@ func (m *Membership) playSeat(s *seat, play SeatPlay) {
 	}
 }
 
+// holdSeat numbers a seat and holds it, until its run ends (forgetSeat).
+func (m *seatDesk) holdSeat(s *seat) {
+	m.seatsMu.Lock()
+	defer m.seatsMu.Unlock()
+	m.seatSerial++
+	s.number = m.seatSerial
+	m.seats = append(m.seats, s)
+}
+
 func (m *seatDesk) forgetSeat(s *seat) {
 	m.seatsMu.Lock()
 	m.seats = slices.DeleteFunc(m.seats, func(o *seat) bool { return o == s })
 	m.seatsMu.Unlock()
+}
+
+// forgetDrops forgets the seats told to leave whose links are yet to close.
+func (m *seatDesk) forgetDrops() {
+	m.seatsMu.Lock()
+	defer m.seatsMu.Unlock()
+	m.dropped = nil
+}
+
+// allSeats reports whether every participant of ids is a seat this run holds.
+func (m *seatDesk) allSeats(ids []uint32) bool {
+	m.seatsMu.Lock()
+	defer m.seatsMu.Unlock()
+	return !slices.ContainsFunc(ids, func(id uint32) bool {
+		return !slices.ContainsFunc(m.seats, func(s *seat) bool { return s.id.Load() == id })
+	})
 }
 
 // HaltSeats halts every seat without waiting and returns them. Each link closing is
@@ -415,10 +436,5 @@ func (m *Membership) seatsOnly() bool {
 	if !ok {
 		return false
 	}
-	peers := port.Peers()
-	m.seatsMu.Lock()
-	defer m.seatsMu.Unlock()
-	return !slices.ContainsFunc(peers, func(p uint32) bool {
-		return !slices.ContainsFunc(m.seats, func(s *seat) bool { return s.id.Load() == p })
-	})
+	return m.allSeats(port.Peers())
 }

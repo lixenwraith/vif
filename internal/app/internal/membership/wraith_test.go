@@ -122,7 +122,8 @@ func TestASessionARunOpensIsAwayOnlyFromWhomItKept(t *testing.T) {
 	m.awayOrder, m.yielding = []link.PeerID{5}, 5
 	m.returning = map[link.PeerID]returnPlace{6: {entry: network.RosterEntry{ID: 6, Slot: 4, Away: true}}}
 	m.relayed = map[link.PeerID]*relayedJoin{6: {relay: 7}, 8: {relay: 7}}
-	m.openAwayLocked([]network.RosterEntry{{ID: 2, Slot: 1, Away: true}, {ID: 3, Slot: 2, Away: true}})
+	kept := []network.RosterEntry{{ID: 2, Slot: 1, Away: true}, {ID: 3, Slot: 2, Away: true}}
+	m.openLocked(kept, m.awayOrderLocked(kept))
 	if want := []link.PeerID{3, 2}; !slices.Equal(m.awayOrder, want) || m.yielding != 0 || len(m.returning) != 0 || len(m.relayed) != 0 || m.nextDismissal() != 0 {
 		t.Fatalf("the session opened with %v away, %d yielding, %d on the way back and %d in through a relay; want %v away and nobody else",
 			m.awayOrder, m.yielding, len(m.returning), len(m.relayed), want)
@@ -308,7 +309,7 @@ func TestAPlaceTakenBackThroughARelayKeepsItsHolder(t *testing.T) {
 	m := &Membership{sessionRoster: []network.RosterEntry{{ID: engine.CoordinatorParticipant}, {ID: relay, Slot: 1},
 		{ID: person, Slot: 2, Away: true, Key: key}, {ID: bot, Slot: 3, Away: true, Holder: person},
 		{ID: newcomer, Slot: 4, Holder: relay}}, relayed: map[link.PeerID]*relayedJoin{person: {relay: relay}, newcomer: {relay: relay}}}
-	if p, err := m.keyedLocked([]string{key}, relay, nil, false); err != nil || p.ID != person || p.Holder != 0 {
+	if p, err := m.keyedLocked([]string{key}, relay, m.authorityID(), nil, false); err != nil || p.ID != person || p.Holder != 0 {
 		t.Fatalf("the relay's door took back place %d held by %d (%v); want the person's own, %d, held by nobody", p.ID, p.Holder, err, person)
 	}
 	offer := network.SessionOffer{Host: engine.CoordinatorParticipant, Assigned: person, Term: network.FirstTerm, Roster: m.sessionRoster}
@@ -729,13 +730,13 @@ func TestTheDoorAForkKeptTakesBackPeopleAlone(t *testing.T) {
 	m := &Membership{sessionRoster: []network.RosterEntry{{ID: engine.CoordinatorParticipant},
 		{ID: 2, Slot: 1, Away: true, Key: person},
 		{ID: 3, Slot: 2, Away: true, Key: bot, Holder: engine.CoordinatorParticipant}}}
-	if p, err := m.keyedLocked([]string{bot}, 0, nil, true); err != nil || p.ID != 0 {
+	if p, err := m.keyedLocked([]string{bot}, 0, m.authorityID(), nil, true); err != nil || p.ID != 0 {
 		t.Fatalf("the kept door gave a bot's key place %d (%v); want none", p.ID, err)
 	}
-	if p, err := m.keyedLocked([]string{person}, 0, nil, true); err != nil || p.ID != 2 {
+	if p, err := m.keyedLocked([]string{person}, 0, m.authorityID(), nil, true); err != nil || p.ID != 2 {
 		t.Fatalf("the kept door gave the person's key place %d (%v); want its own, 2", p.ID, err)
 	}
-	if p, err := m.keyedLocked([]string{bot}, 0, nil, false); err != nil || p.ID != 3 {
+	if p, err := m.keyedLocked([]string{bot}, 0, m.authorityID(), nil, false); err != nil || p.ID != 3 {
 		t.Fatalf("another door gave the authority's bot place %d (%v); want its own, 3", p.ID, err)
 	}
 }

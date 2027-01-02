@@ -317,7 +317,7 @@ func (m *Membership) AuthorityChanged(rec network.HandoffRecord, mine bool, via 
 func (m *Membership) KeepOut() []string {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	return slices.Clone(m.keepOut)
+	return m.keepOutLocked()
 }
 
 // CrossDepartures keeps the places of the participants the authority retires on its
@@ -353,10 +353,9 @@ func (m *Membership) crossReturnLocked(id link.PeerID, superseding bool) (back b
 		roster := m.worldRosterLocked()
 		i := slices.IndexFunc(roster, func(p network.RosterEntry) bool { return p.ID == id && p.Holder == 0 })
 		m.sessionMu.Lock()
-		_, dialed := m.returning[id]
-		promised := m.yielding == id // to a newcomer, its dismissal on the way
+		spoken := m.spokenForLocked(id)
 		m.sessionMu.Unlock()
-		if i < 0 || dialed || promised {
+		if i < 0 || spoken {
 			return
 		}
 		if superseding && !n.Gone(uint32(id)) {
@@ -575,15 +574,14 @@ func (m *Membership) applyAuthorityChange(rec network.HandoffRecord, mine bool, 
 		away = m.awayOrderLocked(roster)
 	})
 	m.sessionMu.Lock()
-	m.sessionRoster = roster
-	m.awayOrder, m.yielding, m.returning, m.relayed = away, 0, nil, nil
+	m.handOverLocked(roster, away)
 	m.sessionOffer.Host = rec.Authority
 	m.sessionOffer.Term = rec.Term
 	m.sessionOffer.Anchor = rec.Anchor
 	m.sessionOffer.Roster = slices.Clone(rec.Roster)
 	m.sessionOffer.TermKeys = slices.Clone(rec.TermKeys)
 	m.adoptKeepOutLocked(rec.KeepOut)
-	m.sessionOffer.KeepOut = slices.Clone(m.keepOut)
+	m.sessionOffer.KeepOut = m.keepOutLocked()
 	m.sessionMu.Unlock()
 
 	m.world.RunSafe(func() {

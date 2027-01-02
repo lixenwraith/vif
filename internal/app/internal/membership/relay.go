@@ -852,12 +852,7 @@ func (m *Membership) assignRelayedLocked(on, relay link.PeerID, req network.Rela
 	}
 	if offer.Assigned != 0 {
 		m.sessionMu.Lock()
-		if m.relayed == nil {
-			m.relayed = make(map[link.PeerID]*relayedJoin)
-		}
-		_, back := m.returning[offer.Assigned]
-		join.vouched = join.vouched || back
-		m.relayed[offer.Assigned] = &join
+		m.relayLocked(offer.Assigned, &join)
 		m.sessionMu.Unlock()
 		m.carriedOnLocked(offer.Assigned, relay)
 	}
@@ -879,17 +874,8 @@ func (m *Membership) carriedOnLocked(leaf, behind link.PeerID) {
 // participant on the link it was asked on, has gone, as that relay would, which may never
 // say. Caller MUST hold updateMutex.
 func (m *Membership) retireRelayedLocked() {
-	late := make(map[link.PeerID]link.PeerID)
 	m.sessionMu.Lock()
-	gone := func(id link.PeerID) bool {
-		_, away := m.awayLocked(id)
-		return away || !slices.ContainsFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == id })
-	}
-	for leaf, j := range m.relayed {
-		if gone(j.on) || gone(j.relay) || time.Since(j.given) > relayedLife { // [wall]
-			late[leaf] = j.relay
-		}
-	}
+	late := m.lateRelayedLocked()
 	m.sessionMu.Unlock()
 	for leaf, relay := range late {
 		m.log.Warn("session", "msg", "relayed join out of time", "peer", leaf, "relay", relay)
@@ -897,22 +883,11 @@ func (m *Membership) retireRelayedLocked() {
 	}
 }
 
-// relayedSlot is the slot of a participant relay brought in or is bringing, if it is
-// one, and its join while its arrival is still to cross. That join says whose it is,
-// since a place taken back keeps the holder it left with; a bot in is its holder's, and
-// one away is its Wraith's.
+// relayedSlot is relayedSlotLocked for a caller that holds no lock of the session's.
 func (m *Membership) relayedSlot(relay, leaf link.PeerID) (slot uint8, join *relayedJoin, ok bool) {
 	m.sessionMu.Lock()
 	defer m.sessionMu.Unlock()
-	i := slices.IndexFunc(m.sessionRoster, func(p network.RosterEntry) bool { return p.ID == leaf })
-	if i < 0 {
-		return 0, nil, false
-	}
-	p := m.sessionRoster[i]
-	if join = m.relayed[leaf]; join != nil {
-		return p.Slot, join, join.relay == relay
-	}
-	return p.Slot, nil, p.Holder == relay && !p.Away
+	return m.relayedSlotLocked(relay, leaf)
 }
 
 // errUnvouched refuses a person a relay brings in past a gate its door does not ask, whose

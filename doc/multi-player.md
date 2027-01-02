@@ -1465,7 +1465,7 @@ key of the term it names, which the offer and the handoff record carry for every
 authority again. At an open door it buys nothing: it is what a gate, a passphrase or
 the site's ticket, lets a returning player skip. In a gated session it seats its holder
 once at a time, giving a new place only while the place its key holds and the last new
-one it gave are away or gone (`passSeatedLocked`). `:player drop` keeps the dropped
+one it gave are away or gone (`passTakenLocked`). `:player drop` keeps the dropped
 participant's key out (`KeepOut`, carried by the offer and the record and fed by the
 departure crossing on every instance, `KeepOutKept` at most), so its redial is
 refused `RefusalDropped` at the authority's door, a successor's and a relay's; the
